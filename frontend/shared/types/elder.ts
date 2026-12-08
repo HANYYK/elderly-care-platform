@@ -98,3 +98,35 @@ export interface FamilyBindQueryParams {
   keyword?: string;
   communityId?: number;
 }
+
+/** 提交社区养老需求辅助评估请求体（非医学诊断） */
+export interface AssessmentSubmitRequest {
+  adlScore: number;
+  livingRiskScore: number;
+  socialSupportScore: number;
+  assessmentNote?: string;
+}
+
+/** 社区养老需求辅助评估展示对象（非医学诊断） */
+export interface AssessmentVO {
+  id: number;
+  elderId: number;
+  elderCode: string;
+  elderName: string;
+  livingStatus: string;
+  communityId: number | null;
+  communityName: string;
+  assessorUserId: number;
+  assessorName: string;
+  adlScore: number;
+  livingRiskScore: number;
+  socialSupportScore: number;
+  compositeScore: number;
+  suggestedLevel: 'LEVEL_1_LIGHT' | 'LEVEL_2_MEDIUM' | 'LEVEL_3_INTENSIVE' | string;
+  recommendedServices: string;
+  recommendedServiceList: string[];
+  assessmentNote: string | null;
+  assessedAt: string;
+  disclaimer: string;
+  createTime: string;
+}

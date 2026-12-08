@@ -120,3 +120,10 @@ export const BindStatusLabelMap: Record<string, string> = {
   APPROVED: '已通过',
   REJECTED: '已驳回',
 };
+
+/** 社区养老需求辅助评估建议分级（仅作社区服务安排参考，非医学诊断） */
+export const AssessmentLevelLabelMap: Record<string, string> = {
+  LEVEL_1_LIGHT: '一级（轻度基础服务）',
+  LEVEL_2_MEDIUM: '二级（中度照护服务）',
+  LEVEL_3_INTENSIVE: '三级（重点密集照护）',
+};

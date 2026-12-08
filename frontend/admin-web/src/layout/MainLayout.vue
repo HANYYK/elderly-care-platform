@@ -6,6 +6,7 @@ import {
   ArrowDown,
   Avatar,
   Calendar,
+  Checked,
   Connection,
   DataAnalysis,
   Dish,
@@ -34,6 +35,7 @@ interface NavMenuItem {
 const ICON_MAP: Record<string, Component> = {
   Avatar,
   Calendar,
+  Checked,
   Connection,
   DataAnalysis,
   Dish,

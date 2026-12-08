@@ -47,6 +47,18 @@ const routes: RouteRecordRaw[] = [
         },
       },
       {
+        path: 'elders/assessments',
+        name: 'ElderAssessment',
+        component: () => import('@/views/elder/AssessmentView.vue'),
+        meta: {
+          title: '需求辅助评估',
+          permission: 'elder:assessment:view',
+          icon: 'Checked',
+          group: '养老业务',
+          requiresAuth: true,
+        },
+      },
+      {
         path: 'services',
         name: 'ServiceItemList',
         component: () => import('@/views/service/ServiceItemView.vue'),
