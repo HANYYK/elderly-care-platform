@@ -5,11 +5,39 @@
 
 ---
 
-## 使用前必读（3 条硬规矩）
+## 阶段划分（先看这张路线图）
 
-1. **先提交、再放手**。当前仓库只有 1 个 commit，还有 `frontend/`、`src/test/`、`serviceitem/` 未跟踪。先执行 `git add -A && git commit -m "stage1 baseline" && git tag stage1`，否则 AI 改坏了没有回滚点。
-2. **一次一个模块，验收通过再发下一个**。8 个任务串行，不要并行，不要让一个会话里连续做两个模块。
+| 段 | 任务 | 目的 | 一句话 |
+|---|---|---|---|
+| A | 1–8 | 跑通一条完整服务闭环 | 这一段结束，才有能答辩的系统 |
+| A+ | 9 | 业务看板 | 答辩演示第一屏，把闭环数据变成图 |
+| B | 10–12 | 算法对比、性能基线、可用性记录 | **决定论文是"普通"还是"有实验"** |
+| C | 13–15 | 家属绑定、需求评估、应急上报 | 模块从 9 个扩到 12 个 |
+| D | 16 | 文档与实物对齐 | 答辩前必做 |
+
+B 段比 C 段值钱：多两个 CRUD 模块不会让分数变化，但一组真实的算法对比数据会。
+
+---
+
+## 当前进度（2026-12-08 16:00 核对）
+
+| 项 | 状态 |
+|---|---|
+| 任务 1–8 | 已完成并提交（commit 6cf20d0 → 35470b2） |
+| 后端 | 61 个接口、13 个 Controller、17/21 张表有实体 |
+| 测试 | 9 个类 30 个用例全绿（直连 MySQL 8），端到端闭环 11 步已跑通 |
+| 前端 | 管理端 9 个业务页、移动端 7 个页面，`typecheck` 与 `build` 通过 |
+| 工作区 | 干净，无未提交改动 |
+| **下一步** | **任务 9（业务看板）** |
+
+A 段已完成，剩下的是任务 9–16。
+
+## 使用前必读（4 条硬规矩）
+
+1. **先确认基线是绿的**。动代码前跑一次 `mvn -q test` 与 `npm run build`，确认 30 个用例全通过再开始。现在工作区干净、有 10 个 commit，任何变红都是新引入的。
+2. **一次一个任务，验收通过再发下一个**。串行，不要并行，不要让一个会话里连续做两个模块。
 3. **测试红了必须停下来报告**。提示词里已写死"禁止改成 H2 / 禁止 Mock 掉 Mapper / 禁止放宽断言"，这是 AI 编码代理最常见的作弊路径，必须盯住。
+4. **改测试要谨慎**。现有 30 个用例依赖 `init-data.sql` 的固定 ID（订单 1/2、staff 1、family01 是 user 6）。任务 9 引入的 `demo-data.sql` 必须独立成文件，不能动 `init-data.sql`，否则测试会集体崩。
 
 ---
 
@@ -486,37 +514,87 @@ service_staff.avg_rating 需要被评价回写
 
 ---
 
-## 任务 15：收尾（文档与实物对齐，避免答辩翻车）
+## 任务 9：业务运营看板（紧接着任务 8 执行）
 
 ```text
 【先粘贴任务 0 的全部约束】
 
-本任务只做文档同步，不改任何业务代码。禁止修改 docs/ 以外的文件（README.md 除外）。
+本任务把管理端首页从"账号统计"改成"养老业务看板"。
+保留现有 /api/v1/dashboard/overview 的字段与用法不动（它继续做账号概览），新增一个业务看板接口。
 
-请基于仓库当前真实情况，逐项修正以下文档，不要写入任何未实现的功能：
-1. README.md：删掉"deploy/ 目录"整段（该目录不存在）；把"当前处于第一阶段"改为实际进度描述，并列出已实现的接口分组数量。
-2. docs/architecture.md："13 个核心业务模块与工程映射矩阵"改为两列——已实现 / 规划中。已实现只列 module 下真实存在的包（auth、system、serviceitem，以及本阶段新增的 elder、staff、order）。
-3. docs/api-design.md：按实际 Controller 中的 @RequestMapping + @XxxMapping 重新生成接口清单表，标注权限码与是否已实现。第二至四阶段预留段，把已实现的部分移出预留段。
-4. docs/testing-plan.md：删除"待本机 MySQL 8 服务恢复后执行"这类过期表述；把测试策略改为"MockMvc 直连 MySQL 8 集成测试"，并按实际仓库中的 *IntegrationTest 类列出用例数与覆盖模块。
-5. docs/database-design.md：只核对表字段与 schema.sql 是否一致，不一致处以 schema.sql 为准修正文档，不要改表。
-6. docs/development-plan.md：把第一至四阶段的"已完成/未完成"状态标清楚，未完成项明确写"未实现"。
+新增 GET /api/v1/dashboard/business，权限 dashboard:view。
 
-输出一份"文档改动清单"：文件 → 改了哪几处 → 依据是什么（哪个类、哪张表、哪个测试）。
-任何无法从代码中确认的内容，写"未核实"，不要推测。
+【数据范围，先实现这个再算指标】
+- ADMIN：全部社区
+- STAFF：强制 community_id = 本人社区；**接口内不得返回 communityComparison 数据块**（该字段直接不出现，不要返回空数组让前端猜）
+- 其他角色：403
+
+【返回结构：一次请求返回全部，不要让前端发 6 个请求】
+{
+  kpi: { monthOrderCount, monthCompletedCount, pendingOrderCount, avgSatisfaction, orderGrowthRate },
+  orderTrend: [{ date, total, completed }],
+  categoryDistribution: [{ category, label, count }],
+  staffLoadTop: [{ staffId, staffName, orderCount, avgRating }],
+  satisfactionDistribution: [{ score, count }],
+  communityComparison: [{ communityId, communityName, orderCount, completedCount, avgSatisfaction }],
+  pendingPreview: { reviews: [...], dispatches: [...] }
+}
+
+【指标口径：严格按此实现，代码注释和 docs/analytics-metrics.md 各写一份，论文要用】
+1. monthOrderCount：create_time 在当月、deleted=0 的订单数
+2. monthCompletedCount：同上范围内 order_status IN ('COMPLETED','EVALUATED')
+3. pendingOrderCount：order_status IN ('PENDING_REVIEW','PENDING_DISPATCH','DISPATCHED','ACCEPTED','IN_SERVICE','PENDING_CONFIRM')
+4. avgSatisfaction：本月 service_evaluation.overall_score 平均值，保留两位小数；无评价时返回 null，不要用 0 冒充
+5. orderGrowthRate：(本月订单数 - 上月订单数) / 上月订单数 * 100，保留一位小数；上月为 0 时返回 null
+6. orderTrend：近 30 天逐日，**无订单的日期也必须补 0 出现在结果里**，否则折线会断
+7. categoryDistribution：service_order 关联 service_item.category 统计；label 用中文（MEAL=助餐服务、CLEANING=居家保洁、BATH=上门助浴、ESCORT=就医陪诊、REHAB=康复陪伴、COMPANION=关怀陪伴）
+8. staffLoadTop：统计 order_dispatch 中 dispatch_status IN ('PENDING_ACCEPT','ACCEPTED') 的派单数，按 staff_id 分组取前 5，带 staff_name 与 avg_rating
+9. satisfactionDistribution：overall_score 按 1..5 分组计数，**5 个桶都必须返回，无数据补 0**
+10. communityComparison：按社区统计订单总数、完成数、平均满意度；仅 ADMIN 返回
+11. pendingPreview：待审核（PENDING_REVIEW）与待派单（PENDING_DISPATCH）各取最新 5 条，字段 orderId、orderNo、elderName、serviceItemName、createTime
+
+【实现约束】
+- 聚合可以写成 Mapper 上的 @Select + GROUP BY（推荐，答辩能展示 SQL），也可以在 Service 里查必要字段后 Java 流聚合；两种都行，但**绝不允许在前端聚合，也不允许把明细丢给前端让前端数**
+- 所有聚合必须带 community_id 过滤（非 ADMIN），不要查出全部再在内存里筛
+- 空表时必须返回空数组和 null，**禁止假数据、随机数、示例值、"看起来合理"的兜底数**
+
+【前端 admin-web/src/views/DashboardView.vue 重写】
+- 顶部 4 个 KPI 卡：本月订单、本月完成、待处理、平均满意度（null 显示"暂无评价"）
+- 折线图：近 30 天趋势（total 与 completed 双线），X 轴 MM-dd
+- 饼图：服务类型占比
+- 横向条形图：人员负荷 Top5（姓名 + 单量）
+- 柱状图：满意度分布 1-5 分
+- 社区对比表：仅 ADMIN 渲染，字段不存在时整块不显示
+- 待办两个列表：待审核、待派单，点击跳转订单列表并带状态筛选参数
+- 图表无数据时显示"暂无数据"占位，**不要显示空坐标系**
+- ECharts 必须监听 window resize 重绘，并在 onUnmounted 时 dispose，避免内存泄漏
+- 加载态用 el-skeleton
+
+同步更新 frontend/shared/types/system.ts 增加 BusinessDashboard 类型，并从 @shared/index 导出。
+
+新建 docs/analytics-metrics.md：把上面 11 条逐条写成「指标名 / 计算口径 / 数据来源表与字段 / 为什么这样定义」，供论文引用。不要在这个文件里写任何未实现的指标。
+
+【演示数据，单独一个文件，不要污染 init-data.sql】
+新建 database/demo-data.sql：
+- 生成 2 个社区、约 200 条 service_order，覆盖近 60 天、覆盖全部 6 种服务分类与所有订单状态
+- 配套生成对应的 order_dispatch、service_execution_record、service_evaluation，保证看板每个图表都有真实可算的数据
+- 文件头注释必须写明："本文件为演示/截图用数据，与 database/init-data.sql 分离，测试不依赖本文件"
+- 不要修改 init-data.sql（现有测试依赖它）
+- README 里加一句导入说明
+
+【测试 DashboardBusinessIntegrationTest】
+- admin 请求返回全部数据块，五个数组字段均非 null
+- staff01 返回体中 communityComparison 不存在或为 null
+- staff01 与 staff02 的 monthOrderCount 不相等（证明社区隔离真的生效）
+- elder01 请求返回 403
+- avgSatisfaction 用 jdbcTemplate 直接查库算一遍，与接口返回值比对，不要只断言非空
+
+完成标准：mvn test 全绿；npm run typecheck && npm run build 通过；导入 demo-data.sql 后首页每个图表都有形状。
 ```
 
 ---
 
-## 阶段划分（时间富余时按这条线走）
-
-- **A 段（必做，任务 1–8）**：跑通一条完整服务闭环。这一段结束，才有了能答辩的系统。
-- **B 段（证据强化，任务 9–11）**：这一步决定论文属于"普通"还是"有实验"层次。**不要跳过，这两项比多两个 CRUD 模块值钱得多**。
-- **C 段（横向扩展，任务 12–14）**：模块数量在这里涨，功能点从 8 个扩到 12 个。
-- **D 段（任务 15）**：文档对齐，答辩前必做。
-
----
-
-## 任务 9：派单算法对比实验（论文"实验与分析"章的核心）
+## 任务 10：派单算法对比实验（论文"实验与分析"章的核心）
 
 ```text
 【先粘贴任务 0 的全部约束】
@@ -530,27 +608,35 @@ service_staff.avg_rating 需要被评价回写
    - 3 个社区，每社区 12 名服务人员（技能覆盖率 60%），6 类服务技能
    - 每人每日 3 个班次，每班次 max_orders = 2
    - 生成 1000 笔订单：随机社区、随机技能需求、随机日期与班次
-2. 实现 4 种派单策略，接口统一为「给定订单与候选池，返回被选中的人员」：
+   - 分类枚举、订单状态集合、满意度计算方式，必须与任务 9 看板的口径常量一致；若看板已抽出常量类，直接复用，不要写第二套定义
+2. 实现 5 种派单策略，接口统一为「给定订单与候选池，返回被选中的人员」：
    - A 随机分配：在可用人员中随机取
    - B 评分优先：按 avg_rating 降序取第一
    - C 空闲优先：按当日已接单数升序取第一（先到先得）
-   - D 五维加权：技能匹配 40 + 同社区 20 + 排班空闲 25 + 评分 10 + 负荷均衡 5（与任务 6 的业务实现保持同一公式，不要另写一套）
-3. 对每种策略统计 5 个指标，输出到 docs/data/dispatch-comparison.csv（含表头，UTF-8）：
+   - D 现网实现：技能 40 + 同社区 20 + 排班空闲 25 + 评分 10 + 负荷均衡 5，其中技能/社区/排班为**硬过滤**（与任务 6 的业务代码保持同一公式，不要另写一套）
+   - E 消融版：把"同社区"从硬过滤改为**软加分**（候选池纳入其他社区在岗人员，同社区仍加 20 分），其余与 D 相同
+3. 对每种策略统计 6 个指标，输出到 docs/data/dispatch-comparison.csv（含表头，UTF-8）：
    - skillMatchRate：派出人员具备所需技能的比例
    - avgRating：被派人员平均评分
    - loadStdDev：各人员累计接单数的标准差（越小越均衡）
    - unassignedRate：无人可派（技能无匹配或班次全满）的比例
    - avgIdleUtilization：班次利用率（已占/可容纳）
-4. 用固定随机种子（如 20261208）保证结果可复现，同一份代码重复运行两次结果必须完全一致。
-5. 测试类加 @Disabled 或改为独立 main 方法，不要让它参与 mvn test 的常规执行（避免拖慢构建）。运行方式写进类的 Javadoc。
-6. 跑完把结果整理成 Markdown 表格追加到 docs/testing-plan.md 的"算法对比实验"一节，并写一段结论：说明 D 策略相对 A/B/C 在哪些指标上更优、代价是什么（例如均衡性提升但单人评分略降）。结论只能来自 CSV 的实际数字，不得推测。
+   - sameCommunityRate：派出人员与订单同社区的比例（E 策略下必然低于 D）
+4. **区分度分析（这一条是本实验的核心，必须算）**：
+   - 计算 D 策略下"约束满足后固定得分"占总分的比例。按当前实现，技能 40 + 同社区 20 + 排班空闲 25 = 85 分对所有候选人都成立，实际参与排序变化的只有评分 10 + 负荷 5 = 15 分，即 **85% 的分数是常数**。
+   - 在结论里必须如实写清这一点：本算法应表述为**"约束筛选 + 排序"两阶段模型**，而不是"五维均衡加权 100 分制"。
+   - 用 D 与 E 的对比说明：把同社区改为软约束后，候选池与区分度如何变化、代价是什么（`sameCommunityRate` 下降、跨社区响应风险上升）。
+   - 这一段结论是论文"算法设计"章的直接素材，不得为了好看而隐去 85% 常数的结论。
+5. 用固定随机种子（如 20261208）保证结果可复现，同一份代码重复运行两次结果必须完全一致。
+6. 测试类加 @Disabled 或改为独立 main 方法，不要让它参与 mvn test 的常规执行（避免拖慢构建）。运行方式写进类的 Javadoc。
+7. 跑完把结果整理成 Markdown 表格追加到 docs/testing-plan.md 的"算法对比实验"一节，含：5 策略 × 6 指标的完整表、D 与 E 的差异说明、区分度分析结论。结论只能来自 CSV 的实际数字，不得推测或补写。
 
-禁止：伪造或手工填写任何指标数值；修改业务代码；修改 schema.sql。
+禁止：伪造或手工填写任何指标数值；为了"结果好看"调整权重让 D 全面领先；修改业务代码；修改 schema.sql；改动 init-data.sql。
 ```
 
 ---
 
-## 任务 10：关键接口性能基线
+## 任务 11：关键接口性能基线
 
 ```text
 【先粘贴任务 0 的全部约束】
@@ -571,7 +657,7 @@ service_staff.avg_rating 需要被评价回写
 
 ---
 
-## 任务 11：适老化可用性记录（必须你本人做，不能交给 AI）
+## 任务 12：适老化可用性记录（必须你本人做，不能交给 AI）
 
 这一项**不要让 AI 生成数据**。AI 写出来的"5 位老人平均 42 秒完成预约"就是伪造实验数据，答辩被追问细节必崩。做法：
 
@@ -587,7 +673,7 @@ service_staff.avg_rating 需要被评价回写
 
 ---
 
-## 任务 12：家属绑定与审核
+## 任务 13：家属绑定与审核
 
 ```text
 【先粘贴任务 0 的全部约束】
@@ -632,7 +718,7 @@ is_primary(0/1), bind_status(PENDING/APPROVED/REJECTED), reviewer_id, review_rem
 
 ---
 
-## 任务 13：养老需求辅助评估（本项目第二个技术点）
+## 任务 14：养老需求辅助评估（本项目第二个技术点）
 
 ```text
 【先粘贴任务 0 的全部约束】
@@ -677,7 +763,7 @@ recommended_services(逗号分隔), assessment_note, assessed_at
 
 ---
 
-## 任务 14：紧急事件上报与处置
+## 任务 15：紧急事件上报与处置
 
 ```text
 【先粘贴任务 0 的全部约束】
@@ -693,7 +779,7 @@ handler_user_id, handled_at, handle_result, resolved_at
 
 接口：
 1. POST /api/v1/emergencies 上报。权限 emergency:report
-   · elder_id 必须是本人或已绑定老人（复用任务 12 的绑定校验逻辑，抽成公共方法不要复制粘贴）
+   · elder_id 必须是本人或已绑定老人（复用任务 13 的绑定校验逻辑，抽成公共方法不要复制粘贴）
    · event_no 生成：EM + yyyyMMddHHmmss + 3 位随机
    · severity_level 默认 HIGH，event_type 必填枚举校验
    · 初始 event_status = REPORTED
@@ -726,26 +812,50 @@ handler_user_id, handled_at, handle_result, resolved_at
 
 ---
 
+## 任务 16：收尾（文档与实物对齐，避免答辩翻车）
+
+```text
+【先粘贴任务 0 的全部约束】
+
+本任务只做文档同步，不改任何业务代码。禁止修改 docs/ 以外的文件（README.md 除外）。
+
+请基于仓库当前真实情况，逐项修正以下文档，不要写入任何未实现的功能：
+1. README.md：删掉"deploy/ 目录"整段（该目录不存在）；把"当前处于第一阶段"改为实际进度描述，并列出已实现的接口分组数量。
+2. docs/architecture.md："13 个核心业务模块与工程映射矩阵"改为两列——已实现 / 规划中。已实现只列 module 下真实存在的包（auth、system、serviceitem，以及本阶段新增的 elder、staff、order）。
+3. docs/api-design.md：按实际 Controller 中的 @RequestMapping + @XxxMapping 重新生成接口清单表，标注权限码与是否已实现。第二至四阶段预留段，把已实现的部分移出预留段。
+4. docs/testing-plan.md：删除"待本机 MySQL 8 服务恢复后执行"这类过期表述；把测试策略改为"MockMvc 直连 MySQL 8 集成测试"，并按实际仓库中的 *IntegrationTest 类列出用例数与覆盖模块。
+5. docs/database-design.md：只核对表字段与 schema.sql 是否一致，不一致处以 schema.sql 为准修正文档，不要改表。
+6. docs/development-plan.md：把第一至四阶段的"已完成/未完成"状态标清楚，未完成项明确写"未实现"。
+
+输出一份"文档改动清单"：文件 → 改了哪几处 → 依据是什么（哪个类、哪张表、哪个测试）。
+任何无法从代码中确认的内容，写"未核实"，不要推测。
+```
+
+---
+
 ## 执行顺序与验收节奏
 
 | 顺序 | 任务 | 产出验收 | 建议 |
 |---|---|---|---|
 | 0 | 总纲约束 | —— | 每个任务都贴 |
 | 1 | 老人档案 | 5 接口 + 1 页面 + 5 用例 | A 段，后续都依赖它 |
-| 2 | 服务项目维护 | 5 接口 + 1 页面 + 2 用例 | A 段，轻，可当热身 |
+| 2 | 服务项目维护 | 5 接口 + 1 页面 + 4 用例 | A 段，轻，当热身 |
 | 3 | 人员与技能 | 10 接口 + 2 页面 + 3 用例 | A 段，派单前置 |
 | 4 | 排班 | 5 接口 + 1 页面 + 3 用例 | A 段，派单前置 |
-| 5 | 预约下单 | 4 接口 + 3 移动页 + 6 用例 | A 段，闭环起点 |
-| 6 | 审核派单 | 5 接口 + 推荐算法 + 6 用例 | A 段，**技术核心** |
-| 7 | 执行记录 | 3 接口 + 1 页面 + 4 用例 | A 段 |
-| 8 | 确认评价 | 3 接口 + 端到端测试 | A 段，**测试章核心证据** |
-| 9 | 算法对比实验 | CSV + 5 指标 4 策略 | B 段，**论文加分关键** |
-| 10 | 性能基线 | CSV + P95/吞吐 | B 段 |
-| 11 | 可用性记录 | 你本人实测 | B 段，不能交给 AI |
-| 12 | 家属绑定 | 5 接口 + 2 页面 + 3 用例 | C 段 |
-| 13 | 需求评估 | 3 接口 + 1 页面 + 4 用例 | C 段，**第二技术点** |
-| 14 | 应急上报 | 5 接口 + 2 页面 + 4 用例 | C 段 |
-| 15 | 文档收尾 | 6 份文档 + 改动清单 | D 段，最后做 |
+| 5 | 预约下单 | 4 接口 + 3 移动页 + 3 用例 | A 段，闭环起点 |
+| 6 | 审核派单 | 5 接口 + 推荐算法 + 3 用例 | A 段，**技术核心** |
+| 7 | 执行记录 | 3 接口 + 1 页面 + 1 用例 | A 段 |
+| 8 | 确认评价 | 3 接口 + 端到端 11 步测试 | A 段，**测试章核心证据** |
+| 9 | 业务看板 | 1 接口 + 5 图 + 口径文档 | **答辩演示第一屏** |
+| 10 | 算法对比实验 | CSV + 5 指标 4 策略 | B 段，**论文加分关键** |
+| 11 | 性能基线 | CSV + P95/吞吐 | B 段 |
+| 12 | 可用性记录 | 你本人实测 | B 段，不能交给 AI |
+| 13 | 家属绑定 | 5 接口 + 2 页面 + 3 用例 | C 段 |
+| 14 | 需求评估 | 3 接口 + 1 页面 + 4 用例 | C 段，**第二技术点** |
+| 15 | 应急上报 | 5 接口 + 2 页面 + 4 用例 | C 段 |
+| 16 | 文档收尾 | 6 份文档 + 改动清单 | D 段，最后做 |
+
+关于用例数：表里写的是提示词中的最低要求。当前仓库实际是 30 个用例，任务 5/6/7 的异常分支被压缩过（订单 3/6、派单 3/6、执行 1/4），补齐后大致到 40 个。
 
 每完成一个任务，立刻执行：
 
@@ -755,8 +865,13 @@ cd d:/project/graduate/frontend/admin-web && npm run typecheck && npm run build
 cd d:/project/graduate && git add -A && git commit -m "feat: 任务N 模块名"
 ```
 
-## 三个必须盯住的失败信号
+如果命令行找不到 `mvn`（只有 IDEA 内置 Maven），先配 PATH 或直接用 IDE 的 Maven 面板，**不要因为跑不起来就跳过测试**。
 
-1. **AI 把测试改成 H2 或加 @MockBean**——它的目的通常是"让测试变绿"，与你无关。发现即回滚。
-2. **AI 顺手改 schema.sql**——包括"加个字段更好用"。一律拒绝，要求走 migration。
-3. **AI 自己发明权限码**——比如写 `hasAuthority('elder:edit')`。权限码不存在时该接口对所有人 403，演示时才发现就晚了。
+---
+
+## 四个必须盯住的失败信号
+
+1. **AI 把测试改成 H2 或加 `@MockBean`**——它的目的通常是"让测试变绿"，与你的验收无关。发现即回滚。
+2. **AI 顺手改 `schema.sql`**——包括"加个字段更好用"。一律拒绝，要求走 `database/migration/`。
+3. **AI 自己发明权限码**——比如 `hasAuthority('elder:edit')`。权限码不在库里时该接口对所有人 403，等你演示当天才发现就晚了。
+4. **统计类接口的数字"太整齐"或刷新会变**——小数位过于工整是硬编码，两次刷新不一致是随机数。验收看板、图表、排行榜时，**刷新两次对比**。
