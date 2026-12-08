@@ -4,11 +4,13 @@ import { useRoute, useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import {
   ArrowDown,
+  Avatar,
   DataAnalysis,
   Dish,
   Expand,
   Fold,
   Key,
+  Medal,
   OfficeBuilding,
   Setting,
   SwitchButton,
@@ -26,8 +28,10 @@ interface NavMenuItem {
 }
 
 const ICON_MAP: Record<string, Component> = {
+  Avatar,
   DataAnalysis,
   Dish,
+  Medal,
   User,
   UserFilled,
   Key,

@@ -47,6 +47,30 @@ const routes: RouteRecordRaw[] = [
         },
       },
       {
+        path: 'staff',
+        name: 'StaffList',
+        component: () => import('@/views/staff/StaffListView.vue'),
+        meta: {
+          title: '服务人员',
+          permission: 'staff:profile:list',
+          icon: 'Avatar',
+          group: '养老业务',
+          requiresAuth: true,
+        },
+      },
+      {
+        path: 'staff/skills',
+        name: 'SkillManage',
+        component: () => import('@/views/staff/SkillManageView.vue'),
+        meta: {
+          title: '技能字典',
+          permission: 'staff:profile:list',
+          icon: 'Medal',
+          group: '养老业务',
+          requiresAuth: true,
+        },
+      },
+      {
         path: 'system/users',
         name: 'SystemUsers',
         component: () => import('@/views/system/UserManageView.vue'),

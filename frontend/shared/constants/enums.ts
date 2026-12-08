@@ -68,3 +68,16 @@ export const LivingStatusLabelMap: Record<string, string> = {
   COUPLE: '老两口',
   WITH_FAMILY: '与子女同住',
 };
+
+export const StaffServiceStatusLabelMap: Record<string, string> = {
+  ACTIVE: '在岗',
+  LEAVE: '休假',
+  INACTIVE: '离岗',
+};
+
+export const CertLevelLabelMap: Record<string, string> = {
+  JUNIOR: '初级',
+  STANDARD: '标准',
+  SENIOR: '高级',
+  EXPERT: '资深专家',
+};
