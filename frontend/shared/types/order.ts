@@ -91,6 +91,29 @@ export interface DispatchResultVO {
   warning: string | null;
 }
 
+export interface ExecutionRecordVO {
+  id: number;
+  orderId: number;
+  staffId: number;
+  staffName: string;
+  checkInTime: string | null;
+  checkOutTime: string | null;
+  serviceMinutes: number | null;
+  serviceSummary: string | null;
+  abnormalNote: string | null;
+  execStatus: string;
+  confirmedByUserId: number | null;
+  confirmedByName: string | null;
+  confirmedAt: string | null;
+  createTime?: string;
+  updateTime?: string;
+}
+
+export interface SubmitExecutionRequest {
+  serviceSummary: string;
+  abnormalNote?: string;
+}
+
 export interface OrderCreateRequest {
   elderId: number;
   serviceItemId: number;

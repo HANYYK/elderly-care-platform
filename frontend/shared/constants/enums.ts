@@ -101,3 +101,9 @@ export const DispatchStatusLabelMap: Record<string, string> = {
   REASSIGNED: '已改派',
   CANCELLED: '已取消',
 };
+
+export const ExecStatusLabelMap: Record<string, string> = {
+  IN_PROGRESS: '服务执行中',
+  SUBMITTED: '已完工待确认',
+  CONFIRMED: '用户已确认',
+};

@@ -4,11 +4,13 @@ import { ElMessage, ElMessageBox } from 'element-plus';
 import { Check, Close, Promotion, Refresh, Search, Stamp, View } from '@element-plus/icons-vue';
 import {
   DispatchStatusLabelMap,
+  ExecStatusLabelMap,
   OrderStatusLabelMap,
   RoleCode,
   ServiceCategoryLabelMap,
   ShiftSlotLabelMap,
   type CommunityInfo,
+  type ExecutionRecordVO,
   type OrderDetailVO,
   type OrderVO,
   type RecommendStaffVO,
@@ -18,6 +20,7 @@ import {
   acceptDispatchApi,
   dispatchOrderApi,
   getOrderDetailApi,
+  getOrderExecutionApi,
   pageOrdersApi,
   recommendStaffApi,
   rejectDispatchApi,
@@ -40,6 +43,7 @@ const total = ref(0);
 const tableData = ref<OrderVO[]>([]);
 const communityList = ref<CommunityInfo[]>([]);
 const detailData = ref<OrderDetailVO | null>(null);
+const executionData = ref<ExecutionRecordVO | null>(null);
 
 const query = reactive({
   pageNum: 1,
@@ -134,9 +138,14 @@ async function openDetailDrawer(row: OrderVO) {
   drawerVisible.value = true;
   detailLoading.value = true;
   detailData.value = null;
+  executionData.value = null;
   try {
-    const res = await getOrderDetailApi(row.id);
-    detailData.value = res.data;
+    const [detailRes, execRes] = await Promise.all([
+      getOrderDetailApi(row.id),
+      getOrderExecutionApi(row.id),
+    ]);
+    detailData.value = detailRes.data;
+    executionData.value = execRes.data;
   } finally {
     detailLoading.value = false;
   }
@@ -476,6 +485,58 @@ onMounted(async () => {
                 </div>
               </div>
             </div>
+          </div>
+
+          <div class="dispatch-section">
+            <h4 class="section-subtitle">服务执行记录</h4>
+            <div v-if="!executionData" class="empty-sub">尚未开展上门服务签到</div>
+            <el-timeline v-else style="padding-left: 4px; margin-top: 8px">
+              <el-timeline-item
+                :timestamp="executionData.checkInTime || '-'"
+                type="primary"
+                placement="top"
+              >
+                <div class="disp-record-card">
+                  <div class="disp-record-top">
+                    <span class="bold-text">上门签到 · {{ executionData.staffName }}</span>
+                    <el-tag size="small" type="primary">
+                      {{ ExecStatusLabelMap[executionData.execStatus] || executionData.execStatus }}
+                    </el-tag>
+                  </div>
+                </div>
+              </el-timeline-item>
+              <el-timeline-item
+                v-if="executionData.checkOutTime"
+                :timestamp="executionData.checkOutTime"
+                type="success"
+                placement="top"
+              >
+                <div class="disp-record-card">
+                  <div class="disp-record-top">
+                    <span class="bold-text">完工签退</span>
+                    <el-tag v-if="executionData.serviceMinutes !== null" size="small" type="success">
+                      服务时长 {{ executionData.serviceMinutes }} 分钟
+                    </el-tag>
+                  </div>
+                  <div v-if="executionData.serviceSummary" class="sub-text" style="color: #334155">
+                    服务总结：{{ executionData.serviceSummary }}
+                  </div>
+                  <div v-if="executionData.abnormalNote" class="danger-text sub-text">
+                    异常说明：{{ executionData.abnormalNote }}
+                  </div>
+                </div>
+              </el-timeline-item>
+              <el-timeline-item
+                v-if="executionData.confirmedAt"
+                :timestamp="executionData.confirmedAt"
+                type="success"
+                placement="top"
+              >
+                <div class="sub-text">
+                  用户确认完成：{{ executionData.confirmedByName || '-' }}
+                </div>
+              </el-timeline-item>
+            </el-timeline>
           </div>
         </template>
       </div>

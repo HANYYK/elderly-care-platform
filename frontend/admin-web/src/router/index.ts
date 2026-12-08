@@ -95,6 +95,18 @@ const routes: RouteRecordRaw[] = [
         },
       },
       {
+        path: 'my-tasks',
+        name: 'MyTasks',
+        component: () => import('@/views/order/MyTasksView.vue'),
+        meta: {
+          title: '待办服务',
+          permission: 'order:execute',
+          icon: 'List',
+          group: '养老业务',
+          requiresAuth: true,
+        },
+      },
+      {
         path: 'system/users',
         name: 'SystemUsers',
         component: () => import('@/views/system/UserManageView.vue'),
