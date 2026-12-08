@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue';
-import { showToast } from 'vant';
+import { useRouter } from 'vue-router';
 import {
   ServiceCategoryLabelMap,
   type ServiceCategorySummary,
   type ServiceItemVO,
 } from '@shared/index';
 import { listServiceCategoriesApi, listServiceItemsApi } from '@/api/service';
+
+const router = useRouter();
 
 const loading = ref(false);
 const categories = ref<ServiceCategorySummary[]>([]);
@@ -45,8 +47,10 @@ function openDetail(item: ServiceItemVO) {
   detailVisible.value = true;
 }
 
-function handleAppointmentTip() {
-  showToast('当前请通过社区热线或工作人员预约');
+function handleBookService() {
+  const itemId = activeItem.value?.id;
+  detailVisible.value = false;
+  router.push(itemId ? { path: '/booking', query: { serviceItemId: String(itemId) } } : '/booking');
 }
 
 onMounted(async () => {
@@ -151,7 +155,7 @@ onMounted(async () => {
           </div>
         </div>
         <p class="sheet-desc">{{ activeItem.description }}</p>
-        <van-button type="primary" size="large" block round @click="handleAppointmentTip">
+        <van-button type="primary" size="large" block round @click="handleBookService">
           我要预约此服务
         </van-button>
       </div>

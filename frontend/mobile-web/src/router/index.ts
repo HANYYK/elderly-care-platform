@@ -28,6 +28,24 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '服务分类', requiresAuth: true },
       },
       {
+        path: 'booking',
+        name: 'MobileBooking',
+        component: () => import('@/views/BookingView.vue'),
+        meta: { title: '服务预约', requiresAuth: true, showBack: true },
+      },
+      {
+        path: 'orders',
+        name: 'MobileOrders',
+        component: () => import('@/views/OrderListView.vue'),
+        meta: { title: '我的订单', requiresAuth: true },
+      },
+      {
+        path: 'orders/:id',
+        name: 'MobileOrderDetail',
+        component: () => import('@/views/OrderDetailView.vue'),
+        meta: { title: '订单详情', requiresAuth: true, showBack: true },
+      },
+      {
         path: 'profile',
         name: 'MobileProfile',
         component: () => import('@/views/ProfileView.vue'),

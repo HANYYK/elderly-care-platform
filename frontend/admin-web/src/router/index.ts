@@ -83,6 +83,18 @@ const routes: RouteRecordRaw[] = [
         },
       },
       {
+        path: 'orders',
+        name: 'OrderList',
+        component: () => import('@/views/order/OrderListView.vue'),
+        meta: {
+          title: '服务订单',
+          permission: 'order:view',
+          icon: 'Document',
+          group: '养老业务',
+          requiresAuth: true,
+        },
+      },
+      {
         path: 'system/users',
         name: 'SystemUsers',
         component: () => import('@/views/system/UserManageView.vue'),

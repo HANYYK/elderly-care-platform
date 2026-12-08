@@ -1,0 +1,407 @@
+package com.yilin.elderlycare.module.order.service;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.yilin.elderlycare.common.api.PageResult;
+import com.yilin.elderlycare.common.api.ResultCode;
+import com.yilin.elderlycare.common.constant.OrderStatus;
+import com.yilin.elderlycare.common.constant.RoleCode;
+import com.yilin.elderlycare.common.exception.BusinessException;
+import com.yilin.elderlycare.module.elder.entity.ElderProfile;
+import com.yilin.elderlycare.module.elder.mapper.ElderProfileMapper;
+import com.yilin.elderlycare.module.order.dto.OrderCancelRequest;
+import com.yilin.elderlycare.module.order.dto.OrderCreateRequest;
+import com.yilin.elderlycare.module.order.dto.OrderDetailVO;
+import com.yilin.elderlycare.module.order.dto.OrderQueryRequest;
+import com.yilin.elderlycare.module.order.dto.OrderVO;
+import com.yilin.elderlycare.module.order.entity.ServiceOrder;
+import com.yilin.elderlycare.module.order.mapper.ServiceOrderMapper;
+import com.yilin.elderlycare.module.serviceitem.entity.ServiceItem;
+import com.yilin.elderlycare.module.serviceitem.mapper.ServiceItemMapper;
+import com.yilin.elderlycare.module.system.entity.CommunityInfo;
+import com.yilin.elderlycare.module.system.entity.SysUser;
+import com.yilin.elderlycare.module.system.mapper.CommunityInfoMapper;
+import com.yilin.elderlycare.module.system.mapper.SysUserMapper;
+import com.yilin.elderlycare.security.LoginUser;
+import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
+
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.stream.Collectors;
+
+/**
+ * 养老服务订单创建、多角色隔离查询与取消业务服务
+ */
+@Service
+@RequiredArgsConstructor
+public class ServiceOrderService {
+
+    private static final Set<String> VALID_SLOTS = Set.of("MORNING", "AFTERNOON", "EVENING");
+    private static final Set<String> VALID_ORDER_STATUSES = Arrays.stream(OrderStatus.values())
+            .map(OrderStatus::name)
+            .collect(Collectors.toSet());
+    private static final DateTimeFormatter ORDER_NO_FMT = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
+    private static final int MAX_ORDER_NO_RETRIES = 3;
+
+    private final ServiceOrderMapper serviceOrderMapper;
+    private final ElderProfileMapper elderProfileMapper;
+    private final ServiceItemMapper serviceItemMapper;
+    private final CommunityInfoMapper communityInfoMapper;
+    private final SysUserMapper sysUserMapper;
+
+    @Transactional(rollbackFor = Exception.class)
+    public Long createOrder(OrderCreateRequest request, LoginUser loginUser) {
+        if (request.getAppointmentDate().isBefore(LocalDate.now())) {
+            throw new BusinessException(ResultCode.BAD_REQUEST, "预约日期不能早于今天");
+        }
+        String slot = normalizeAndValidateSlot(request.getAppointmentSlot());
+
+        ElderProfile elder = elderProfileMapper.selectById(request.getElderId());
+        if (elder == null) {
+            throw new BusinessException(ResultCode.NOT_FOUND, "所选老人档案不存在");
+        }
+        checkCreateElderPermission(elder, loginUser);
+
+        ServiceItem item = serviceItemMapper.selectById(request.getServiceItemId());
+        if (item == null
+                || !Integer.valueOf(1).equals(item.getStatus())
+                || (item.getCommunityId() != null && !Objects.equals(item.getCommunityId(), elder.getCommunityId()))) {
+            throw new BusinessException(ResultCode.BAD_REQUEST, "该服务项目在当前社区不可预约");
+        }
+
+        ServiceOrder entity = new ServiceOrder();
+        entity.setCommunityId(elder.getCommunityId());
+        entity.setElderId(elder.getId());
+        entity.setRequesterUserId(loginUser.getUserId());
+        entity.setServiceItemId(item.getId());
+        entity.setAppointmentDate(request.getAppointmentDate());
+        entity.setAppointmentSlot(slot);
+        entity.setServiceAddress(request.getServiceAddress().trim());
+        entity.setContactPhone(request.getContactPhone().trim());
+        entity.setRemark(StringUtils.hasText(request.getRemark()) ? request.getRemark().trim() : null);
+        // 金额由服务端取服务项目实时收费标准，不采信前端传值
+        entity.setTotalAmount(item.getPrice());
+        entity.setOrderStatus(OrderStatus.PENDING_REVIEW.name());
+        entity.setVersion(0);
+
+        for (int attempt = 1; attempt <= MAX_ORDER_NO_RETRIES; attempt++) {
+            entity.setOrderNo(generateUniqueOrderNo());
+            try {
+                serviceOrderMapper.insert(entity);
+                return entity.getId();
+            } catch (DuplicateKeyException ex) {
+                if (attempt == MAX_ORDER_NO_RETRIES) {
+                    throw new BusinessException(ResultCode.CONFLICT, "系统繁忙，订单编号生成冲突，请重试");
+                }
+            }
+        }
+        throw new BusinessException(ResultCode.CONFLICT, "订单创建失败，请重试");
+    }
+
+    public PageResult<OrderVO> pageOrders(OrderQueryRequest query, LoginUser loginUser) {
+        long safePageNum = Math.max(1L, query.getPageNum());
+        long safePageSize = Math.min(100L, Math.max(1L, query.getPageSize()));
+
+        LambdaQueryWrapper<ServiceOrder> wrapper = new LambdaQueryWrapper<>();
+        applyRoleScopeFilter(wrapper, query.getCommunityId(), loginUser);
+
+        if (StringUtils.hasText(query.getOrderStatus())) {
+            String status = query.getOrderStatus().trim().toUpperCase(Locale.ROOT);
+            if (!VALID_ORDER_STATUSES.contains(status)) {
+                throw new BusinessException(ResultCode.BAD_REQUEST, "订单状态筛选值非法");
+            }
+            wrapper.eq(ServiceOrder::getOrderStatus, status);
+        }
+
+        if (StringUtils.hasText(query.getKeyword())) {
+            String kw = query.getKeyword().trim();
+            List<Long> matchedElderIds = serviceOrderMapper.selectElderIdsByNameLike(kw);
+            if (matchedElderIds.isEmpty()) {
+                wrapper.like(ServiceOrder::getOrderNo, kw);
+            } else {
+                wrapper.and(w -> w.like(ServiceOrder::getOrderNo, kw)
+                        .or().in(ServiceOrder::getElderId, matchedElderIds));
+            }
+        }
+
+        if (query.getDateFrom() != null) {
+            wrapper.ge(ServiceOrder::getAppointmentDate, query.getDateFrom());
+        }
+        if (query.getDateTo() != null) {
+            wrapper.le(ServiceOrder::getAppointmentDate, query.getDateTo());
+        }
+        wrapper.orderByDesc(ServiceOrder::getCreateTime).orderByDesc(ServiceOrder::getId);
+
+        Page<ServiceOrder> page = serviceOrderMapper.selectPage(new Page<>(safePageNum, safePageSize), wrapper);
+        List<ServiceOrder> records = page.getRecords();
+        if (records.isEmpty()) {
+            return new PageResult<>(page.getTotal(), page.getCurrent(), page.getSize(), Collections.emptyList());
+        }
+
+        List<OrderVO> voList = assembleOrderVOList(records);
+        return new PageResult<>(page.getTotal(), page.getCurrent(), page.getSize(), voList);
+    }
+
+    public OrderDetailVO getOrderDetail(Long id, LoginUser loginUser) {
+        ServiceOrder order = findAndCheckAccess(id, loginUser);
+
+        ElderProfile elder = elderProfileMapper.selectById(order.getElderId());
+        ServiceItem item = serviceItemMapper.selectById(order.getServiceItemId());
+        CommunityInfo community = communityInfoMapper.selectById(order.getCommunityId());
+
+        Set<Long> userIds = new HashSet<>();
+        if (order.getRequesterUserId() != null) userIds.add(order.getRequesterUserId());
+        if (order.getReviewerId() != null) userIds.add(order.getReviewerId());
+        Map<Long, String> userNameMap = loadUserNameMap(userIds);
+
+        OrderDetailVO vo = new OrderDetailVO();
+        fillBaseVO(vo, order, elder, item,
+                community != null ? community.getCommunityName() : "-",
+                userNameMap.getOrDefault(order.getRequesterUserId(), "-"));
+        vo.setElderAddress(elder != null ? elder.getAddress() : "-");
+        vo.setReviewerId(order.getReviewerId());
+        vo.setReviewerName(order.getReviewerId() != null ? userNameMap.getOrDefault(order.getReviewerId(), "-") : null);
+        vo.setReviewedAt(order.getReviewedAt());
+        vo.setReviewRemark(order.getReviewRemark());
+        vo.setCancelReason(order.getCancelReason());
+        vo.setVersion(order.getVersion());
+        return vo;
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public void cancelOrder(Long id, OrderCancelRequest request, LoginUser loginUser) {
+        ServiceOrder existing = findAndCheckAccess(id, loginUser);
+
+        String status = existing.getOrderStatus();
+        if (!OrderStatus.PENDING_REVIEW.name().equals(status)
+                && !OrderStatus.PENDING_DISPATCH.name().equals(status)) {
+            throw new BusinessException(ResultCode.CONFLICT, "当前状态不允许取消");
+        }
+
+        existing.setOrderStatus(OrderStatus.CANCELLED.name());
+        existing.setCancelReason(request.getCancelReason().trim());
+
+        int updated = serviceOrderMapper.updateById(existing);
+        if (updated == 0) {
+            throw new BusinessException(ResultCode.CONFLICT, "订单状态已变更，请刷新后重试");
+        }
+        // 同步关闭关联未完成派单（若已有派单记录）
+        serviceOrderMapper.cancelActiveDispatchesByOrderId(id);
+    }
+
+    private void checkCreateElderPermission(ElderProfile elder, LoginUser loginUser) {
+        if (isAdmin(loginUser)) {
+            return;
+        }
+        if (hasRole(loginUser, RoleCode.STAFF)) {
+            Long staffCommId = requireStaffCommunityId(loginUser);
+            if (!Objects.equals(elder.getCommunityId(), staffCommId)) {
+                throw new BusinessException(ResultCode.FORBIDDEN, "无权为其他社区老人代建预约");
+            }
+            return;
+        }
+        if (hasRole(loginUser, RoleCode.ELDER)) {
+            if (!Objects.equals(elder.getUserId(), loginUser.getUserId())) {
+                throw new BusinessException(ResultCode.FORBIDDEN, "只能为本人或已绑定老人预约");
+            }
+            return;
+        }
+        if (hasRole(loginUser, RoleCode.FAMILY)) {
+            long count = serviceOrderMapper.countApprovedFamilyRelation(elder.getId(), loginUser.getUserId());
+            if (count <= 0) {
+                throw new BusinessException(ResultCode.FORBIDDEN, "只能为本人或已绑定老人预约");
+            }
+            return;
+        }
+        throw new BusinessException(ResultCode.FORBIDDEN, "当前账号无权提交服务预约");
+    }
+
+    private void applyRoleScopeFilter(LambdaQueryWrapper<ServiceOrder> wrapper,
+                                      Long requestedCommunityId,
+                                      LoginUser loginUser) {
+        if (isAdmin(loginUser)) {
+            if (requestedCommunityId != null) {
+                wrapper.eq(ServiceOrder::getCommunityId, requestedCommunityId);
+            }
+            return;
+        }
+        if (hasRole(loginUser, RoleCode.STAFF)) {
+            // STAFF 强制隔离本社区订单
+            wrapper.eq(ServiceOrder::getCommunityId, requireStaffCommunityId(loginUser));
+            return;
+        }
+        if (hasRole(loginUser, RoleCode.ELDER)) {
+            // 统一按「本人下单 或 关联本人老人档案」过滤，兼顾老人自约与家属代约查看
+            Long selfElderId = serviceOrderMapper.selectElderIdByUserId(loginUser.getUserId());
+            if (selfElderId != null) {
+                wrapper.and(w -> w.eq(ServiceOrder::getRequesterUserId, loginUser.getUserId())
+                        .or().eq(ServiceOrder::getElderId, selfElderId));
+            } else {
+                wrapper.eq(ServiceOrder::getRequesterUserId, loginUser.getUserId());
+            }
+            return;
+        }
+        if (hasRole(loginUser, RoleCode.FAMILY)) {
+            List<Long> boundElderIds = serviceOrderMapper.selectApprovedElderIdsByFamilyUserId(loginUser.getUserId());
+            if (!boundElderIds.isEmpty()) {
+                wrapper.and(w -> w.eq(ServiceOrder::getRequesterUserId, loginUser.getUserId())
+                        .or().in(ServiceOrder::getElderId, boundElderIds));
+            } else {
+                wrapper.eq(ServiceOrder::getRequesterUserId, loginUser.getUserId());
+            }
+            return;
+        }
+        throw new BusinessException(ResultCode.FORBIDDEN, "无权访问订单列表");
+    }
+
+    private ServiceOrder findAndCheckAccess(Long orderId, LoginUser loginUser) {
+        ServiceOrder order = serviceOrderMapper.selectById(orderId);
+        if (order == null) {
+            throw new BusinessException(ResultCode.NOT_FOUND, "服务订单不存在");
+        }
+        if (isAdmin(loginUser)) {
+            return order;
+        }
+        if (hasRole(loginUser, RoleCode.STAFF)) {
+            Long staffCommId = requireStaffCommunityId(loginUser);
+            if (!Objects.equals(order.getCommunityId(), staffCommId)) {
+                throw new BusinessException(ResultCode.FORBIDDEN, "无权访问其他社区订单");
+            }
+            return order;
+        }
+        if (hasRole(loginUser, RoleCode.ELDER)) {
+            Long selfElderId = serviceOrderMapper.selectElderIdByUserId(loginUser.getUserId());
+            boolean allowed = Objects.equals(order.getRequesterUserId(), loginUser.getUserId())
+                    || (selfElderId != null && Objects.equals(order.getElderId(), selfElderId));
+            if (!allowed) {
+                throw new BusinessException(ResultCode.FORBIDDEN, "无权访问他人订单");
+            }
+            return order;
+        }
+        if (hasRole(loginUser, RoleCode.FAMILY)) {
+            List<Long> boundElderIds = serviceOrderMapper.selectApprovedElderIdsByFamilyUserId(loginUser.getUserId());
+            boolean allowed = Objects.equals(order.getRequesterUserId(), loginUser.getUserId())
+                    || boundElderIds.contains(order.getElderId());
+            if (!allowed) {
+                throw new BusinessException(ResultCode.FORBIDDEN, "无权访问未绑定老人的订单");
+            }
+            return order;
+        }
+        throw new BusinessException(ResultCode.FORBIDDEN, "无权访问该订单");
+    }
+
+    private List<OrderVO> assembleOrderVOList(List<ServiceOrder> orders) {
+        Set<Long> elderIds = orders.stream().map(ServiceOrder::getElderId).collect(Collectors.toSet());
+        Set<Long> itemIds = orders.stream().map(ServiceOrder::getServiceItemId).collect(Collectors.toSet());
+        Set<Long> userIds = orders.stream().map(ServiceOrder::getRequesterUserId).collect(Collectors.toSet());
+
+        Map<Long, ElderProfile> elderMap = elderIds.isEmpty() ? Collections.emptyMap()
+                : elderProfileMapper.selectByIds(elderIds).stream()
+                .collect(Collectors.toMap(ElderProfile::getId, e -> e, (a, b) -> a));
+        Map<Long, ServiceItem> itemMap = itemIds.isEmpty() ? Collections.emptyMap()
+                : serviceItemMapper.selectByIds(itemIds).stream()
+                .collect(Collectors.toMap(ServiceItem::getId, i -> i, (a, b) -> a));
+        Map<Long, String> communityMap = communityInfoMapper.selectList(null).stream()
+                .collect(Collectors.toMap(CommunityInfo::getId, CommunityInfo::getCommunityName, (a, b) -> a));
+        Map<Long, String> userNameMap = loadUserNameMap(userIds);
+
+        return orders.stream().map(order -> {
+            OrderVO vo = new OrderVO();
+            fillBaseVO(vo, order,
+                    elderMap.get(order.getElderId()),
+                    itemMap.get(order.getServiceItemId()),
+                    communityMap.getOrDefault(order.getCommunityId(), "-"),
+                    userNameMap.getOrDefault(order.getRequesterUserId(), "-"));
+            return vo;
+        }).toList();
+    }
+
+    private Map<Long, String> loadUserNameMap(Set<Long> userIds) {
+        if (userIds == null || userIds.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        return sysUserMapper.selectByIds(userIds).stream()
+                .collect(Collectors.toMap(SysUser::getId,
+                        u -> StringUtils.hasText(u.getRealName()) ? u.getRealName() : u.getUsername(),
+                        (a, b) -> a));
+    }
+
+    private void fillBaseVO(OrderVO vo,
+                            ServiceOrder order,
+                            ElderProfile elder,
+                            ServiceItem item,
+                            String communityName,
+                            String requesterName) {
+        vo.setId(order.getId());
+        vo.setOrderNo(order.getOrderNo());
+        vo.setCommunityId(order.getCommunityId());
+        vo.setCommunityName(communityName);
+        vo.setElderId(order.getElderId());
+        vo.setElderName(elder != null ? elder.getName() : "未知老人");
+        vo.setElderPhone(elder != null ? elder.getPhone() : "-");
+        vo.setRequesterUserId(order.getRequesterUserId());
+        vo.setRequesterName(requesterName);
+        vo.setServiceItemId(order.getServiceItemId());
+        vo.setServiceItemName(item != null ? item.getItemName() : "已移除服务");
+        vo.setServiceItemCategory(item != null ? item.getCategory() : "-");
+        vo.setServiceItemPrice(item != null ? item.getPrice() : order.getTotalAmount());
+        vo.setAppointmentDate(order.getAppointmentDate());
+        vo.setAppointmentSlot(order.getAppointmentSlot());
+        vo.setServiceAddress(order.getServiceAddress());
+        vo.setContactPhone(order.getContactPhone());
+        vo.setRemark(order.getRemark());
+        vo.setTotalAmount(order.getTotalAmount());
+        vo.setOrderStatus(order.getOrderStatus());
+        vo.setCreateTime(order.getCreateTime());
+        vo.setUpdateTime(order.getUpdateTime());
+    }
+
+    private String normalizeAndValidateSlot(String rawSlot) {
+        String normalized = rawSlot.trim().toUpperCase(Locale.ROOT);
+        if (!VALID_SLOTS.contains(normalized)) {
+            throw new BusinessException(ResultCode.BAD_REQUEST, "预约时段取值非法");
+        }
+        return normalized;
+    }
+
+    private String generateUniqueOrderNo() {
+        for (int i = 0; i < MAX_ORDER_NO_RETRIES; i++) {
+            int rand = ThreadLocalRandom.current().nextInt(10000);
+            String candidate = "ORD" + LocalDateTime.now().format(ORDER_NO_FMT) + String.format("%04d", rand);
+            if (serviceOrderMapper.countAllByOrderNo(candidate) == 0) {
+                return candidate;
+            }
+        }
+        return "ORD" + LocalDateTime.now().format(ORDER_NO_FMT)
+                + String.format("%04d", ThreadLocalRandom.current().nextInt(10000));
+    }
+
+    private boolean isAdmin(LoginUser loginUser) {
+        return hasRole(loginUser, RoleCode.ADMIN);
+    }
+
+    private boolean hasRole(LoginUser loginUser, String roleCode) {
+        return loginUser != null && loginUser.getRoles() != null && loginUser.getRoles().contains(roleCode);
+    }
+
+    private Long requireStaffCommunityId(LoginUser loginUser) {
+        if (loginUser == null || loginUser.getCommunityId() == null) {
+            throw new BusinessException(ResultCode.FORBIDDEN, "当前工作人员未绑定所属社区");
+        }
+        return loginUser.getCommunityId();
+    }
+}

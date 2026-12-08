@@ -1,13 +1,23 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { useRoute } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { showToast } from 'vant';
 import { useMobileAuthStore } from '@/stores/auth';
 
 const route = useRoute();
+const router = useRouter();
 const authStore = useMobileAuthStore();
 
 const pageTitle = computed(() => (route.meta.title as string) || '颐邻云');
+const showBack = computed(() => Boolean(route.meta.showBack));
+
+function handleBack() {
+  if (window.history.length > 1) {
+    router.back();
+  } else {
+    router.replace('/home');
+  }
+}
 
 function handleToggleText() {
   const enabled = authStore.toggleLargeText();
@@ -18,7 +28,18 @@ function handleToggleText() {
 <template>
   <div class="mobile-layout">
     <header class="mobile-topbar">
-      <h1 class="topbar-title">{{ pageTitle }}</h1>
+      <div class="topbar-left">
+        <button
+          v-if="showBack"
+          type="button"
+          class="back-btn touch-target"
+          aria-label="返回上一页"
+          @click="handleBack"
+        >
+          <van-icon name="arrow-left" size="20" />
+        </button>
+        <h1 class="topbar-title">{{ pageTitle }}</h1>
+      </div>
       <button
         type="button"
         class="font-toggle-btn touch-target"
@@ -36,6 +57,7 @@ function handleToggleText() {
     <van-tabbar route fixed safe-area-inset-bottom active-color="#0f766e" inactive-color="#4b5563">
       <van-tabbar-item replace to="/home" icon="wap-home-o">首页</van-tabbar-item>
       <van-tabbar-item replace to="/services" icon="apps-o">服务分类</van-tabbar-item>
+      <van-tabbar-item replace to="/orders" icon="orders-o">我的订单</van-tabbar-item>
       <van-tabbar-item replace to="/profile" icon="user-o">我的</van-tabbar-item>
     </van-tabbar>
   </div>
@@ -61,6 +83,23 @@ function handleToggleText() {
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
+}
+
+.topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.back-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background: transparent;
+  color: var(--elder-text-primary);
+  padding: 0 0.25rem;
+  cursor: pointer;
 }
 
 .topbar-title {

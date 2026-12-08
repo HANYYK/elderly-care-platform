@@ -1,0 +1,22 @@
+package com.yilin.elderlycare.module.order.dto;
+
+import lombok.Data;
+import lombok.EqualsAndHashCode;
+
+import java.time.LocalDateTime;
+
+/**
+ * 订单详情响应视图对象
+ */
+@Data
+@EqualsAndHashCode(callSuper = true)
+public class OrderDetailVO extends OrderVO {
+
+    private String elderAddress;
+    private Long reviewerId;
+    private String reviewerName;
+    private LocalDateTime reviewedAt;
+    private String reviewRemark;
+    private String cancelReason;
+    private Integer version;
+}
