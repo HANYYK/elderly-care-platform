@@ -35,6 +35,18 @@ const routes: RouteRecordRaw[] = [
         },
       },
       {
+        path: 'services',
+        name: 'ServiceItemList',
+        component: () => import('@/views/service/ServiceItemView.vue'),
+        meta: {
+          title: '服务项目',
+          permission: 'service:item:list',
+          icon: 'Dish',
+          group: '养老业务',
+          requiresAuth: true,
+        },
+      },
+      {
         path: 'system/users',
         name: 'SystemUsers',
         component: () => import('@/views/system/UserManageView.vue'),

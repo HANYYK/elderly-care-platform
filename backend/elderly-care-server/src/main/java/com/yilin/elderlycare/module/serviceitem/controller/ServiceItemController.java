@@ -1,17 +1,34 @@
 package com.yilin.elderlycare.module.serviceitem.controller;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.yilin.elderlycare.common.api.PageResult;
 import com.yilin.elderlycare.common.api.Result;
+import com.yilin.elderlycare.common.aspect.OperationLog;
+import com.yilin.elderlycare.module.serviceitem.dto.ServiceItemCreateRequest;
+import com.yilin.elderlycare.module.serviceitem.dto.ServiceItemQueryRequest;
+import com.yilin.elderlycare.module.serviceitem.dto.ServiceItemStatusRequest;
+import com.yilin.elderlycare.module.serviceitem.dto.ServiceItemStatusResponse;
+import com.yilin.elderlycare.module.serviceitem.dto.ServiceItemUpdateRequest;
+import com.yilin.elderlycare.module.serviceitem.dto.ServiceItemVO;
+import com.yilin.elderlycare.module.serviceitem.dto.SkillOptionVO;
 import com.yilin.elderlycare.module.serviceitem.entity.ServiceItem;
 import com.yilin.elderlycare.module.serviceitem.mapper.ServiceItemMapper;
+import com.yilin.elderlycare.module.serviceitem.service.ServiceItemService;
 import com.yilin.elderlycare.security.LoginUser;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.util.StringUtils;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -43,6 +60,7 @@ public class ServiceItemController {
     }
 
     private final ServiceItemMapper serviceItemMapper;
+    private final ServiceItemService serviceItemService;
 
     @Operation(summary = "查询当前社区可用已上架服务项目列表")
     @PreAuthorize("hasAuthority('service:item:list')")
@@ -84,6 +102,61 @@ public class ServiceItemController {
             }
         }
         return Result.success(result);
+    }
+
+    @Operation(summary = "管理端分页查询服务项目（含下架项目）")
+    @PreAuthorize("hasAuthority('service:item:list')")
+    @GetMapping("/page")
+    public Result<PageResult<ServiceItemVO>> pageItems(ServiceItemQueryRequest query,
+                                                       @AuthenticationPrincipal LoginUser loginUser) {
+        return Result.success(serviceItemService.pageItems(query, loginUser));
+    }
+
+    @Operation(summary = "查询启用中的服务技能下拉选项")
+    @PreAuthorize("hasAuthority('service:item:list')")
+    @GetMapping("/skills")
+    public Result<List<SkillOptionVO>> listEnabledSkills() {
+        return Result.success(serviceItemService.listEnabledSkills());
+    }
+
+    @Operation(summary = "新增服务项目")
+    @OperationLog(module = "服务项目", action = "新增服务项目")
+    @PreAuthorize("hasAuthority('service:item:write')")
+    @PostMapping
+    public Result<Long> createItem(@Valid @RequestBody ServiceItemCreateRequest request,
+                                   @AuthenticationPrincipal LoginUser loginUser) {
+        return Result.success("新增服务项目成功", serviceItemService.createItem(request, loginUser));
+    }
+
+    @Operation(summary = "修改服务项目")
+    @OperationLog(module = "服务项目", action = "修改服务项目")
+    @PreAuthorize("hasAuthority('service:item:write')")
+    @PutMapping("/{id}")
+    public Result<Void> updateItem(@PathVariable Long id,
+                                   @Valid @RequestBody ServiceItemUpdateRequest request,
+                                   @AuthenticationPrincipal LoginUser loginUser) {
+        serviceItemService.updateItem(id, request, loginUser);
+        return Result.success("修改服务项目成功", null);
+    }
+
+    @Operation(summary = "上下架服务项目")
+    @OperationLog(module = "服务项目", action = "上下架服务项目")
+    @PreAuthorize("hasAuthority('service:item:write')")
+    @PatchMapping("/{id}/status")
+    public Result<ServiceItemStatusResponse> updateStatus(@PathVariable Long id,
+                                                          @Valid @RequestBody ServiceItemStatusRequest request,
+                                                          @AuthenticationPrincipal LoginUser loginUser) {
+        return Result.success("状态变更成功", serviceItemService.updateStatus(id, request.getStatus(), loginUser));
+    }
+
+    @Operation(summary = "逻辑删除服务项目")
+    @OperationLog(module = "服务项目", action = "删除服务项目")
+    @PreAuthorize("hasAuthority('service:item:write')")
+    @DeleteMapping("/{id}")
+    public Result<Void> deleteItem(@PathVariable Long id,
+                                   @AuthenticationPrincipal LoginUser loginUser) {
+        serviceItemService.deleteItem(id, loginUser);
+        return Result.success("删除服务项目成功", null);
     }
 
     private LambdaQueryWrapper<ServiceItem> buildScopedQuery(LoginUser loginUser) {
