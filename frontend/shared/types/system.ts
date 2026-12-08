@@ -182,3 +182,24 @@ export interface CommunityInfo {
   status: number;
   remark: string | null;
 }
+
+/** 站内通知查询参数 */
+export interface NotificationQueryParams {
+  pageNum: number;
+  pageSize: number;
+  isRead?: 0 | 1;
+  notifyType?: string;
+}
+
+/** 站内通知展示对象 */
+export interface NotificationVO {
+  id: number;
+  notifyType: 'ORDER' | 'DISPATCH' | 'EMERGENCY' | 'SYSTEM' | string;
+  notifyTypeLabel: string;
+  title: string;
+  content: string;
+  bizId: number | null;
+  isRead: number;
+  readTime: string | null;
+  createTime: string;
+}

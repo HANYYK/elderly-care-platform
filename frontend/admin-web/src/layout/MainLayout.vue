@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, ref, type Component } from 'vue';
+import { computed, onMounted, ref, type Component } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import {
   ArrowDown,
   Avatar,
+  Bell,
   BellFilled,
   Calendar,
   Checked,
@@ -23,7 +24,13 @@ import {
   User,
   UserFilled,
 } from '@element-plus/icons-vue';
-import { RoleLabelMap } from '@shared/index';
+import { NotifyTypeLabelMap, RoleLabelMap, type NotificationVO } from '@shared/index';
+import {
+  getUnreadCountApi,
+  markAllNotificationsReadApi,
+  markNotificationReadApi,
+  pageNotificationsApi,
+} from '@/api/notification';
 import { useAuthStore } from '@/stores/auth';
 
 interface NavMenuItem {
@@ -56,6 +63,84 @@ const authStore = useAuthStore();
 
 const isCollapsed = ref(false);
 const profileDialogVisible = ref(false);
+
+const canViewNotifications = computed(() => authStore.hasPermission('notification:view'));
+const notifyDrawerVisible = ref(false);
+const notifyLoading = ref(false);
+const notifyFilterUnreadOnly = ref(false);
+const unreadCount = ref(0);
+const notifications = ref<NotificationVO[]>([]);
+
+async function refreshUnreadCount() {
+  if (!canViewNotifications.value) return;
+  try {
+    const res = await getUnreadCountApi();
+    unreadCount.value = Number(res.data ?? 0);
+  } catch {
+    // 忽略顶栏角标刷新失败
+  }
+}
+
+async function fetchNotifications() {
+  if (!canViewNotifications.value) return;
+  notifyLoading.value = true;
+  try {
+    const res = await pageNotificationsApi({
+      pageNum: 1,
+      pageSize: 30,
+      isRead: notifyFilterUnreadOnly.value ? 0 : undefined,
+    });
+    notifications.value = res.data.records;
+  } finally {
+    notifyLoading.value = false;
+  }
+}
+
+async function openNotifyDrawer() {
+  notifyDrawerVisible.value = true;
+  await Promise.all([refreshUnreadCount(), fetchNotifications()]);
+}
+
+async function handleToggleNotifyFilter(unreadOnly: boolean) {
+  notifyFilterUnreadOnly.value = unreadOnly;
+  await fetchNotifications();
+}
+
+async function handleClickNotification(item: NotificationVO) {
+  if (item.isRead === 0) {
+    await markNotificationReadApi(item.id);
+    item.isRead = 1;
+    unreadCount.value = Math.max(0, unreadCount.value - 1);
+  }
+  if (item.notifyType === 'EMERGENCY' && authStore.hasPermission('emergency:manage')) {
+    notifyDrawerVisible.value = false;
+    router.push('/emergencies');
+  } else if (item.notifyType === 'DISPATCH' && authStore.hasPermission('order:execute')) {
+    notifyDrawerVisible.value = false;
+    router.push('/my-tasks');
+  } else if (item.notifyType === 'ORDER' && authStore.hasPermission('order:view')) {
+    notifyDrawerVisible.value = false;
+    router.push('/orders');
+  }
+}
+
+async function handleMarkAllRead() {
+  const res = await markAllNotificationsReadApi();
+  unreadCount.value = 0;
+  ElMessage.success(res.data > 0 ? `已将 ${res.data} 条未读消息标记为已读` : '当前没有未读消息');
+  await fetchNotifications();
+}
+
+function notifyTagType(type: string): 'danger' | 'warning' | 'primary' | 'info' {
+  if (type === 'EMERGENCY') return 'danger';
+  if (type === 'DISPATCH') return 'warning';
+  if (type === 'ORDER') return 'primary';
+  return 'info';
+}
+
+onMounted(() => {
+  refreshUnreadCount();
+});
 
 const currentUser = computed(() => authStore.user);
 const primaryRoleLabel = computed(() => {
@@ -188,6 +273,23 @@ async function handleCommand(cmd: string) {
         </div>
 
         <div class="header-right">
+          <el-badge
+            v-if="canViewNotifications"
+            :value="unreadCount"
+            :hidden="unreadCount <= 0"
+            :max="99"
+            class="notify-badge"
+          >
+            <button
+              type="button"
+              class="notify-trigger"
+              aria-label="打开站内消息通知"
+              @click="openNotifyDrawer"
+            >
+              <el-icon :size="18"><Bell /></el-icon>
+            </button>
+          </el-badge>
+
           <el-tag size="small" effect="plain" type="success" class="community-pill">
             <el-icon><OfficeBuilding /></el-icon>
             <span>{{ currentUser?.communityName || '全平台' }}</span>
@@ -237,6 +339,68 @@ async function handleCommand(cmd: string) {
         </el-descriptions-item>
       </el-descriptions>
     </el-dialog>
+
+    <el-drawer
+      v-model="notifyDrawerVisible"
+      title="站内消息通知"
+      size="420px"
+      destroy-on-close
+    >
+      <div class="notify-drawer-head">
+        <div class="notify-tabs">
+          <el-button
+            size="small"
+            native-type="button"
+            :type="!notifyFilterUnreadOnly ? 'primary' : 'default'"
+            @click="handleToggleNotifyFilter(false)"
+          >
+            全部消息
+          </el-button>
+          <el-button
+            size="small"
+            native-type="button"
+            :type="notifyFilterUnreadOnly ? 'primary' : 'default'"
+            @click="handleToggleNotifyFilter(true)"
+          >
+            仅未读（{{ unreadCount }}）
+          </el-button>
+        </div>
+        <el-button
+          link
+          type="primary"
+          size="small"
+          native-type="button"
+          :disabled="unreadCount <= 0"
+          @click="handleMarkAllRead"
+        >
+          全部标为已读
+        </el-button>
+      </div>
+
+      <div v-loading="notifyLoading" class="notify-list">
+        <el-empty v-if="notifications.length === 0" description="暂无站内消息" />
+        <button
+          v-for="item in notifications"
+          :key="item.id"
+          type="button"
+          class="notify-card"
+          :class="{ 'is-unread': item.isRead === 0, 'is-emergency': item.notifyType === 'EMERGENCY' }"
+          @click="handleClickNotification(item)"
+        >
+          <div class="notify-card-top">
+            <el-tag :type="notifyTagType(item.notifyType)" size="small" effect="light">
+              {{ item.notifyTypeLabel || NotifyTypeLabelMap[item.notifyType] || item.notifyType }}
+            </el-tag>
+            <span class="notify-time">{{ item.createTime }}</span>
+          </div>
+          <div class="notify-title">
+            <span v-if="item.isRead === 0" class="unread-dot" aria-label="未读" />
+            <span>{{ item.title }}</span>
+          </div>
+          <div class="notify-content">{{ item.content }}</div>
+        </button>
+      </div>
+    </el-drawer>
   </div>
 </template>
 
@@ -477,5 +641,103 @@ async function handleCommand(cmd: string) {
 .admin-main {
   flex: 1;
   padding: 20px 24px;
+}
+
+.notify-badge {
+  display: inline-flex;
+  align-items: center;
+}
+
+.notify-trigger {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  border: 1px solid var(--yilin-border);
+  background: #ffffff;
+  color: var(--yilin-text-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.notify-trigger:hover {
+  background-color: #f3f4f6;
+}
+
+.notify-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+
+.notify-tabs {
+  display: inline-flex;
+  gap: 8px;
+}
+
+.notify-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.notify-card {
+  width: 100%;
+  text-align: left;
+  padding: 12px 14px;
+  border-radius: 8px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.notify-card.is-unread {
+  background-color: #f0fdfa;
+  border-color: #99f6e4;
+}
+
+.notify-card.is-unread.is-emergency {
+  background-color: #fef2f2;
+  border-color: #fca5a5;
+}
+
+.notify-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.notify-time {
+  font-size: 12px;
+  color: #64748b;
+}
+
+.notify-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.unread-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background-color: #dc2626;
+  flex-shrink: 0;
+}
+
+.notify-content {
+  font-size: 13px;
+  line-height: 1.5;
+  color: #475569;
 }
 </style>

@@ -63,6 +63,12 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/views/EmergencyView.vue'),
         meta: { title: '紧急求助上报', requiresAuth: true, showBack: true },
       },
+      {
+        path: 'notifications',
+        name: 'MobileNotifications',
+        component: () => import('@/views/NotificationView.vue'),
+        meta: { title: '消息通知', requiresAuth: true, showBack: true },
+      },
     ],
   },
   {

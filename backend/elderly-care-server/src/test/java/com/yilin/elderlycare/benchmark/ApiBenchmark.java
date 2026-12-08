@@ -54,6 +54,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 public class ApiBenchmark {
 
     private static final String DEFAULT_BASE_URL = "http://127.0.0.1:8080";
+    private static final String DEFAULT_CSV_FILE = "api-benchmark.csv";
     private static final String ADMIN_LOGIN_JSON = "{\"username\":\"admin\",\"password\":\"Yilin@2026\"}";
     private static final int[] CONCURRENCY_LEVELS = {50, 100, 200};
     private static final int READ_REQUEST_COUNT = 2000;
@@ -69,17 +70,24 @@ public class ApiBenchmark {
         String baseUrl = (args != null && args.length > 0 && !args[0].isBlank())
                 ? args[0].trim()
                 : DEFAULT_BASE_URL;
-        new ApiBenchmark().executeBenchmark(baseUrl);
+        String csvFileName = (args != null && args.length > 1 && !args[1].isBlank())
+                ? args[1].trim()
+                : DEFAULT_CSV_FILE;
+        new ApiBenchmark().executeBenchmark(baseUrl, csvFileName);
     }
 
     @Test
     void runBenchmark() throws Exception {
-        BenchmarkReport report = executeBenchmark(DEFAULT_BASE_URL);
+        BenchmarkReport report = executeBenchmark(DEFAULT_BASE_URL, DEFAULT_CSV_FILE);
         assertEquals(9, report.results().size());
         assertTrue(Files.exists(report.csvPath()));
     }
 
     BenchmarkReport executeBenchmark(String baseUrl) throws Exception {
+        return executeBenchmark(baseUrl, DEFAULT_CSV_FILE);
+    }
+
+    BenchmarkReport executeBenchmark(String baseUrl, String csvFileName) throws Exception {
         String normalizedBase = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
 
         HttpClient client = HttpClient.newBuilder()
@@ -149,7 +157,7 @@ public class ApiBenchmark {
             }
         }
 
-        Path csvPath = resolveCsvOutputPath();
+        Path csvPath = resolveCsvOutputPath(csvFileName);
         writeCsv(csvPath, results);
         System.out.println("\nCSV 已输出: " + csvPath);
 
@@ -328,11 +336,11 @@ public class ApiBenchmark {
         }
     }
 
-    private Path resolveCsvOutputPath() {
+    private Path resolveCsvOutputPath(String csvFileName) {
         Path current = Paths.get("").toAbsolutePath().normalize();
         for (int depth = 0; depth < 6 && current != null; depth++) {
             if (Files.isDirectory(current.resolve("docs"))) {
-                return current.resolve("docs").resolve("data").resolve("api-benchmark.csv");
+                return current.resolve("docs").resolve("data").resolve(csvFileName);
             }
             current = current.getParent();
         }

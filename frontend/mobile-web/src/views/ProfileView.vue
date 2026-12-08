@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { showConfirmDialog, showSuccessToast, showToast } from 'vant';
 import { RoleCode, RoleLabelMap, type CommunityInfo } from '@shared/index';
+import { getUnreadCountApi } from '@/api/notification';
 import { listCommunitiesApi } from '@/api/service';
 import { useMobileAuthStore } from '@/stores/auth';
 
@@ -10,6 +11,7 @@ const router = useRouter();
 const authStore = useMobileAuthStore();
 
 const community = ref<CommunityInfo | null>(null);
+const unreadCount = ref(0);
 const largeTextSwitch = computed({
   get: () => authStore.largeText,
   set: (val: boolean) => {
@@ -31,9 +33,13 @@ const roleLabel = computed(() => {
 
 async function loadCommunityDetail() {
   try {
-    const res = await listCommunitiesApi();
+    const [res, unreadRes] = await Promise.all([
+      listCommunitiesApi(),
+      getUnreadCountApi().catch(() => ({ data: 0 })),
+    ]);
     const commId = user.value?.communityId;
     community.value = res.data.find((c) => c.id === commId) ?? res.data[0] ?? null;
+    unreadCount.value = Number(unreadRes.data ?? 0);
   } catch {
     community.value = null;
   }
@@ -95,6 +101,23 @@ onMounted(loadCommunityDetail);
           <span class="kv-label">服务驿站</span>
           <span class="kv-value">{{ community?.address || '-' }}</span>
         </div>
+      </div>
+    </section>
+
+    <section class="elder-card notify-entry">
+      <div class="setting-row">
+        <div>
+          <div class="setting-title">
+            站内消息通知
+            <van-tag v-if="unreadCount > 0" type="danger" round size="medium" style="margin-left: 6px">
+              {{ unreadCount }} 未读
+            </van-tag>
+          </div>
+          <div class="setting-sub">查看订单进度、派单提醒与社区应急回执消息</div>
+        </div>
+        <van-button type="primary" plain round @click="router.push('/notifications')">
+          查看消息
+        </van-button>
       </div>
     </section>
 

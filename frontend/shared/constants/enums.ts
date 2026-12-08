@@ -151,3 +151,11 @@ export const EmergencyStatusLabelMap: Record<string, string> = {
   RESOLVED: '已结案',
   FALSE_ALARM: '误报',
 };
+
+/** 站内通知消息类型 */
+export const NotifyTypeLabelMap: Record<string, string> = {
+  ORDER: '订单通知',
+  DISPATCH: '派单提醒',
+  EMERGENCY: '应急预警',
+  SYSTEM: '系统通知',
+};
