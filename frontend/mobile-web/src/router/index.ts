@@ -51,6 +51,12 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/views/ProfileView.vue'),
         meta: { title: '个人中心', requiresAuth: true },
       },
+      {
+        path: 'family',
+        name: 'MobileFamilyBind',
+        component: () => import('@/views/FamilyBindView.vue'),
+        meta: { title: '家属绑定', requiresAuth: true, showBack: true },
+      },
     ],
   },
   {

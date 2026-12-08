@@ -35,6 +35,18 @@ const routes: RouteRecordRaw[] = [
         },
       },
       {
+        path: 'elders/bindings',
+        name: 'FamilyBindReview',
+        component: () => import('@/views/elder/FamilyBindReviewView.vue'),
+        meta: {
+          title: '家属绑定审核',
+          permission: 'elder:family:review',
+          icon: 'Connection',
+          group: '养老业务',
+          requiresAuth: true,
+        },
+      },
+      {
         path: 'services',
         name: 'ServiceItemList',
         component: () => import('@/views/service/ServiceItemView.vue'),

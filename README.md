@@ -48,6 +48,8 @@ elderly-care-platform/ (d:\project\graduate)
 SOURCE d:/project/graduate/database/schema.sql;
 SOURCE d:/project/graduate/database/init-data.sql;
 ```
+> **看板演示数据（可选）**：如需为管理端业务看板生成覆盖近 60 天、约 200 条订单的演示/截图数据，可额外导入 `SOURCE d:/project/graduate/database/demo-data.sql;`（该文件与 `init-data.sql` 完全分离；运行后端自动化集成测试前请重新导入 `init-data.sql` 以恢复标准测试基线）。
+
 默认连接参数可通过环境变量覆盖：`DB_HOST`、`DB_PORT`、`DB_NAME`、`DB_USERNAME`、`DB_PASSWORD`（默认 `root / 123456`）。
 
 ### 2. 启动后端服务

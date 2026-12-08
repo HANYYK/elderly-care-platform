@@ -107,3 +107,16 @@ export const ExecStatusLabelMap: Record<string, string> = {
   SUBMITTED: '已完工待确认',
   CONFIRMED: '用户已确认',
 };
+
+export const FamilyRelationTypeLabelMap: Record<string, string> = {
+  SON: '儿子',
+  DAUGHTER: '女儿',
+  SPOUSE: '配偶',
+  OTHER: '其他亲属',
+};
+
+export const BindStatusLabelMap: Record<string, string> = {
+  PENDING: '待审核',
+  APPROVED: '已通过',
+  REJECTED: '已驳回',
+};

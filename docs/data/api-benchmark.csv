@@ -1,0 +1,10 @@
+endpoint,concurrency,requests,successCount,errorCount,errorRate,p50Ms,p95Ms,p99Ms,throughputReqPerSec,errorSummary
+GET /api/v1/orders,50,2000,2000,0,0.0000,413.80,547.09,661.54,117.28,NONE
+GET /api/v1/orders,100,2000,2000,0,0.0000,802.40,885.59,908.37,123.59,NONE
+GET /api/v1/orders,200,2000,2000,0,0.0000,1593.69,1675.07,1765.22,124.50,NONE
+GET /api/v1/orders/{id}/recommend-staff,50,2000,2000,0,0.0000,443.23,498.46,566.47,111.36,NONE
+GET /api/v1/orders/{id}/recommend-staff,100,2000,2000,0,0.0000,877.16,949.64,982.22,113.29,NONE
+GET /api/v1/orders/{id}/recommend-staff,200,2000,2000,0,0.0000,1735.73,1807.30,1852.25,114.70,NONE
+POST /api/v1/auth/login,50,500,500,0,0.0000,377.74,435.94,491.78,128.66,NONE
+POST /api/v1/auth/login,100,500,500,0,0.0000,721.52,869.99,964.07,130.98,NONE
+POST /api/v1/auth/login,200,500,500,0,0.0000,1375.44,1470.49,1578.62,137.00,NONE

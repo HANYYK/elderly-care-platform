@@ -53,3 +53,48 @@ export interface ElderProfileCreateRequest {
 
 /** 修改老人档案请求体 */
 export type ElderProfileUpdateRequest = Omit<ElderProfileCreateRequest, 'elderCode'>;
+
+/** 老人与家属绑定关系展示对象 */
+export interface FamilyRelationVO {
+  id: number;
+  elderId: number;
+  elderCode: string;
+  elderName: string;
+  elderPhone: string | null;
+  elderAddress: string;
+  communityId: number | null;
+  communityName: string;
+  familyUserId: number;
+  familyName: string;
+  familyPhone: string | null;
+  relationType: string;
+  isPrimary: number;
+  bindStatus: 'PENDING' | 'APPROVED' | 'REJECTED' | string;
+  reviewerId: number | null;
+  reviewerName: string | null;
+  reviewRemark: string | null;
+  createTime: string;
+  updateTime: string;
+}
+
+/** 家属提交绑定申请请求体 */
+export interface FamilyBindRequest {
+  elderCode: string;
+  relationType: string;
+  isPrimary?: number;
+}
+
+/** 社区审核家属绑定请求体 */
+export interface FamilyBindReviewRequest {
+  pass: boolean;
+  reviewRemark?: string;
+}
+
+/** 管理端家属绑定分页查询参数 */
+export interface FamilyBindQueryParams {
+  pageNum: number;
+  pageSize: number;
+  bindStatus?: string;
+  keyword?: string;
+  communityId?: number;
+}

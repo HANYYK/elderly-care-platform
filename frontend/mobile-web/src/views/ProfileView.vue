@@ -2,7 +2,7 @@
 import { computed, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { showConfirmDialog, showSuccessToast, showToast } from 'vant';
-import { RoleLabelMap, type CommunityInfo } from '@shared/index';
+import { RoleCode, RoleLabelMap, type CommunityInfo } from '@shared/index';
 import { listCommunitiesApi } from '@/api/service';
 import { useMobileAuthStore } from '@/stores/auth';
 
@@ -19,6 +19,11 @@ const largeTextSwitch = computed({
 });
 
 const user = computed(() => authStore.user);
+const isFamily = computed(
+  () =>
+    Boolean(user.value?.roles?.includes(RoleCode.FAMILY)) ||
+    user.value?.userType === RoleCode.FAMILY
+);
 const roleLabel = computed(() => {
   const code = user.value?.roles?.[0] ?? user.value?.userType ?? 'ELDER';
   return RoleLabelMap[code] ?? code;
@@ -90,6 +95,18 @@ onMounted(loadCommunityDetail);
           <span class="kv-label">服务驿站</span>
           <span class="kv-value">{{ community?.address || '-' }}</span>
         </div>
+      </div>
+    </section>
+
+    <section v-if="isFamily" class="elder-card family-entry">
+      <div class="setting-row">
+        <div>
+          <div class="setting-title">我绑定的老人</div>
+          <div class="setting-sub">通过档案编号申请绑定老人并查看审核进度</div>
+        </div>
+        <van-button type="primary" plain round @click="router.push('/family')">
+          进入管理
+        </van-button>
       </div>
     </section>
 

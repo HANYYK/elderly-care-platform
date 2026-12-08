@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { Check, Close, Promotion, Refresh, Search, Stamp, View } from '@element-plus/icons-vue';
 import {
@@ -33,6 +34,8 @@ import { pageStaffApi } from '@/api/staff';
 import { listCommunitiesApi } from '@/api/system';
 import { useAuthStore } from '@/stores/auth';
 
+const route = useRoute();
+const router = useRouter();
 const authStore = useAuthStore();
 const isAdmin = computed(() => authStore.roles.includes(RoleCode.ADMIN));
 const canReview = computed(() => authStore.hasPermission('order:review'));
@@ -132,12 +135,24 @@ function handleSearch() {
   fetchOrders();
 }
 
+function applyRouteQuery() {
+  const statusParam = route.query.orderStatus;
+  if (typeof statusParam === 'string' && statusParam in OrderStatusLabelMap) {
+    query.orderStatus = statusParam;
+  } else if (!statusParam) {
+    query.orderStatus = '';
+  }
+}
+
 function handleReset() {
   query.keyword = '';
   query.orderStatus = '';
   query.communityId = undefined;
   query.dateRange = null;
   query.pageNum = 1;
+  if (route.query.orderStatus) {
+    router.replace({ path: '/orders' });
+  }
   fetchOrders();
 }
 
@@ -281,7 +296,17 @@ async function handleRejectSubmit() {
   }
 }
 
+watch(
+  () => route.query.orderStatus,
+  () => {
+    applyRouteQuery();
+    query.pageNum = 1;
+    fetchOrders();
+  }
+);
+
 onMounted(async () => {
+  applyRouteQuery();
   await Promise.all([loadCommunities(), fetchOrders()]);
 });
 </script>

@@ -27,6 +27,78 @@ export interface DashboardOverview {
   recentLogs: RecentLogItem[];
 }
 
+/** 养老业务运营看板 KPI 指标 */
+export interface BusinessDashboardKpi {
+  monthOrderCount: number;
+  monthCompletedCount: number;
+  pendingOrderCount: number;
+  avgSatisfaction: number | null;
+  orderGrowthRate: number | null;
+}
+
+/** 近 30 天每日订单趋势项 */
+export interface OrderTrendItem {
+  date: string;
+  total: number;
+  completed: number;
+}
+
+/** 服务类型订单分布项 */
+export interface CategoryDistributionItem {
+  category: string;
+  label: string;
+  count: number;
+}
+
+/** 服务人员负荷 Top 5 项 */
+export interface StaffLoadTopItem {
+  staffId: number;
+  staffName: string;
+  orderCount: number;
+  avgRating: number | null;
+}
+
+/** 满意度 1-5 星分布桶 */
+export interface SatisfactionDistributionItem {
+  score: number;
+  count: number;
+}
+
+/** 社区运营对比项（仅 ADMIN 返回） */
+export interface CommunityComparisonItem {
+  communityId: number;
+  communityName: string;
+  orderCount: number;
+  completedCount: number;
+  avgSatisfaction: number | null;
+}
+
+/** 待办订单预览项 */
+export interface PendingOrderPreviewItem {
+  orderId: number;
+  orderNo: string;
+  elderName: string;
+  serviceItemName: string;
+  createTime: string;
+}
+
+/** 待办预览分组 */
+export interface PendingPreviewGroup {
+  reviews: PendingOrderPreviewItem[];
+  dispatches: PendingOrderPreviewItem[];
+}
+
+/** 养老业务运营看板聚合响应 */
+export interface BusinessDashboard {
+  kpi: BusinessDashboardKpi;
+  orderTrend: OrderTrendItem[];
+  categoryDistribution: CategoryDistributionItem[];
+  staffLoadTop: StaffLoadTopItem[];
+  satisfactionDistribution: SatisfactionDistributionItem[];
+  communityComparison?: CommunityComparisonItem[];
+  pendingPreview: PendingPreviewGroup;
+}
+
 /** 用户列表与详情展示对象 */
 export interface UserVO {
   id: number;

@@ -75,4 +75,7 @@ export const http = {
   post<T>(url: string, data?: unknown, config?: AxiosRequestConfig): Promise<Result<T>> {
     return service.post(url, data, config);
   },
+  delete<T>(url: string, config?: AxiosRequestConfig): Promise<Result<T>> {
+    return service.delete(url, config);
+  },
 };

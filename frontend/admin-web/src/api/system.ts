@@ -1,4 +1,5 @@
 import type {
+  BusinessDashboard,
   CommunityInfo,
   DashboardOverview,
   HealthStatus,
@@ -17,6 +18,10 @@ export function getHealthApi() {
 
 export function getDashboardOverviewApi() {
   return http.get<DashboardOverview>('/dashboard/overview');
+}
+
+export function getBusinessDashboardApi() {
+  return http.get<BusinessDashboard>('/dashboard/business');
 }
 
 export interface UserQueryParams {
