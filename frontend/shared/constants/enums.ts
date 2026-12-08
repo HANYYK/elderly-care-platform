@@ -127,3 +127,27 @@ export const AssessmentLevelLabelMap: Record<string, string> = {
   LEVEL_2_MEDIUM: '二级（中度照护服务）',
   LEVEL_3_INTENSIVE: '三级（重点密集照护）',
 };
+
+/** 紧急求助事件类型 */
+export const EmergencyTypeLabelMap: Record<string, string> = {
+  FALL: '跌倒求助',
+  DISCOMFORT: '身体不适',
+  DEVICE_ALERT: '居家设备告警',
+  OTHER: '其他紧急求助',
+};
+
+/** 紧急事件严重程度 */
+export const EmergencySeverityLabelMap: Record<string, string> = {
+  HIGH: '高危紧急',
+  MEDIUM: '中度紧急',
+  LOW: '一般求助',
+};
+
+/** 紧急事件处置状态 */
+export const EmergencyStatusLabelMap: Record<string, string> = {
+  REPORTED: '待受理',
+  DISPATCHED: '已分派',
+  PROCESSING: '处置中',
+  RESOLVED: '已结案',
+  FALSE_ALARM: '误报',
+};

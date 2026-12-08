@@ -131,6 +131,18 @@ const routes: RouteRecordRaw[] = [
         },
       },
       {
+        path: 'emergencies',
+        name: 'EmergencyList',
+        component: () => import('@/views/emergency/EmergencyListView.vue'),
+        meta: {
+          title: '应急事件处置',
+          permission: 'emergency:manage',
+          icon: 'BellFilled',
+          group: '养老业务',
+          requiresAuth: true,
+        },
+      },
+      {
         path: 'system/users',
         name: 'SystemUsers',
         component: () => import('@/views/system/UserManageView.vue'),

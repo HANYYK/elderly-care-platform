@@ -89,6 +89,23 @@ onMounted(loadHomeData);
       </p>
     </section>
 
+    <section class="emergency-hero-wrap" aria-label="一键紧急求助">
+      <button
+        type="button"
+        class="emergency-hero-btn touch-target"
+        @click="router.push('/emergency')"
+      >
+        <div class="emergency-hero-icon" aria-hidden="true">
+          <van-icon name="warning-o" size="34" />
+        </div>
+        <div class="emergency-hero-text">
+          <span class="emergency-hero-title">一键紧急求助上报</span>
+          <span class="emergency-hero-desc">跌倒、不适或突发状况，立即通知社区值班员</span>
+        </div>
+        <van-icon name="arrow" size="22" aria-hidden="true" />
+      </button>
+    </section>
+
     <section class="quick-actions" aria-label="快捷入口">
       <button
         type="button"
@@ -106,8 +123,8 @@ onMounted(loadHomeData);
         @click="handleEmergencyNotice"
       >
         <van-icon name="phone-circle-o" size="28" aria-hidden="true" />
-        <span class="action-title">社区紧急求助</span>
-        <span class="action-desc">查看值班热线与应急指引</span>
+        <span class="action-title">社区值班热线</span>
+        <span class="action-desc">查看联系电话与 120 急救指引</span>
       </button>
     </section>
 
@@ -222,6 +239,59 @@ onMounted(loadHomeData);
 .greeting-tip {
   margin: 0.85rem 0 0;
   font-size: var(--elder-scale-body);
+  color: rgba(255, 255, 255, 0.92);
+}
+
+.emergency-hero-wrap {
+  width: 100%;
+}
+
+.emergency-hero-btn {
+  width: 100%;
+  min-height: 92px;
+  padding: 1rem 1.15rem;
+  border-radius: 16px;
+  border: 2px solid #b91c1c;
+  background: linear-gradient(135deg, #dc2626 0%, #b91c1c 100%);
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: 0 6px 16px rgba(185, 28, 28, 0.24);
+}
+
+.emergency-hero-btn:active {
+  transform: scale(0.99);
+}
+
+.emergency-hero-icon {
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.emergency-hero-text {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.emergency-hero-title {
+  font-size: 1.32rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+
+.emergency-hero-desc {
+  font-size: 0.96rem;
   color: rgba(255, 255, 255, 0.92);
 }
 

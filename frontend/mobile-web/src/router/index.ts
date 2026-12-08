@@ -57,6 +57,12 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/views/FamilyBindView.vue'),
         meta: { title: '家属绑定', requiresAuth: true, showBack: true },
       },
+      {
+        path: 'emergency',
+        name: 'MobileEmergency',
+        component: () => import('@/views/EmergencyView.vue'),
+        meta: { title: '紧急求助上报', requiresAuth: true, showBack: true },
+      },
     ],
   },
   {

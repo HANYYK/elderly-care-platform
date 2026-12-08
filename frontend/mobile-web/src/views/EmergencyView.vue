@@ -1,0 +1,680 @@
+<script setup lang="ts">
+import { computed, onMounted, reactive, ref } from 'vue';
+import { useRouter } from 'vue-router';
+import { showConfirmDialog, showFailToast } from 'vant';
+import {
+  EmergencySeverityLabelMap,
+  EmergencyTypeLabelMap,
+  type CommunityInfo,
+  type ElderProfileVO,
+  type EmergencyEventVO,
+} from '@shared/index';
+import { reportEmergencyApi } from '@/api/emergency';
+import { listBookableEldersApi } from '@/api/order';
+import { listCommunitiesApi } from '@/api/service';
+import { useMobileAuthStore } from '@/stores/auth';
+
+const router = useRouter();
+const authStore = useMobileAuthStore();
+
+const EVENT_TYPE_OPTIONS = [
+  { code: 'FALL', label: '跌倒求助', desc: '滑倒、摔伤或行动受阻', icon: 'warning-o' },
+  { code: 'DISCOMFORT', label: '身体不适', desc: '头晕、胸闷或突发不适', icon: 'like-o' },
+  { code: 'DEVICE_ALERT', label: '设备告警', desc: '呼叫器、燃气或水电异常', icon: 'bell' },
+  { code: 'OTHER', label: '其他紧急', desc: '其他需社区立即上门帮助', icon: 'phone-o' },
+] as const;
+
+const SEVERITY_OPTIONS = [
+  { code: 'HIGH', label: '高危紧急', hint: '需立即上门' },
+  { code: 'MEDIUM', label: '中度紧急', hint: '尽快联系核查' },
+  { code: 'LOW', label: '一般求助', hint: '常规应急协助' },
+] as const;
+
+const QUICK_DESCRIPTIONS = [
+  '老人在家中不慎跌倒，需要社区人员立即上门协助',
+  '老人突发头晕不适，请社区值班员尽快上门探访并联系家属',
+  '家中安全提醒触发，请社区工作人员核查确认',
+];
+
+const loading = ref(false);
+const submitting = ref(false);
+const elders = ref<ElderProfileVO[]>([]);
+const communities = ref<CommunityInfo[]>([]);
+const submittedEvent = ref<EmergencyEventVO | null>(null);
+
+const form = reactive({
+  elderId: 0,
+  eventType: 'FALL' as string,
+  severityLevel: 'HIGH' as string,
+  locationText: '',
+  description: '',
+});
+
+const selectedElder = computed(
+  () => elders.value.find((e) => e.id === form.elderId) ?? null,
+);
+
+const communityContact = computed(() => {
+  const commId = selectedElder.value?.communityId ?? authStore.user?.communityId;
+  return communities.value.find((c) => c.id === commId) ?? communities.value[0] ?? null;
+});
+
+function selectElder(elder: ElderProfileVO) {
+  form.elderId = elder.id;
+  form.locationText = elder.address || form.locationText;
+}
+
+function applyQuickDescription(text: string) {
+  form.description = text;
+}
+
+async function initData() {
+  loading.value = true;
+  try {
+    const [elderRes, commRes] = await Promise.all([
+      listBookableEldersApi(),
+      listCommunitiesApi(),
+    ]);
+    elders.value = elderRes.data.records;
+    communities.value = commRes.data;
+    if (elders.value.length > 0) {
+      selectElder(elders.value[0]);
+    }
+  } finally {
+    loading.value = false;
+  }
+}
+
+async function handleSubmitReport() {
+  if (!form.elderId || !selectedElder.value) {
+    showFailToast('请先选择需要求助的老人');
+    return;
+  }
+  const location = form.locationText.trim();
+  if (!location) {
+    showFailToast('请填写发生地点');
+    return;
+  }
+  const desc = form.description.trim();
+  if (!desc) {
+    showFailToast('请简述紧急情况，或点击下方快捷语句填入');
+    return;
+  }
+
+  const typeLabel = EmergencyTypeLabelMap[form.eventType] ?? form.eventType;
+  const severityLabel = EmergencySeverityLabelMap[form.severityLevel] ?? form.severityLevel;
+
+  try {
+    await showConfirmDialog({
+      title: '确认发送紧急求助？',
+      message:
+        `涉事老人：${selectedElder.value.name}\n` +
+        `事件类型：${typeLabel}\n` +
+        `严重程度：${severityLabel}\n` +
+        `发生地点：${location}\n\n` +
+        '确认后将立即通知社区全部值班工作人员受理！',
+      confirmButtonText: '立即发送求助',
+      confirmButtonColor: '#dc2626',
+      cancelButtonText: '返回检查',
+    });
+  } catch {
+    return;
+  }
+
+  submitting.value = true;
+  try {
+    const res = await reportEmergencyApi({
+      elderId: form.elderId,
+      eventType: form.eventType,
+      severityLevel: form.severityLevel,
+      locationText: location,
+      description: desc,
+    });
+    submittedEvent.value = res.data;
+  } finally {
+    submitting.value = false;
+  }
+}
+
+function resetForAnotherReport() {
+  submittedEvent.value = null;
+  form.description = '';
+}
+
+onMounted(initData);
+</script>
+
+<template>
+  <div class="emergency-page">
+    <div class="life-safety-banner" role="note">
+      <van-icon name="phone-circle-o" size="22" aria-hidden="true" />
+      <span>如遇意识不清、呼吸困难等生命危急情况，请立即先拨打 <strong>120</strong> 急救或 <strong>110</strong>！</span>
+    </div>
+
+    <!-- 提交成功后：展示“社区已收到”回执 -->
+    <section
+      v-if="submittedEvent"
+      class="elder-card receipt-card"
+      role="status"
+      aria-live="polite"
+    >
+      <div class="receipt-icon-wrap" aria-hidden="true">
+        <van-icon name="checked" size="48" color="#15803d" />
+      </div>
+      <h1 class="receipt-title">社区已收到</h1>
+      <p class="receipt-subtitle">
+        已同步预警至 {{ submittedEvent.communityName }} 全体值班工作人员，请保持电话畅通并原地等待协助。
+      </p>
+
+      <div class="receipt-info">
+        <div class="receipt-row">
+          <span>事件编号</span>
+          <strong>{{ submittedEvent.eventNo }}</strong>
+        </div>
+        <div class="receipt-row">
+          <span>涉事老人</span>
+          <strong>{{ submittedEvent.elderName }}</strong>
+        </div>
+        <div class="receipt-row">
+          <span>事件类型</span>
+          <strong>{{ submittedEvent.eventTypeLabel }}</strong>
+        </div>
+        <div class="receipt-row">
+          <span>紧急程度</span>
+          <strong class="text-danger">
+            {{ EmergencySeverityLabelMap[submittedEvent.severityLevel] ?? submittedEvent.severityLevel }}
+          </strong>
+        </div>
+        <div class="receipt-row">
+          <span>发生地点</span>
+          <strong>{{ submittedEvent.locationText }}</strong>
+        </div>
+        <div class="receipt-row">
+          <span>当前状态</span>
+          <strong class="text-brand">待社区受理</strong>
+        </div>
+      </div>
+
+      <div v-if="communityContact" class="contact-box">
+        社区值班联系人：<strong>{{ communityContact.contactName }}</strong>（{{ communityContact.contactPhone }}）
+      </div>
+
+      <div class="receipt-actions">
+        <van-button type="primary" size="large" block round @click="router.replace('/home')">
+          返回首页
+        </van-button>
+        <van-button plain type="danger" size="large" block round @click="resetForAnotherReport">
+          继续补充上报
+        </van-button>
+      </div>
+    </section>
+
+    <!-- 上报表单 -->
+    <van-skeleton v-else title :row="6" :loading="loading">
+      <div v-if="elders.length === 0" class="elder-card empty-elder-box">
+        <p class="empty-title">暂未找到可上报的老人档案</p>
+        <p class="empty-desc">
+          家属账号需先完成老人绑定并由社区审核通过后，方可代为发起紧急求助上报。
+        </p>
+        <van-button type="primary" size="large" block round @click="router.push('/family')">
+          前往家属绑定
+        </van-button>
+      </div>
+
+      <form v-else class="report-form" @submit.prevent="handleSubmitReport">
+        <!-- 1. 涉事老人选择 -->
+        <section class="elder-card form-section">
+          <h2 class="section-heading">1. 选择求助老人</h2>
+          <div class="elder-chip-list">
+            <button
+              v-for="elder in elders"
+              :key="elder.id"
+              type="button"
+              class="elder-chip touch-target"
+              :class="{ active: form.elderId === elder.id }"
+              :aria-pressed="form.elderId === elder.id"
+              @click="selectElder(elder)"
+            >
+              <span class="chip-name">{{ elder.name }}</span>
+              <span class="chip-sub">{{ elder.elderCode }}</span>
+            </button>
+          </div>
+        </section>
+
+        <!-- 2. 事件类型 -->
+        <section class="elder-card form-section">
+          <h2 class="section-heading">2. 选择紧急事件类型</h2>
+          <div class="type-grid">
+            <button
+              v-for="item in EVENT_TYPE_OPTIONS"
+              :key="item.code"
+              type="button"
+              class="type-btn touch-target"
+              :class="{ active: form.eventType === item.code }"
+              :aria-pressed="form.eventType === item.code"
+              @click="form.eventType = item.code"
+            >
+              <van-icon :name="item.icon" size="26" aria-hidden="true" />
+              <span class="type-label">{{ item.label }}</span>
+              <span class="type-desc">{{ item.desc }}</span>
+            </button>
+          </div>
+        </section>
+
+        <!-- 3. 严重程度 -->
+        <section class="elder-card form-section">
+          <h2 class="section-heading">3. 选择紧急程度</h2>
+          <div class="severity-row">
+            <button
+              v-for="item in SEVERITY_OPTIONS"
+              :key="item.code"
+              type="button"
+              class="severity-btn touch-target"
+              :class="[`sev-${item.code.toLowerCase()}`, { active: form.severityLevel === item.code }]"
+              :aria-pressed="form.severityLevel === item.code"
+              @click="form.severityLevel = item.code"
+            >
+              <span class="sev-label">{{ item.label }}</span>
+              <span class="sev-hint">{{ item.hint }}</span>
+            </button>
+          </div>
+        </section>
+
+        <!-- 4. 地点与说明 -->
+        <section class="elder-card form-section">
+          <h2 class="section-heading">4. 发生地点与情况说明</h2>
+          <label class="field-label" for="emg-location">发生地点（必填）</label>
+          <input
+            id="emg-location"
+            v-model="form.locationText"
+            type="text"
+            maxlength="255"
+            required
+            class="large-input"
+            placeholder="例如：阳光花园1号楼101室客厅"
+          />
+
+          <label class="field-label" for="emg-desc">情况简述（必填）</label>
+          <textarea
+            id="emg-desc"
+            v-model="form.description"
+            rows="3"
+            maxlength="500"
+            required
+            class="large-textarea"
+            placeholder="请简要说明目前状况，或点击下方常用语句快速填入"
+          />
+
+          <div class="quick-phrases">
+            <span class="phrase-title">快捷填入：</span>
+            <button
+              v-for="(phrase, idx) in QUICK_DESCRIPTIONS"
+              :key="idx"
+              type="button"
+              class="phrase-btn touch-target"
+              @click="applyQuickDescription(phrase)"
+            >
+              {{ phrase }}
+            </button>
+          </div>
+        </section>
+
+        <!-- 醒目大按钮（>=88px 适老化高度） -->
+        <button
+          type="submit"
+          class="submit-sos-btn touch-target"
+          :disabled="submitting"
+        >
+          <van-icon name="warning-o" size="30" aria-hidden="true" />
+          <span>{{ submitting ? '正在发送求助...' : '一键确认并紧急上报' }}</span>
+        </button>
+      </form>
+    </van-skeleton>
+  </div>
+</template>
+
+<style scoped>
+.emergency-page {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding-bottom: 1.5rem;
+}
+
+.life-safety-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  padding: 0.85rem 1rem;
+  border-radius: 12px;
+  background-color: #fef2f2;
+  border: 1.5px solid #fca5a5;
+  color: #991b1b;
+  font-size: 0.98rem;
+  line-height: 1.5;
+}
+
+.report-form {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.form-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.section-heading {
+  margin: 0;
+  font-size: var(--elder-scale-title);
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.elder-chip-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+}
+
+.elder-chip {
+  flex: 1 1 44%;
+  min-height: 54px;
+  padding: 0.65rem 0.9rem;
+  border-radius: 12px;
+  border: 2px solid #cbd5e1;
+  background: #ffffff;
+  color: #1e293b;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.15rem;
+  cursor: pointer;
+}
+
+.elder-chip.active {
+  border-color: #0f766e;
+  background-color: #f0fdfa;
+  color: #0f766e;
+}
+
+.chip-name {
+  font-size: 1.08rem;
+  font-weight: 700;
+}
+
+.chip-sub {
+  font-size: 0.86rem;
+  color: #64748b;
+}
+
+.type-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.7rem;
+}
+
+.type-btn {
+  min-height: 84px;
+  padding: 0.8rem 0.75rem;
+  border-radius: 14px;
+  border: 2px solid #cbd5e1;
+  background: #ffffff;
+  color: #1e293b;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  gap: 0.25rem;
+  cursor: pointer;
+}
+
+.type-btn.active {
+  border-color: #dc2626;
+  background-color: #fef2f2;
+  color: #b91c1c;
+}
+
+.type-label {
+  font-size: 1.06rem;
+  font-weight: 700;
+}
+
+.type-desc {
+  font-size: 0.88rem;
+  color: #475569;
+}
+
+.severity-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.6rem;
+}
+
+.severity-btn {
+  min-height: 68px;
+  padding: 0.65rem 0.5rem;
+  border-radius: 12px;
+  border: 2px solid #cbd5e1;
+  background: #ffffff;
+  color: #1e293b;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.2rem;
+  cursor: pointer;
+}
+
+.severity-btn.sev-high.active {
+  border-color: #dc2626;
+  background-color: #dc2626;
+  color: #ffffff;
+}
+
+.severity-btn.sev-medium.active {
+  border-color: #d97706;
+  background-color: #fffbeb;
+  color: #b45309;
+}
+
+.severity-btn.sev-low.active {
+  border-color: #0f766e;
+  background-color: #f0fdfa;
+  color: #0f766e;
+}
+
+.sev-label {
+  font-size: 1.02rem;
+  font-weight: 700;
+}
+
+.sev-hint {
+  font-size: 0.82rem;
+  opacity: 0.9;
+}
+
+.field-label {
+  font-size: 1.02rem;
+  font-weight: 700;
+  color: #1e293b;
+  margin-top: 0.25rem;
+}
+
+.large-input,
+.large-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+  font-size: max(1rem, 1.05em);
+  padding: 0.75rem 0.85rem;
+  border: 2px solid #94a3b8;
+  border-radius: 12px;
+  background: #ffffff;
+  color: #0f172a;
+}
+
+.large-input {
+  min-height: 50px;
+}
+
+.large-input:focus-visible,
+.large-textarea:focus-visible {
+  outline: 3px solid #0f766e;
+  outline-offset: 2px;
+}
+
+.quick-phrases {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-top: 0.25rem;
+}
+
+.phrase-title {
+  font-size: 0.92rem;
+  color: #475569;
+  font-weight: 600;
+}
+
+.phrase-btn {
+  text-align: left;
+  padding: 0.65rem 0.8rem;
+  border-radius: 10px;
+  border: 1.5px solid #cbd5e1;
+  background-color: #f8fafc;
+  color: #334155;
+  font-size: 0.94rem;
+  line-height: 1.45;
+  cursor: pointer;
+}
+
+.submit-sos-btn {
+  width: 100%;
+  min-height: 92px;
+  padding: 1rem;
+  border-radius: 16px;
+  border: 2px solid #991b1b;
+  background: linear-gradient(135deg, #dc2626 0%, #b91c1c 100%);
+  color: #ffffff;
+  font-size: 1.32rem;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.65rem;
+  cursor: pointer;
+  box-shadow: 0 8px 18px rgba(185, 28, 28, 0.28);
+}
+
+.submit-sos-btn:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.receipt-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.9rem;
+  padding: 1.4rem 1.15rem;
+  text-align: center;
+}
+
+.receipt-icon-wrap {
+  width: 76px;
+  height: 76px;
+  border-radius: 50%;
+  background-color: #dcfce7;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.receipt-title {
+  margin: 0;
+  font-size: 1.6rem;
+  font-weight: 800;
+  color: #15803d;
+}
+
+.receipt-subtitle {
+  margin: 0;
+  font-size: 1rem;
+  line-height: 1.55;
+  color: #334155;
+}
+
+.receipt-info {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding: 0.9rem;
+  border-radius: 12px;
+  background-color: #f8fafc;
+  border: 1px solid #e2e8f0;
+  text-align: left;
+}
+
+.receipt-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  font-size: 0.98rem;
+  color: #475569;
+}
+
+.receipt-row strong {
+  color: #0f172a;
+  text-align: right;
+}
+
+.text-danger {
+  color: #dc2626 !important;
+}
+
+.text-brand {
+  color: #0f766e !important;
+}
+
+.contact-box {
+  width: 100%;
+  padding: 0.75rem 0.9rem;
+  border-radius: 10px;
+  background-color: #fffbeb;
+  border: 1px solid #fde68a;
+  color: #92400e;
+  font-size: 0.98rem;
+}
+
+.receipt-actions {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  margin-top: 0.25rem;
+}
+
+.empty-elder-box {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1.25rem;
+}
+
+.empty-title {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+
+.empty-desc {
+  margin: 0;
+  font-size: 0.98rem;
+  color: #475569;
+  line-height: 1.5;
+}
+</style>

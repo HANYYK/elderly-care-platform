@@ -1,6 +1,7 @@
 export * from './types/api';
 export * from './types/auth';
 export * from './types/elder';
+export * from './types/emergency';
 export * from './types/order';
 export * from './types/schedule';
 export * from './types/service';
