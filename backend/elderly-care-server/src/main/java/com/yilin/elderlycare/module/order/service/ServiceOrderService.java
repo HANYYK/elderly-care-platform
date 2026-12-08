@@ -12,12 +12,17 @@ import com.yilin.elderlycare.module.elder.mapper.ElderProfileMapper;
 import com.yilin.elderlycare.module.order.dto.OrderCancelRequest;
 import com.yilin.elderlycare.module.order.dto.OrderCreateRequest;
 import com.yilin.elderlycare.module.order.dto.OrderDetailVO;
+import com.yilin.elderlycare.module.order.dto.OrderDispatchVO;
 import com.yilin.elderlycare.module.order.dto.OrderQueryRequest;
 import com.yilin.elderlycare.module.order.dto.OrderVO;
+import com.yilin.elderlycare.module.order.entity.OrderDispatch;
 import com.yilin.elderlycare.module.order.entity.ServiceOrder;
+import com.yilin.elderlycare.module.order.mapper.OrderDispatchMapper;
 import com.yilin.elderlycare.module.order.mapper.ServiceOrderMapper;
 import com.yilin.elderlycare.module.serviceitem.entity.ServiceItem;
 import com.yilin.elderlycare.module.serviceitem.mapper.ServiceItemMapper;
+import com.yilin.elderlycare.module.staff.entity.ServiceStaff;
+import com.yilin.elderlycare.module.staff.mapper.ServiceStaffMapper;
 import com.yilin.elderlycare.module.system.entity.CommunityInfo;
 import com.yilin.elderlycare.module.system.entity.SysUser;
 import com.yilin.elderlycare.module.system.mapper.CommunityInfoMapper;
@@ -58,6 +63,8 @@ public class ServiceOrderService {
     private static final int MAX_ORDER_NO_RETRIES = 3;
 
     private final ServiceOrderMapper serviceOrderMapper;
+    private final OrderDispatchMapper orderDispatchMapper;
+    private final ServiceStaffMapper serviceStaffMapper;
     private final ElderProfileMapper elderProfileMapper;
     private final ServiceItemMapper serviceItemMapper;
     private final CommunityInfoMapper communityInfoMapper;
@@ -163,10 +170,23 @@ public class ServiceOrderService {
         ServiceItem item = serviceItemMapper.selectById(order.getServiceItemId());
         CommunityInfo community = communityInfoMapper.selectById(order.getCommunityId());
 
+        List<OrderDispatch> dispatches = orderDispatchMapper.selectList(
+                new LambdaQueryWrapper<OrderDispatch>()
+                        .eq(OrderDispatch::getOrderId, id)
+                        .orderByDesc(OrderDispatch::getId));
+
         Set<Long> userIds = new HashSet<>();
         if (order.getRequesterUserId() != null) userIds.add(order.getRequesterUserId());
         if (order.getReviewerId() != null) userIds.add(order.getReviewerId());
+        for (OrderDispatch disp : dispatches) {
+            if (disp.getDispatcherUserId() != null) userIds.add(disp.getDispatcherUserId());
+        }
         Map<Long, String> userNameMap = loadUserNameMap(userIds);
+
+        Set<Long> staffIds = dispatches.stream().map(OrderDispatch::getStaffId).collect(Collectors.toSet());
+        Map<Long, String> staffNameMap = staffIds.isEmpty() ? Collections.emptyMap()
+                : serviceStaffMapper.selectByIds(staffIds).stream()
+                .collect(Collectors.toMap(ServiceStaff::getId, ServiceStaff::getStaffName, (a, b) -> a));
 
         OrderDetailVO vo = new OrderDetailVO();
         fillBaseVO(vo, order, elder, item,
@@ -179,6 +199,22 @@ public class ServiceOrderService {
         vo.setReviewRemark(order.getReviewRemark());
         vo.setCancelReason(order.getCancelReason());
         vo.setVersion(order.getVersion());
+        vo.setDispatches(dispatches.stream().map(disp -> {
+            OrderDispatchVO dVo = new OrderDispatchVO();
+            dVo.setId(disp.getId());
+            dVo.setOrderId(disp.getOrderId());
+            dVo.setStaffId(disp.getStaffId());
+            dVo.setStaffName(staffNameMap.getOrDefault(disp.getStaffId(), "-"));
+            dVo.setScheduleId(disp.getScheduleId());
+            dVo.setDispatcherUserId(disp.getDispatcherUserId());
+            dVo.setDispatcherName(userNameMap.getOrDefault(disp.getDispatcherUserId(), "-"));
+            dVo.setRecommendScore(disp.getRecommendScore());
+            dVo.setDispatchStatus(disp.getDispatchStatus());
+            dVo.setDispatchedAt(disp.getDispatchedAt());
+            dVo.setRespondedAt(disp.getRespondedAt());
+            dVo.setRejectReason(disp.getRejectReason());
+            return dVo;
+        }).toList());
         return vo;
     }
 

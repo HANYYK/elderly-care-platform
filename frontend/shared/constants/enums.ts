@@ -93,3 +93,11 @@ export const ScheduleStatusLabelMap: Record<string, string> = {
   FULL: '已约满',
   OFF: '停班',
 };
+
+export const DispatchStatusLabelMap: Record<string, string> = {
+  PENDING_ACCEPT: '待接单',
+  ACCEPTED: '已接单',
+  REJECTED: '已拒单',
+  REASSIGNED: '已改派',
+  CANCELLED: '已取消',
+};

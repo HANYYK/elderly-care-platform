@@ -1,8 +1,13 @@
 import type {
+  DispatchRejectRequest,
+  DispatchRequest,
+  DispatchResultVO,
   OrderDetailVO,
   OrderQueryParams,
   OrderVO,
   PageResult,
+  RecommendStaffVO,
+  ReviewRequest,
 } from '@shared/index';
 import { http } from './http';
 
@@ -12,4 +17,24 @@ export function pageOrdersApi(params: OrderQueryParams) {
 
 export function getOrderDetailApi(id: number) {
   return http.get<OrderDetailVO>(`/orders/${id}`);
+}
+
+export function reviewOrderApi(id: number, data: ReviewRequest) {
+  return http.put<void>(`/orders/${id}/review`, data);
+}
+
+export function recommendStaffApi(id: number) {
+  return http.get<RecommendStaffVO[]>(`/orders/${id}/recommend-staff`);
+}
+
+export function dispatchOrderApi(id: number, data: DispatchRequest) {
+  return http.post<DispatchResultVO>(`/orders/${id}/dispatch`, data);
+}
+
+export function acceptDispatchApi(id: number) {
+  return http.post<void>(`/orders/${id}/dispatch/accept`);
+}
+
+export function rejectDispatchApi(id: number, data: DispatchRejectRequest) {
+  return http.post<void>(`/orders/${id}/dispatch/reject`, data);
 }

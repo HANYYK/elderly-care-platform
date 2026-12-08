@@ -25,6 +25,21 @@ export interface OrderVO {
   updateTime?: string;
 }
 
+export interface OrderDispatchVO {
+  id: number;
+  orderId: number;
+  staffId: number;
+  staffName: string;
+  scheduleId: number | null;
+  dispatcherUserId: number;
+  dispatcherName: string;
+  recommendScore: number | null;
+  dispatchStatus: string;
+  dispatchedAt: string;
+  respondedAt: string | null;
+  rejectReason: string | null;
+}
+
 export interface OrderDetailVO extends OrderVO {
   elderAddress: string;
   reviewerId: number | null;
@@ -33,6 +48,47 @@ export interface OrderDetailVO extends OrderVO {
   reviewRemark: string | null;
   cancelReason: string | null;
   version: number;
+  dispatches: OrderDispatchVO[];
+}
+
+export interface ReviewRequest {
+  reviewPass: boolean;
+  reviewRemark?: string;
+}
+
+export interface DispatchRequest {
+  staffId: number;
+  scheduleId?: number;
+}
+
+export interface DispatchRejectRequest {
+  rejectReason: string;
+}
+
+export interface RecommendStaffVO {
+  staffId: number;
+  staffCode: string;
+  staffName: string;
+  jobTitle: string;
+  communityId: number;
+  communityName: string;
+  avgRating: number;
+  scheduleId: number;
+  remainingQuota: number;
+  todayOrderCount: number;
+  recommendScore: number;
+  matchReasons: string[];
+}
+
+export interface DispatchResultVO {
+  dispatchId: number;
+  orderId: number;
+  staffId: number;
+  staffName: string;
+  scheduleId: number;
+  recommendScore: number;
+  dispatchStatus: string;
+  warning: string | null;
 }
 
 export interface OrderCreateRequest {

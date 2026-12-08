@@ -4,6 +4,8 @@ import lombok.Data;
 import lombok.EqualsAndHashCode;
 
 import java.time.LocalDateTime;
+import java.util.Collections;
+import java.util.List;
 
 /**
  * 订单详情响应视图对象
@@ -19,4 +21,5 @@ public class OrderDetailVO extends OrderVO {
     private String reviewRemark;
     private String cancelReason;
     private Integer version;
+    private List<OrderDispatchVO> dispatches = Collections.emptyList();
 }

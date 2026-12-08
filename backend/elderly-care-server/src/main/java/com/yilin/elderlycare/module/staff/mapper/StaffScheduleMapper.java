@@ -70,4 +70,35 @@ public interface StaffScheduleMapper extends BaseMapper<StaffSchedule> {
     int restoreDeletedSchedule(@Param("id") Long id,
                                @Param("communityId") Long communityId,
                                @Param("maxOrders") Integer maxOrders);
+
+    /**
+     * 派单占单（原子递增已占单数，防超卖并发；先判满额状态再递增以符合 MySQL 从左到右 SET 求值顺序）
+     */
+    @Update("""
+            UPDATE staff_schedule
+            SET schedule_status = CASE WHEN booked_orders + 1 >= max_orders THEN 'FULL' ELSE schedule_status END,
+                booked_orders = booked_orders + 1,
+                version = version + 1,
+                update_time = NOW()
+            WHERE id = #{scheduleId}
+              AND deleted = 0
+              AND schedule_status = 'AVAILABLE'
+              AND booked_orders < max_orders
+            """)
+    int incrementBookedOrdersAtomically(@Param("scheduleId") Long scheduleId);
+
+    /**
+     * 拒单释放排班（原子递减已占单数；若从满额降为未满则恢复 AVAILABLE）
+     */
+    @Update("""
+            UPDATE staff_schedule
+            SET schedule_status = CASE WHEN schedule_status = 'FULL' AND GREATEST(booked_orders - 1, 0) < max_orders THEN 'AVAILABLE' ELSE schedule_status END,
+                booked_orders = GREATEST(booked_orders - 1, 0),
+                version = version + 1,
+                update_time = NOW()
+            WHERE id = #{scheduleId}
+              AND deleted = 0
+              AND booked_orders > 0
+            """)
+    int decrementBookedOrdersAtomically(@Param("scheduleId") Long scheduleId);
 }

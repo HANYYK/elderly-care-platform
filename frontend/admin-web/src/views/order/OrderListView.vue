@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
-import { Refresh, Search, View } from '@element-plus/icons-vue';
+import { ElMessage, ElMessageBox } from 'element-plus';
+import { Check, Close, Promotion, Refresh, Search, Stamp, View } from '@element-plus/icons-vue';
 import {
+  DispatchStatusLabelMap,
   OrderStatusLabelMap,
   RoleCode,
   ServiceCategoryLabelMap,
@@ -9,13 +11,27 @@ import {
   type CommunityInfo,
   type OrderDetailVO,
   type OrderVO,
+  type RecommendStaffVO,
+  type StaffVO,
 } from '@shared/index';
-import { getOrderDetailApi, pageOrdersApi } from '@/api/order';
+import {
+  acceptDispatchApi,
+  dispatchOrderApi,
+  getOrderDetailApi,
+  pageOrdersApi,
+  recommendStaffApi,
+  rejectDispatchApi,
+  reviewOrderApi,
+} from '@/api/order';
+import { pageStaffApi } from '@/api/staff';
 import { listCommunitiesApi } from '@/api/system';
 import { useAuthStore } from '@/stores/auth';
 
 const authStore = useAuthStore();
 const isAdmin = computed(() => authStore.roles.includes(RoleCode.ADMIN));
+const canReview = computed(() => authStore.hasPermission('order:review'));
+const canDispatch = computed(() => authStore.hasPermission('order:dispatch'));
+const canExecute = computed(() => authStore.hasPermission('order:execute'));
 
 const loading = ref(false);
 const detailLoading = ref(false);
@@ -34,6 +50,30 @@ const query = reactive({
   dateRange: null as [string, string] | null,
 });
 
+// 审核弹窗状态
+const reviewDialogVisible = ref(false);
+const reviewSubmitting = ref(false);
+const reviewTarget = ref<OrderVO | null>(null);
+const reviewForm = reactive({
+  reviewPass: true,
+  reviewRemark: '',
+});
+
+// 推荐派单抽屉状态
+const dispatchDrawerVisible = ref(false);
+const recommendLoading = ref(false);
+const dispatchSubmitting = ref(false);
+const dispatchTarget = ref<OrderVO | null>(null);
+const recommendList = ref<RecommendStaffVO[]>([]);
+const manualStaffOptions = ref<StaffVO[]>([]);
+const manualStaffId = ref<number | undefined>(undefined);
+
+// 拒单弹窗状态
+const rejectDialogVisible = ref(false);
+const rejectSubmitting = ref(false);
+const rejectTarget = ref<OrderVO | null>(null);
+const rejectReason = ref('');
+
 function statusTagType(status: string): 'primary' | 'success' | 'warning' | 'danger' | 'info' {
   if (status === 'COMPLETED' || status === 'EVALUATED') return 'success';
   if (status === 'PENDING_REVIEW' || status === 'PENDING_DISPATCH' || status === 'PENDING_CONFIRM') {
@@ -41,6 +81,13 @@ function statusTagType(status: string): 'primary' | 'success' | 'warning' | 'dan
   }
   if (status === 'REVIEW_REJECTED' || status === 'CANCELLED') return 'danger';
   if (status === 'IN_SERVICE' || status === 'ACCEPTED' || status === 'DISPATCHED') return 'primary';
+  return 'info';
+}
+
+function dispatchTagType(status: string): 'primary' | 'success' | 'warning' | 'danger' | 'info' {
+  if (status === 'ACCEPTED') return 'success';
+  if (status === 'PENDING_ACCEPT') return 'warning';
+  if (status === 'REJECTED' || status === 'CANCELLED') return 'danger';
   return 'info';
 }
 
@@ -92,6 +139,111 @@ async function openDetailDrawer(row: OrderVO) {
     detailData.value = res.data;
   } finally {
     detailLoading.value = false;
+  }
+}
+
+function openReviewDialog(row: OrderVO) {
+  reviewTarget.value = row;
+  reviewForm.reviewPass = true;
+  reviewForm.reviewRemark = '';
+  reviewDialogVisible.value = true;
+}
+
+async function handleReviewSubmit() {
+  if (!reviewTarget.value) return;
+  if (!reviewForm.reviewPass && !reviewForm.reviewRemark.trim()) {
+    ElMessage.warning('审核驳回时请填写驳回原因');
+    return;
+  }
+  reviewSubmitting.value = true;
+  try {
+    await reviewOrderApi(reviewTarget.value.id, {
+      reviewPass: reviewForm.reviewPass,
+      reviewRemark: reviewForm.reviewRemark.trim() || undefined,
+    });
+    ElMessage.success(reviewForm.reviewPass ? '订单审核通过，已进入待派单队列' : '订单已审核驳回');
+    reviewDialogVisible.value = false;
+    await fetchOrders();
+  } finally {
+    reviewSubmitting.value = false;
+  }
+}
+
+async function openDispatchDrawer(row: OrderVO) {
+  dispatchTarget.value = row;
+  manualStaffId.value = undefined;
+  recommendList.value = [];
+  dispatchDrawerVisible.value = true;
+  recommendLoading.value = true;
+  try {
+    const [recRes, staffRes] = await Promise.all([
+      recommendStaffApi(row.id),
+      pageStaffApi({
+        pageNum: 1,
+        pageSize: 50,
+        serviceStatus: 'ACTIVE',
+        communityId: isAdmin.value ? row.communityId : undefined,
+      }),
+    ]);
+    recommendList.value = recRes.data;
+    manualStaffOptions.value = staffRes.data.records;
+  } finally {
+    recommendLoading.value = false;
+  }
+}
+
+async function confirmDispatch(staffId: number, scheduleId?: number) {
+  if (!dispatchTarget.value) return;
+  dispatchSubmitting.value = true;
+  try {
+    const res = await dispatchOrderApi(dispatchTarget.value.id, { staffId, scheduleId });
+    if (res.data.warning) {
+      ElMessage.warning(res.data.warning);
+    } else {
+      ElMessage.success(`已成功派单给 ${res.data.staffName}`);
+    }
+    dispatchDrawerVisible.value = false;
+    await fetchOrders();
+  } finally {
+    dispatchSubmitting.value = false;
+  }
+}
+
+async function handleAcceptDispatch(row: OrderVO) {
+  try {
+    await ElMessageBox.confirm(`确定代表/确认接单「${row.orderNo}」吗？`, '接单确认', {
+      confirmButtonText: '确认接单',
+      cancelButtonText: '取消',
+      type: 'info',
+    });
+    await acceptDispatchApi(row.id);
+    ElMessage.success('已确认接单');
+    await fetchOrders();
+  } catch {
+    // 取消或拦截器提示
+  }
+}
+
+function openRejectDialog(row: OrderVO) {
+  rejectTarget.value = row;
+  rejectReason.value = '';
+  rejectDialogVisible.value = true;
+}
+
+async function handleRejectSubmit() {
+  if (!rejectTarget.value) return;
+  if (!rejectReason.value.trim()) {
+    ElMessage.warning('请填写拒单原因');
+    return;
+  }
+  rejectSubmitting.value = true;
+  try {
+    await rejectDispatchApi(rejectTarget.value.id, { rejectReason: rejectReason.value.trim() });
+    ElMessage.success('已拒单并释放排班名额，订单已退回待派单');
+    rejectDialogVisible.value = false;
+    await fetchOrders();
+  } finally {
+    rejectSubmitting.value = false;
   }
 }
 
@@ -165,15 +317,15 @@ onMounted(async () => {
 
     <div class="yilin-card table-card">
       <el-table v-loading="loading" :data="tableData" stripe style="width: 100%">
-        <el-table-column prop="orderNo" label="订单编号" width="175" />
-        <el-table-column label="老人与联系电话" min-width="145">
+        <el-table-column prop="orderNo" label="订单编号" min-width="165" />
+        <el-table-column label="老人与电话" min-width="130">
           <template #default="{ row }">
             <div class="bold-text">{{ row.elderName }}</div>
             <div class="sub-text">{{ row.contactPhone }}</div>
           </template>
         </el-table-column>
-        <el-table-column prop="communityName" label="所属社区" min-width="135" />
-        <el-table-column label="预约服务项目" min-width="165">
+        <el-table-column prop="communityName" label="所属社区" min-width="125" />
+        <el-table-column label="服务项目" min-width="150">
           <template #default="{ row }">
             <div class="bold-text">{{ row.serviceItemName }}</div>
             <div class="sub-text">
@@ -181,7 +333,7 @@ onMounted(async () => {
             </div>
           </template>
         </el-table-column>
-        <el-table-column label="预约时间" min-width="170">
+        <el-table-column label="预约时间" min-width="155">
           <template #default="{ row }">
             <div>{{ row.appointmentDate }}</div>
             <div class="sub-text">
@@ -189,23 +341,58 @@ onMounted(async () => {
             </div>
           </template>
         </el-table-column>
-        <el-table-column label="金额(元)" width="100" align="right">
+        <el-table-column label="金额" width="90" align="right">
           <template #default="{ row }">
             <span class="amount-text">¥{{ Number(row.totalAmount).toFixed(2) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="订单状态" width="125" align="center">
+        <el-table-column label="订单状态" width="120" align="center">
           <template #default="{ row }">
             <el-tag :type="statusTagType(row.orderStatus)" size="small">
               {{ OrderStatusLabelMap[row.orderStatus] ?? row.orderStatus }}
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="createTime" label="下单时间" width="165" />
-        <el-table-column label="操作" width="90" fixed="right" align="center">
+        <el-table-column label="操作" width="215" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" :icon="View" @click="openDetailDrawer(row)">
               详情
+            </el-button>
+            <el-button
+              v-if="canReview && row.orderStatus === 'PENDING_REVIEW'"
+              link
+              type="warning"
+              :icon="Stamp"
+              @click="openReviewDialog(row)"
+            >
+              审核
+            </el-button>
+            <el-button
+              v-if="canDispatch && row.orderStatus === 'PENDING_DISPATCH'"
+              link
+              type="success"
+              :icon="Promotion"
+              @click="openDispatchDrawer(row)"
+            >
+              推荐派单
+            </el-button>
+            <el-button
+              v-if="canExecute && row.orderStatus === 'DISPATCHED'"
+              link
+              type="success"
+              :icon="Check"
+              @click="handleAcceptDispatch(row)"
+            >
+              接单
+            </el-button>
+            <el-button
+              v-if="canExecute && row.orderStatus === 'DISPATCHED'"
+              link
+              type="danger"
+              :icon="Close"
+              @click="openRejectDialog(row)"
+            >
+              拒单
             </el-button>
           </template>
         </el-table-column>
@@ -224,43 +411,219 @@ onMounted(async () => {
       </div>
     </div>
 
-    <el-drawer v-model="drawerVisible" title="服务订单详情" size="520px">
-      <div v-loading="detailLoading">
-        <el-descriptions v-if="detailData" :column="1" border>
-          <el-descriptions-item label="订单编号">{{ detailData.orderNo }}</el-descriptions-item>
-          <el-descriptions-item label="当前状态">
-            <el-tag :type="statusTagType(detailData.orderStatus)" size="small">
-              {{ OrderStatusLabelMap[detailData.orderStatus] ?? detailData.orderStatus }}
-            </el-tag>
-          </el-descriptions-item>
-          <el-descriptions-item label="所属社区">{{ detailData.communityName }}</el-descriptions-item>
-          <el-descriptions-item label="被服务老人">
-            {{ detailData.elderName }}（档案电话：{{ detailData.elderPhone }}）
-          </el-descriptions-item>
-          <el-descriptions-item label="预约下单人">{{ detailData.requesterName }}</el-descriptions-item>
-          <el-descriptions-item label="服务项目">
-            {{ detailData.serviceItemName }}（现价 ¥{{ Number(detailData.serviceItemPrice).toFixed(2) }}）
-          </el-descriptions-item>
-          <el-descriptions-item label="订单金额">
-            <span class="amount-text">¥{{ Number(detailData.totalAmount).toFixed(2) }}</span>
-          </el-descriptions-item>
-          <el-descriptions-item label="预约时段">
-            {{ detailData.appointmentDate }} ·
-            {{ ShiftSlotLabelMap[detailData.appointmentSlot] ?? detailData.appointmentSlot }}
-          </el-descriptions-item>
-          <el-descriptions-item label="上门地址">{{ detailData.serviceAddress }}</el-descriptions-item>
-          <el-descriptions-item label="联系电话">{{ detailData.contactPhone }}</el-descriptions-item>
-          <el-descriptions-item label="特殊说明">{{ detailData.remark || '无' }}</el-descriptions-item>
-          <el-descriptions-item v-if="detailData.reviewedAt" label="审核信息">
-            {{ detailData.reviewerName || '-' }} 于 {{ detailData.reviewedAt }}：
-            {{ detailData.reviewRemark || '审核通过' }}
-          </el-descriptions-item>
-          <el-descriptions-item v-if="detailData.cancelReason" label="取消原因">
-            <span class="danger-text">{{ detailData.cancelReason }}</span>
-          </el-descriptions-item>
-        </el-descriptions>
+    <!-- 订单详情与派单记录抽屉 -->
+    <el-drawer v-model="drawerVisible" title="服务订单详情" size="560px">
+      <div v-loading="detailLoading" class="drawer-body">
+        <template v-if="detailData">
+          <el-descriptions :column="1" border>
+            <el-descriptions-item label="订单编号">{{ detailData.orderNo }}</el-descriptions-item>
+            <el-descriptions-item label="当前状态">
+              <el-tag :type="statusTagType(detailData.orderStatus)" size="small">
+                {{ OrderStatusLabelMap[detailData.orderStatus] ?? detailData.orderStatus }}
+              </el-tag>
+            </el-descriptions-item>
+            <el-descriptions-item label="所属社区">{{ detailData.communityName }}</el-descriptions-item>
+            <el-descriptions-item label="被服务老人">
+              {{ detailData.elderName }}（档案电话：{{ detailData.elderPhone }}）
+            </el-descriptions-item>
+            <el-descriptions-item label="预约下单人">{{ detailData.requesterName }}</el-descriptions-item>
+            <el-descriptions-item label="服务项目">
+              {{ detailData.serviceItemName }}（现价 ¥{{ Number(detailData.serviceItemPrice).toFixed(2) }}）
+            </el-descriptions-item>
+            <el-descriptions-item label="订单金额">
+              <span class="amount-text">¥{{ Number(detailData.totalAmount).toFixed(2) }}</span>
+            </el-descriptions-item>
+            <el-descriptions-item label="预约时段">
+              {{ detailData.appointmentDate }} ·
+              {{ ShiftSlotLabelMap[detailData.appointmentSlot] ?? detailData.appointmentSlot }}
+            </el-descriptions-item>
+            <el-descriptions-item label="上门地址">{{ detailData.serviceAddress }}</el-descriptions-item>
+            <el-descriptions-item label="联系电话">{{ detailData.contactPhone }}</el-descriptions-item>
+            <el-descriptions-item label="特殊说明">{{ detailData.remark || '无' }}</el-descriptions-item>
+            <el-descriptions-item v-if="detailData.reviewedAt" label="审核信息">
+              {{ detailData.reviewerName || '-' }} 于 {{ detailData.reviewedAt }}：
+              {{ detailData.reviewRemark || '审核通过' }}
+            </el-descriptions-item>
+            <el-descriptions-item v-if="detailData.cancelReason" label="取消原因">
+              <span class="danger-text">{{ detailData.cancelReason }}</span>
+            </el-descriptions-item>
+          </el-descriptions>
+
+          <div class="dispatch-section">
+            <h4 class="section-subtitle">派单调度记录</h4>
+            <div v-if="!detailData.dispatches || detailData.dispatches.length === 0" class="empty-sub">
+              暂无派单记录
+            </div>
+            <div v-else class="dispatch-timeline">
+              <div v-for="disp in detailData.dispatches" :key="disp.id" class="disp-record-card">
+                <div class="disp-record-top">
+                  <span class="bold-text">{{ disp.staffName }}</span>
+                  <div class="disp-badges">
+                    <el-tag size="small" type="info" effect="plain">
+                      推荐分 {{ Number(disp.recommendScore ?? 0).toFixed(2) }}
+                    </el-tag>
+                    <el-tag size="small" :type="dispatchTagType(disp.dispatchStatus)">
+                      {{ DispatchStatusLabelMap[disp.dispatchStatus] || disp.dispatchStatus }}
+                    </el-tag>
+                  </div>
+                </div>
+                <div class="sub-text">
+                  派单人：{{ disp.dispatcherName }} · 派单时间：{{ disp.dispatchedAt }}
+                </div>
+                <div v-if="disp.respondedAt" class="sub-text">响应时间：{{ disp.respondedAt }}</div>
+                <div v-if="disp.rejectReason" class="danger-text sub-text">
+                  拒单原因：{{ disp.rejectReason }}
+                </div>
+              </div>
+            </div>
+          </div>
+        </template>
       </div>
     </el-drawer>
+
+    <!-- 审核弹窗 -->
+    <el-dialog v-model="reviewDialogVisible" title="社区服务订单审核" width="460px" destroy-on-close>
+      <el-form v-if="reviewTarget" label-width="88px">
+        <el-form-item label="订单编号">
+          <span>{{ reviewTarget.orderNo }}</span>
+        </el-form-item>
+        <el-form-item label="预约详情">
+          <span>
+            {{ reviewTarget.elderName }} · {{ reviewTarget.serviceItemName }}（{{ reviewTarget.appointmentDate }}）
+          </span>
+        </el-form-item>
+        <el-form-item label="审核结果">
+          <el-radio-group v-model="reviewForm.reviewPass">
+            <el-radio :value="true">审核通过（进入待派单）</el-radio>
+            <el-radio :value="false">驳回订单</el-radio>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item :label="reviewForm.reviewPass ? '审核意见' : '驳回原因'">
+          <el-input
+            v-model="reviewForm.reviewRemark"
+            type="textarea"
+            :rows="3"
+            maxlength="255"
+            show-word-limit
+            :placeholder="reviewForm.reviewPass ? '选填：可补充派单注意事项' : '必填：请说明驳回原因'"
+          />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="reviewDialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="reviewSubmitting" @click="handleReviewSubmit">
+          提交审核
+        </el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 智能推荐派单抽屉 -->
+    <el-drawer v-model="dispatchDrawerVisible" title="智能辅助推荐派单（100分制）" size="540px">
+      <div v-loading="recommendLoading" class="drawer-body">
+        <div v-if="dispatchTarget" class="order-summary-box">
+          <div class="summary-title">{{ dispatchTarget.serviceItemName }}</div>
+          <div class="sub-text">
+            {{ dispatchTarget.orderNo }} · {{ dispatchTarget.elderName }} ·
+            {{ dispatchTarget.appointmentDate }}
+            {{ ShiftSlotLabelMap[dispatchTarget.appointmentSlot] ?? dispatchTarget.appointmentSlot }}
+          </div>
+          <div class="sub-text">社区：{{ dispatchTarget.communityName }}</div>
+        </div>
+
+        <h4 class="section-subtitle">系统推荐候选 Top 3</h4>
+        <div v-if="recommendList.length === 0" class="empty-sub">
+          当前预约时段暂无同时满足资质与空闲排班的推荐人员，可在下方手动指定
+        </div>
+
+        <div v-else class="recommend-cards">
+          <div
+            v-for="(cand, idx) in recommendList"
+            :key="cand.staffId"
+            class="recommend-card"
+          >
+            <div class="cand-head">
+              <div class="cand-info">
+                <el-tag size="small" :type="idx === 0 ? 'success' : 'primary'" effect="dark">
+                  TOP {{ idx + 1 }}
+                </el-tag>
+                <span class="cand-name">{{ cand.staffName }}</span>
+                <span class="sub-text">{{ cand.jobTitle }}</span>
+              </div>
+              <div class="cand-score">{{ Number(cand.recommendScore).toFixed(2) }} 分</div>
+            </div>
+
+            <div class="cand-meta">
+              <span>综合评分：{{ Number(cand.avgRating).toFixed(2) }}</span>
+              <span>本时段余量：{{ cand.remainingQuota }} 单</span>
+              <span>当日已接：{{ cand.todayOrderCount }} 单</span>
+            </div>
+
+            <div class="cand-reasons">
+              <div v-for="reason in cand.matchReasons" :key="reason" class="reason-pill">
+                {{ reason }}
+              </div>
+            </div>
+
+            <div class="cand-actions">
+              <el-button
+                type="primary"
+                size="small"
+                :loading="dispatchSubmitting"
+                @click="confirmDispatch(cand.staffId, cand.scheduleId)"
+              >
+                派给此人
+              </el-button>
+            </div>
+          </div>
+        </div>
+
+        <div class="manual-dispatch-box">
+          <h4 class="section-subtitle">手动指定人员（兜底）</h4>
+          <div class="manual-row">
+            <el-select
+              v-model="manualStaffId"
+              filterable
+              placeholder="选择同社区在岗人员（若缺技能将提示警告）"
+              style="flex: 1"
+            >
+              <el-option
+                v-for="st in manualStaffOptions"
+                :key="st.id"
+                :label="`${st.staffName} (${st.jobTitle} · 评分${Number(st.avgRating).toFixed(2)})`"
+                :value="st.id"
+              />
+            </el-select>
+            <el-button
+              type="warning"
+              plain
+              :disabled="!manualStaffId"
+              :loading="dispatchSubmitting"
+              @click="manualStaffId && confirmDispatch(manualStaffId)"
+            >
+              确认指定
+            </el-button>
+          </div>
+        </div>
+      </div>
+    </el-drawer>
+
+    <!-- 拒单弹窗 -->
+    <el-dialog v-model="rejectDialogVisible" title="派单拒单说明" width="440px" destroy-on-close>
+      <el-input
+        v-model="rejectReason"
+        type="textarea"
+        :rows="3"
+        maxlength="255"
+        show-word-limit
+        placeholder="请输入拒单原因（提交后订单将回到待派单队列并释放排班）"
+      />
+      <template #footer>
+        <el-button @click="rejectDialogVisible = false">取消</el-button>
+        <el-button type="danger" :loading="rejectSubmitting" @click="handleRejectSubmit">
+          确认拒单
+        </el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -309,5 +672,129 @@ onMounted(async () => {
 
 .danger-text {
   color: #dc2626;
+}
+
+.drawer-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.section-subtitle {
+  margin: 0 0 8px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--yilin-text-primary);
+}
+
+.empty-sub {
+  padding: 14px;
+  border-radius: 8px;
+  background: #f8fafc;
+  color: var(--yilin-text-muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+.dispatch-timeline,
+.recommend-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.disp-record-card,
+.recommend-card {
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.disp-record-top,
+.cand-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.disp-badges,
+.cand-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cand-name {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--yilin-text-primary);
+}
+
+.cand-score {
+  font-size: 18px;
+  font-weight: 800;
+  color: #0f766e;
+}
+
+.cand-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--yilin-text-secondary);
+}
+
+.cand-reasons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.reason-pill {
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  color: #065f46;
+  font-size: 12px;
+}
+
+.cand-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 2px;
+}
+
+.order-summary-box {
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: #f0fdfa;
+  border: 1px solid #99f6e4;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.summary-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: #0f766e;
+}
+
+.manual-dispatch-box {
+  margin-top: 6px;
+  padding-top: 12px;
+  border-top: 1px dashed #e2e8f0;
+}
+
+.manual-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
 </style>
