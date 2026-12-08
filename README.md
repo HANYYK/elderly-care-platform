@@ -4,41 +4,40 @@
 
 **颐邻云**（`elderly-care-platform`）是一套面向社区居家养老场景的综合服务管理与协同平台，采用前后端分离与模块化单体架构，服务于系统管理员、社区工作人员、老年用户与家属用户四类核心角色。
 
-> 当前处于 **第一阶段（地基建设期）**：已完成项目调研、架构设计、21 张核心业务表 MySQL 8 设计、Spring Boot 3 基础后端工程（认证授权 + RBAC + 审计日志 + 看板统计）以及管理端/移动端前端地基工程。
+> **当前项目进度**：已完成全部 **12 个核心业务功能点**（老人档案、家属绑定审核、养老需求辅助评估、服务项目、服务人员与技能、人员排班、服务预约、订单审核、辅助推荐派单、服务执行记录、确认与评价、紧急事件上报处置）以及 **RBAC 认证权限、业务运营看板（ECharts）与站内通知读写接口**；后端共包含 **7 个业务模块包、17 个 Controller（79 个 REST 接口）与 14 个直连 MySQL 8 集成测试类（45 条用例全部通过）**，管理端与移动端双前端构建通过。尚未实现的内容仅包括 Docker 容器化编排脚本、操作日志前端查询页与独立 `/api/v1/analytics/**` 报表接口。
 
 ## 目录结构
 
 ```text
 elderly-care-platform/ (d:\project\graduate)
 ├── backend/
-│   └── elderly-care-server/   # Spring Boot 3 + MyBatis-Plus + Spring Security + JWT 后端服务
+│   └── elderly-care-server/   # Spring Boot 3 + MyBatis-Plus + Spring Security + JWT 后端服务（7个业务包，17个Controller）
 ├── frontend/
 │   ├── shared/                # 管理端与移动端共享 TS 类型、状态枚举与工具
 │   ├── admin-web/             # Vue 3 + TypeScript + Element Plus + ECharts 后台管理端
-│   └── mobile-web/            # Vue 3 + TypeScript + Vant 移动用户端（适老化设计）
+│   └── mobile-web/            # Vue 3 + TypeScript + Vant 4 移动用户端（适老化设计）
 ├── database/
 │   ├── schema.sql             # MySQL 8 完整建库建表脚本（21张表）
 │   ├── init-data.sql          # 虚拟初始化测试数据（不含真实身份信息）
+│   ├── demo-data.sql          # 看板演示数据脚本（可选，近60天约200条订单）
 │   └── migration/             # 数据库版本迁移脚本目录
-├── deploy/
-│   ├── docker-compose.yml     # MySQL 8 + 后端 + Nginx 编排配置
-│   ├── .env.example           # 环境变量示例
-│   └── nginx/                 # Nginx 反向代理与多端路由配置
 └── docs/
     ├── requirements.md        # 需求规格说明书
     ├── architecture.md        # 系统架构与权限交互设计
     ├── business-flows.md      # 核心业务流程与服务闭环设计
     ├── database-design.md     # 数据库设计与 ER 图
-    ├── api-design.md          # API 接口规范与第一阶段清单
-    ├── development-plan.md    # 分阶段开发规划
-    └── testing-plan.md        # 测试与验收方案
+    ├── api-design.md          # API 接口规范与全量实装接口清单
+    ├── analytics-metrics.md   # 业务运营看板指标口径说明
+    ├── development-plan.md    # 分阶段开发规划与实现状态
+    ├── testing-plan.md        # 测试策略、算法对比实验与性能基线
+    ├── usability-test.md      # 移动端适老化检查清单与可用性测试模板
+    └── data/                  # 算法仿真与并发压测原始 CSV 数据
 ```
 
 ## 技术栈
 
 - **后端**：Java 17、Spring Boot 3.3.5、MyBatis-Plus 3.5.9、Spring Security、JWT (`jjwt 0.12.6`)、MySQL 8、Knife4j / Springdoc OpenAPI 3、Maven
 - **前端**：Vue 3、TypeScript、Vite、Pinia、Vue Router、Axios、Element Plus + ECharts（管理端）、Vant 4（移动端）
-- **部署**：Docker、Docker Compose、Nginx
 
 ## 本地开发启动指引
 

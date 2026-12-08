@@ -166,8 +166,8 @@ erDiagram
 | `user_id` | `BIGINT UNSIGNED` | FK, UK, NULL | 关联登录账号 ID（可为空，由社工代建档案） |
 | `community_id` | `BIGINT UNSIGNED` | FK, NOT NULL | 所属社区 ID |
 | `elder_code` | `VARCHAR(32)` | NOT NULL, UK | 档案唯一编号 |
-| `name` / `gender` / `birth_date` | `VARCHAR(50)` / `TINYINT` / `DATE` | NOT NULL | 姓名、性别（1男/2女）、出生日期 |
-| `id_card_masked` / `phone` / `address` | `VARCHAR` | — | 脱敏证件号、联系电话、居住详细地址 |
+| `name` / `gender` / `birth_date` | `VARCHAR(50)` / `TINYINT` / `DATE` | `name`/`gender` NOT NULL，`birth_date` DEFAULT `NULL` | 姓名、性别（1男/2女，默认 1）、出生日期 |
+| `id_card_masked` / `phone` / `address` | `VARCHAR(32)` / `VARCHAR(20)` / `VARCHAR(255)` | 前两项 NULL，`address` NOT NULL DEFAULT `''` | 脱敏证件号、联系电话、居住详细地址 |
 | `living_status` | `VARCHAR(32)` | DEFAULT `'WITH_FAMILY'` | 居住情况：`ALONE`/`COUPLE`/`WITH_FAMILY` |
 | `care_level` | `VARCHAR(32)` | DEFAULT `'SELF_CARE'` | 辅助照护等级：`SELF_CARE`/`MILD`/`MODERATE`/`SEVERE` |
 | `health_tags` | `VARCHAR(255)` | NULL | 生活照护关注标签（非医疗诊断） |
@@ -227,7 +227,7 @@ erDiagram
 - **索引**：`uk_staff_code`、`uk_staff_user_id`（确保账号与人员档案 1:1 唯一关联）、`idx_staff_community(community_id, service_status, deleted)`。
 
 #### (14) `staff_skill_rel` —— 服务人员-技能关联表
-- `id` (PK)、`staff_id` (FK -> `service_staff.id`)、`skill_id` (FK -> `service_skill.id`)、`cert_level` (`STANDARD`/`SENIOR`)、`create_time`；唯一键 `uk_staff_skill(staff_id, skill_id)`。
+- `id` (PK)、`staff_id` (FK -> `service_staff.id`)、`skill_id` (FK -> `service_skill.id`)、`cert_level` (`VARCHAR(32) DEFAULT 'STANDARD'`，技能熟练度/证书级别)、`create_time`；唯一键 `uk_staff_skill(staff_id, skill_id)`，普通索引 `idx_ssr_skill(skill_id)`。
 
 #### (15) `staff_schedule` —— 服务人员排班表
 | 字段名 | 类型 | 约束/默认 | 说明 |
@@ -311,6 +311,7 @@ erDiagram
 | `exec_status` | `VARCHAR(20)` | DEFAULT `'IN_PROGRESS'` | 执行状态：`IN_PROGRESS`/`SUBMITTED`/`CONFIRMED` |
 | `confirmed_by_user_id` / `confirmed_at` | `BIGINT UNSIGNED` / `DATETIME` | NULL | 用户确认人 ID 与确认时间 |
 | `create_time` / `update_time` / `deleted` | `DATETIME` / `TINYINT` | 通用审计 | 创建、更新与逻辑删除 |
+- **约束与索引**：`uk_exec_order(order_id)`、`idx_exec_staff(staff_id, exec_status)`。
 
 #### (20) `service_evaluation` —— 服务评价表
 | 字段名 | 类型 | 约束/默认 | 说明 |
@@ -321,6 +322,7 @@ erDiagram
 | `overall_score` / `punctuality_score` / `attitude_score` | `TINYINT` | DEFAULT `5` | 总体满意度、准时到达、服务态度评分（1–5 分） |
 | `comment_text` | `VARCHAR(500)` | NULL | 文字评价内容 |
 | `create_time` / `update_time` / `deleted` | `DATETIME` / `TINYINT` | 通用审计 | 评价时间、更新时间、逻辑删除 |
+- **约束与索引**：`uk_eval_order(order_id)`、`idx_eval_staff(staff_id, overall_score)`。
 
 ---
 

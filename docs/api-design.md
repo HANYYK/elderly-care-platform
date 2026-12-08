@@ -1,5 +1,7 @@
 # 颐邻云 —— API 接口设计文档
 
+> **核实说明**：本文档接口清单依据 `backend/elderly-care-server/src/main/java/com/yilin/elderlycare/module/**/controller/*Controller.java` 中真实存在的 `@RequestMapping`、`@GetMapping` / `@PostMapping` / `@PutMapping` / `@PatchMapping` / `@DeleteMapping` 与 `@PreAuthorize` 注解逐条生成，共 **17 个 Controller、79 个已实现接口**。
+
 ## 1. 通用约定
 
 - **基础前缀**：`/api/v1`
@@ -15,67 +17,169 @@
   ```
 - **状态码约定**：
   - `200`：业务处理成功
-  - `400`：参数校验失败 / 请求体格式错误
+  - `400`：参数校验失败 / 请求体格式错误 / 业务入参越界
   - `401`：未登录 / Token 无效 / Token 已过期或已登出
-  - `403`：已登录但缺少对应角色或权限码
+  - `403`：已登录但缺少对应角色、权限码或触发 Data Scope 越权
   - `404`：资源不存在
-  - `409`：业务状态冲突或唯一约束冲突（如用户名已存在）
+  - `405`：不支持的 HTTP 方法（如尝试对审计留痕的紧急事件发送 `DELETE`）
+  - `409`：业务状态冲突、乐观锁版本冲突或唯一约束冲突
   - `500`：服务端未知异常
 
-## 2. 第一阶段已实现接口清单
+---
 
-### 2.1 认证模块 (`AuthController`)
+## 2. 已实现全量接口清单（17 个 Controller，79 个端点）
 
-| 方法 | 路径 | 权限 | 说明 |
+### 2.1 认证模块（`AuthController`，3 个）
+
+| 方法 | 路径 | 权限码 | 说明 | 状态 |
+| --- | --- | --- | --- | --- |
+| `POST` | `/api/v1/auth/login` | 公开 | 用户名密码登录，校验状态并签发 JWT | 已实现 |
+| `POST` | `/api/v1/auth/logout` | 已登录 | 吊销当前 JWT（写入内存黑名单）并记录退出日志 | 已实现 |
+| `GET` | `/api/v1/auth/me` | 已登录 | 获取当前用户资料、所属社区、角色与权限编码集合 | 已实现 |
+
+### 2.2 系统健康与运营看板（`SystemDashboardController`，3 个）
+
+| 方法 | 路径 | 权限码 | 说明 | 状态 |
+| --- | --- | --- | --- | --- |
+| `GET` | `/api/v1/health` | 公开 | 检查应用与数据库连通状态 | 已实现 |
+| `GET` | `/api/v1/dashboard/overview` | `dashboard:view` | 系统管理概览（用户/角色/社区数、角色分布、最近审计日志） | 已实现 |
+| `GET` | `/api/v1/dashboard/business` | `dashboard:view` | 养老业务运营看板（KPI、30日趋势、分类占比、人员负荷Top5、满意度分布、待办预览及 ADMIN 社区对比） | 已实现 |
+
+### 2.3 用户管理（`SysUserController`，6 个）
+
+| 方法 | 路径 | 权限码 | 说明 | 状态 |
+| --- | --- | --- | --- | --- |
+| `GET` | `/api/v1/system/users` | `system:user:list` | 分页查询用户（支持 `keyword`、`status`、`roleCode`） | 已实现 |
+| `GET` | `/api/v1/system/users/{id}` | `system:user:list` | 查询用户详情及关联角色 | 已实现 |
+| `POST` | `/api/v1/system/users` | `system:user:create` | 新增用户并分配角色（密码 BCrypt 加密） | 已实现 |
+| `PUT` | `/api/v1/system/users/{id}` | `system:user:update` | 更新用户基本资料、所属社区及角色 | 已实现 |
+| `PATCH` | `/api/v1/system/users/{id}/status` | `system:user:update` | 启用/禁用账号（禁止禁用当前登录账号） | 已实现 |
+| `DELETE` | `/api/v1/system/users/{id}` | `system:user:delete` | 逻辑删除用户（禁止删除 `admin` 与本人） | 已实现 |
+
+### 2.4 角色与权限（`SysRoleController` & `SysPermissionController`，6 个）
+
+| 方法 | 路径 | 权限码 | 说明 | 状态 |
+| --- | --- | --- | --- | --- |
+| `GET` | `/api/v1/system/roles` | `system:role:list` | 查询所有角色及关联用户数、已绑定权限 ID 列表 | 已实现 |
+| `POST` | `/api/v1/system/roles` | `system:role:create` | 新增自定义角色 | 已实现 |
+| `PUT` | `/api/v1/system/roles/{id}` | `system:role:update` | 修改角色名称、数据范围与描述 | 已实现 |
+| `PUT` | `/api/v1/system/roles/{id}/permissions` | `system:role:assign` | 为角色分配权限集合（事务替换） | 已实现 |
+| `DELETE` | `/api/v1/system/roles/{id}` | `system:role:delete` | 逻辑删除自定义角色（内置角色与有关联用户角色禁止删除） | 已实现 |
+| `GET` | `/api/v1/system/permissions` | `system:permission:view` 或 `system:role:list` | 获取全部权限字典列表 | 已实现 |
+
+### 2.5 社区基础信息（`CommunityController`，1 个）
+
+| 方法 | 路径 | 权限码 | 说明 | 状态 |
+| --- | --- | --- | --- | --- |
+| `GET` | `/api/v1/system/communities` | 已登录 | 获取启用社区列表 | 已实现 |
+
+### 2.6 站内通知（`SysNotificationController`，4 个）
+
+| 方法 | 路径 | 权限码 | 说明 | 状态 |
+| --- | --- | --- | --- | --- |
+| `GET` | `/api/v1/notifications` | `notification:view` | 分页查询当前用户站内通知（支持 `isRead`、`notifyType`，未读优先） | 已实现 |
+| `GET` | `/api/v1/notifications/unread-count` | `notification:view` | 查询当前用户未读通知条数 | 已实现 |
+| `PUT` | `/api/v1/notifications/{id}/read` | `notification:view` | 标记本人单条通知为已读（幂等，跨用户操作返回 403） | 已实现 |
+| `PUT` | `/api/v1/notifications/read-all` | `notification:view` | 一键标记当前用户全部未读通知为已读 | 已实现 |
+
+### 2.7 老人档案（`ElderProfileController`，5 个）
+
+| 方法 | 路径 | 权限码 | 说明 | 状态 |
+| --- | --- | --- | --- | --- |
+| `GET` | `/api/v1/elders` | `elder:profile:list` | 分页查询老人档案（按 ADMIN/STAFF/ELDER/FAMILY 四级 Data Scope 过滤） | 已实现 |
+| `GET` | `/api/v1/elders/{id}` | `elder:profile:list` | 查询老人档案详情（含 Data Scope 校验） | 已实现 |
+| `POST` | `/api/v1/elders` | `elder:profile:write` | 新增老人档案（自动生成编号与证件号脱敏校验） | 已实现 |
+| `PUT` | `/api/v1/elders/{id}` | `elder:profile:write` | 修改老人档案（STAFF 限本社区） | 已实现 |
+| `DELETE` | `/api/v1/elders/{id}` | `elder:profile:write` | 逻辑删除老人档案 | 已实现 |
+
+### 2.8 家属关系绑定与审核（`FamilyRelationController`，5 个）
+
+| 方法 | 路径 | 权限码 | 说明 | 状态 |
+| --- | --- | --- | --- | --- |
+| `POST` | `/api/v1/family-bindings` | `elder:family:apply` | 家属通过 `elderCode` 提交绑定申请（初始 `PENDING`） | 已实现 |
+| `GET` | `/api/v1/family-bindings` | `elder:family:review` | 管理端分页查询绑定申请（STAFF 限本社区、ADMIN 全部） | 已实现 |
+| `GET` | `/api/v1/family-bindings/mine` | `elder:family:apply` | 家属查询本人提交的全部绑定记录 | 已实现 |
+| `PUT` | `/api/v1/family-bindings/{id}/review` | `elder:family:review` | 社区审核通过/驳回（驳回必填备注；通过时维护第一联系人唯一性） | 已实现 |
+| `DELETE` | `/api/v1/family-bindings/{id}` | `elder:family:review` 或 `elder:family:apply` | 解除已通过（`APPROVED`）的家属绑定关系 | 已实现 |
+
+### 2.9 养老需求辅助评估（`NeedAssessmentController`，3 个）
+
+| 方法 | 路径 | 权限码 | 说明 | 状态 |
+| --- | --- | --- | --- | --- |
+| `POST` | `/api/v1/elders/{elderId}/assessments` | `elder:assessment:create` | 提交需求辅助评估，按独立规则计算综合分/分级/建议服务并固定返回非医学诊断免责声明 | 已实现 |
+| `GET` | `/api/v1/elders/{elderId}/assessments` | `elder:assessment:view` | 查询指定老人历史评估记录（按评估时间倒序） | 已实现 |
+| `GET` | `/api/v1/elders/{elderId}/assessments/latest` | `elder:assessment:view` | 查询指定老人最近一次需求辅助评估 | 已实现 |
+
+### 2.10 服务项目维护与浏览（`ServiceItemController`，8 个）
+
+| 方法 | 路径 | 权限码 | 说明 | 状态 |
+| --- | --- | --- | --- | --- |
+| `GET` | `/api/v1/service-items` | `service:item:list` | 按社区范围查询已上架服务项目列表 | 已实现 |
+| `GET` | `/api/v1/service-items/categories` | `service:item:list` | 统计当前社区可用服务分类及对应项目数 | 已实现 |
+| `GET` | `/api/v1/service-items/page` | `service:item:list` | 管理端分页查询服务项目（含下架项） | 已实现 |
+| `GET` | `/api/v1/service-items/skills` | `service:item:list` | 获取启用技能列表（用于项目关联技能下拉） | 已实现 |
+| `POST` | `/api/v1/service-items` | `service:item:write` | 新增服务项目 | 已实现 |
+| `PUT` | `/api/v1/service-items/{id}` | `service:item:write` | 修改服务项目 | 已实现 |
+| `PATCH` | `/api/v1/service-items/{id}/status` | `service:item:write` | 上架/下架服务项目 | 已实现 |
+| `DELETE` | `/api/v1/service-items/{id}` | `service:item:write` | 逻辑删除服务项目（有关联未完结订单时保护拒绝） | 已实现 |
+
+### 2.11 服务人员、技能字典与排班（`ServiceSkillController` / `StaffController` / `StaffScheduleController`，15 个）
+
+| 方法 | 路径 | 权限码 | 说明 | 状态 |
+| --- | --- | --- | --- | --- |
+| `GET` | `/api/v1/staff/skills` | 已登录 | 查询服务技能字典列表 | 已实现 |
+| `POST` | `/api/v1/staff/skills` | `staff:profile:write` | 新增服务技能标签 | 已实现 |
+| `PUT` | `/api/v1/staff/skills/{id}` | `staff:profile:write` | 修改服务技能标签 | 已实现 |
+| `DELETE` | `/api/v1/staff/skills/{id}` | `staff:profile:write` | 逻辑删除服务技能标签 | 已实现 |
+| `GET` | `/api/v1/staff` | `staff:profile:list` | 分页查询服务人员档案及技能标签 | 已实现 |
+| `GET` | `/api/v1/staff/{id}` | `staff:profile:list` | 查询服务人员详情 | 已实现 |
+| `POST` | `/api/v1/staff` | `staff:profile:write` | 新增服务人员档案 | 已实现 |
+| `PUT` | `/api/v1/staff/{id}` | `staff:profile:write` | 修改服务人员档案 | 已实现 |
+| `PATCH` | `/api/v1/staff/{id}/status` | `staff:profile:write` | 变更人员在岗状态（`ACTIVE`/`LEAVE`/`INACTIVE`） | 已实现 |
+| `PUT` | `/api/v1/staff/{id}/skills` | `staff:profile:write` | 覆盖式绑定服务人员技能及证书级别 | 已实现 |
+| `GET` | `/api/v1/staff/schedules` | `staff:schedule:list` | 查询人员排班列表（按日期/社区/人员筛选） | 已实现 |
+| `POST` | `/api/v1/staff/schedules` | `staff:schedule:write` | 新增单条排班记录 | 已实现 |
+| `PUT` | `/api/v1/staff/schedules/{id}` | `staff:schedule:write` | 修改排班最大接单数或停班状态 | 已实现 |
+| `DELETE` | `/api/v1/staff/schedules/{id}` | `staff:schedule:write` | 删除无人预约的排班记录 | 已实现 |
+| `POST` | `/api/v1/staff/schedules/batch` | `staff:schedule:write` | 批量生成多日多班次排班 | 已实现 |
+
+### 2.12 服务订单、推荐派单、执行与评价闭环（`OrderController` & `ExecutionRecordController`，15 个）
+
+| 方法 | 路径 | 权限码 | 说明 | 状态 |
+| --- | --- | --- | --- | --- |
+| `POST` | `/api/v1/orders` | `order:create` | 老人/已绑定家属/社工提交服务预约（初始 `PENDING_REVIEW`） | 已实现 |
+| `GET` | `/api/v1/orders` | `order:view` | 分页查询服务订单（按四角色数据范围隔离） | 已实现 |
+| `GET` | `/api/v1/orders/{id}` | `order:view` | 查询订单详情（含派单与执行信息） | 已实现 |
+| `POST` | `/api/v1/orders/{id}/cancel` | `order:cancel` | 取消待审核或待派单订单 | 已实现 |
+| `PUT` | `/api/v1/orders/{id}/review` | `order:review` | 社区工作人员审核通过（`PENDING_DISPATCH`）或驳回（`REVIEW_REJECTED`） | 已实现 |
+| `GET` | `/api/v1/orders/{id}/recommend-staff` | `order:dispatch` | 两阶段“约束筛选 + 排序”推荐候选服务人员及明细打分 | 已实现 |
+| `POST` | `/api/v1/orders/{id}/dispatch` | `order:dispatch` | 人工确认派单或改派（乐观锁占用排班名额） | 已实现 |
+| `POST` | `/api/v1/orders/{id}/dispatch/accept` | `order:execute` | 服务人员接单（`DISPATCHED` → `ACCEPTED`） | 已实现 |
+| `POST` | `/api/v1/orders/{id}/dispatch/reject` | `order:execute` | 服务人员拒单（释放排班名额并回退 `PENDING_DISPATCH`） | 已实现 |
+| `POST` | `/api/v1/orders/{orderId}/execution/check-in` | `order:execute` | 服务人员上门签到（`ACCEPTED` → `IN_SERVICE`） | 已实现 |
+| `POST` | `/api/v1/orders/{orderId}/execution/submit` | `order:execute` | 提交服务总结并完工（`IN_SERVICE` → `PENDING_CONFIRM`） | 已实现 |
+| `GET` | `/api/v1/orders/{orderId}/execution` | `order:view` | 查询订单执行过程记录 | 已实现 |
+| `POST` | `/api/v1/orders/{id}/confirm` | `order:confirm` 或 `ROLE_STAFF` | 老人/家属/社区确认服务完工（`PENDING_CONFIRM` → `COMPLETED`） | 已实现 |
+| `POST` | `/api/v1/orders/{id}/evaluation` | `order:evaluate` | 提交多维服务评价（`COMPLETED` → `EVALUATED` 并重算人员 `avg_rating`） | 已实现 |
+| `GET` | `/api/v1/orders/{id}/evaluation` | `order:view` | 查询订单服务评价详情 | 已实现 |
+
+### 2.13 紧急事件上报与处置（`EmergencyEventController`，5 个）
+
+| 方法 | 路径 | 权限码 | 说明 | 状态 |
+| --- | --- | --- | --- | --- |
+| `POST` | `/api/v1/emergencies` | `emergency:report` | 上报紧急事件（复用绑定归属校验，批量写入本社区全部 STAFF 站内通知） | 已实现 |
+| `GET` | `/api/v1/emergencies` | `emergency:manage` | 管理端分页查询（未结案按 `HIGH` 优先 + 上报时间升序） | 已实现 |
+| `GET` | `/api/v1/emergencies/{id}` | `emergency:manage` | 查询紧急事件详情（限本社区/管理员） | 已实现 |
+| `PUT` | `/api/v1/emergencies/{id}/handle` | `emergency:handle` | 社区受理（`REPORTED`/`DISPATCHED` → `PROCESSING`） | 已实现 |
+| `PUT` | `/api/v1/emergencies/{id}/resolve` | `emergency:handle` | 社区结案（`PROCESSING` → `RESOLVED`/`FALSE_ALARM`，处置结果 ≥ 10 字） | 已实现 |
+
+> 审计要求：紧急事件不提供 `DELETE` 接口，发送 `DELETE /api/v1/emergencies/{id}` 返回 `405 Method Not Allowed`。
+
+---
+
+## 3. 尚未实现的规划预留接口
+
+| 规划路径 | 对应权限码 | 状态 | 说明 |
 | --- | --- | --- | --- |
-| `POST` | `/api/v1/auth/login` | 公开 | 用户名密码登录，校验状态并签发 JWT |
-| `POST` | `/api/v1/auth/logout` | 已登录 | 吊销当前 JWT（写入黑名单）并记录退出日志 |
-| `GET` | `/api/v1/auth/me` | 已登录 | 获取当前用户资料、所属社区、角色与权限编码集合 |
-
-### 2.2 系统健康与看板 (`SystemDashboardController`)
-
-| 方法 | 路径 | 权限 | 说明 |
-| --- | --- | --- | --- |
-| `GET` | `/api/v1/health` | 公开 | 检查应用与数据库连通状态 |
-| `GET` | `/api/v1/dashboard/overview` | `dashboard:view` | 返回真实用户统计、角色分布、社区数及最近操作日志 |
-
-### 2.3 用户管理 (`SysUserController`)
-
-| 方法 | 路径 | 权限 | 说明 |
-| --- | --- | --- | --- |
-| `GET` | `/api/v1/system/users` | `system:user:list` | 分页查询用户（支持 `keyword`、`status`、`roleCode`） |
-| `GET` | `/api/v1/system/users/{id}` | `system:user:list` | 查询用户详情及关联角色 |
-| `POST` | `/api/v1/system/users` | `system:user:create` | 新增用户并分配角色（密码 BCrypt 加密） |
-| `PUT` | `/api/v1/system/users/{id}` | `system:user:update` | 更新用户基本资料、所属社区及角色 |
-| `PATCH` | `/api/v1/system/users/{id}/status` | `system:user:update` | 启用/禁用账号（禁止禁用当前登录账号） |
-| `DELETE` | `/api/v1/system/users/{id}` | `system:user:delete` | 逻辑删除用户（禁止删除 `admin` 与本人） |
-
-### 2.4 角色与权限 (`SysRoleController` & `SysPermissionController`)
-
-| 方法 | 路径 | 权限 | 说明 |
-| --- | --- | --- | --- |
-| `GET` | `/api/v1/system/roles` | `system:role:list` | 查询所有角色及关联用户数、已绑定权限 ID 列表 |
-| `POST` | `/api/v1/system/roles` | `system:role:create` | 新增角色 |
-| `PUT` | `/api/v1/system/roles/{id}` | `system:role:update` | 修改角色名称与描述 |
-| `PUT` | `/api/v1/system/roles/{id}/permissions` | `system:role:assign` | 为角色分配权限集合（事务替换） |
-| `DELETE` | `/api/v1/system/roles/{id}` | `system:role:delete` | 逻辑删除自定义角色（内置角色与有关联用户的角色禁止删除） |
-| `GET` | `/api/v1/system/permissions` | `system:permission:view` 或 `system:role:list` | 获取全部权限字典（树形或列表展示） |
-
-### 2.5 社区基础信息 (`CommunityController`)
-
-| 方法 | 路径 | 权限 | 说明 |
-| --- | --- | --- | --- |
-| `GET` | `/api/v1/system/communities` | 已登录 | 获取启用社区列表（用于用户表单与业务筛选下拉） |
-
-### 2.6 服务项目目录 (`ServiceItemController`)
-
-| 方法 | 路径 | 权限 | 说明 |
-| --- | --- | --- | --- |
-| `GET` | `/api/v1/service-items` | `service:item:list` | 按当前登录用户社区范围查询已上架服务项目（支持 `category`、`keyword`） |
-| `GET` | `/api/v1/service-items/categories` | `service:item:list` | 统计当前社区可用服务分类及对应项目数 |
-
-## 3. 第二至四阶段规划接口（预留）
-
-- **二阶段**：`/api/v1/elders/**`（老人档案、家属关系绑定、需求辅助评估）、`/api/v1/service-items/**`、`/api/v1/staff/**`（服务人员、技能、排班）
-- **三阶段**：`/api/v1/orders/**`（预约提交、审核、候选人员推荐、派单、接单/拒单、执行记录、确认完工、评价）
-- **四阶段**：`/api/v1/emergencies/**`、`/api/v1/notifications/**`、`/api/v1/analytics/**`
+| `/api/v1/system/logs/**` | `system:log:list` | 未实现 | 后端 AOP 已持续写入 `sys_operation_log` 且在 `/dashboard/overview` 展示最近日志，独立分页检索接口未实现 |
+| `/api/v1/analytics/**` | `analytics:view` | 未实现 | 当前多维统计已通过 `/api/v1/dashboard/business` 实现，独立报表导出与自定义时间区间接口未实现 |

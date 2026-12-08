@@ -1,30 +1,41 @@
 # 颐邻云 —— 测试与验收方案
 
-## 1. 第一阶段测试策略
+## 1. 自动化测试策略与全量集成测试覆盖
 
-### 1.1 后端自动化集成测试（JUnit 5 + MockMvc）
-在 `src/test` 下使用 H2（`MODE=MySQL`）运行完整 Spring Boot 上下文验证：
-1. **密码与种子数据一致性**：校验 `database/init-data.sql` 中内置测试密码 `Yilin@2026` 对应的 BCrypt 密文可通过 `PasswordEncoder` 校验。
-2. **健康检查与开放文档**：验证 `/api/v1/health` 返回 200，`/v3/api-docs` 返回 200 且暴露第一阶段全部端点。
-3. **JWT 认证闭环**：验证正确账密登录返回合法 JWT、错误密码返回 401、未携带 Token 访问受保护接口返回 401。
-4. **RBAC 精细化鉴权**：
-   - `elder01`（老年用户）访问 `/api/v1/system/users` 与 `/api/v1/dashboard/overview` 必须被拦截返回 403；
-   - `staff01`（社区工作人员）可查看看板（200），但无权删除系统用户（403）；
-   - `admin`（系统管理员）可完整执行用户分页、新增、修改、状态切换、删除与角色权限分配。
-5. **登出吊销机制**：调用 `/api/v1/auth/logout` 后，携带原 Token 再次访问 `/api/v1/auth/me` 必须返回 401。
-6. **操作审计日志**：验证登录及管理操作后 `sys_operation_log` 表产生真实记录。
+### 1.1 后端自动化集成测试（JUnit 5 + MockMvc 直连 MySQL 8）
+所有业务集成测试均通过 `@SpringBootTest` + `@AutoConfigureMockMvc` **直连本地真实 MySQL 8（`elderly_care_db`）** 执行，使用 `@Transactional` 在每个测试用例结束后自动回滚，不使用 H2 内存库或对 Mapper 做 Mock 替身。
+
+当前仓库共包含 **14 个集成测试类（45 条活跃用例，全部通过）** 与 **2 个 `@Disabled` 离线实验/压测类**：
+
+| 序号 | 测试类 | 用例数 | 覆盖模块与核心验证点 |
+| --- | --- | ---: | --- |
+| 1 | `AuthAndRbacIntegrationTest` | 6 | 密码哈希、健康检查、JWT 登录/登出吊销、RBAC 鉴权、用户/角色/权限管理、审计日志 |
+| 2 | `ElderProfileIntegrationTest` | 5 | 老人档案 CRUD、脱敏校验、四角色社区/本人/家属 Data Scope 隔离 |
+| 3 | `FamilyBindIntegrationTest` | 3 | 家属绑定申请→审核通过→代约下单闭环、重复申请 409、驳回无备注 400、第一联系人切换与解绑 |
+| 4 | `AssessmentIntegrationTest` | 3 | 需求辅助评估分级边界（`adl=39` / `100` / 综合分 45）、三种居住情况推荐服务差异、越界 400、非医学免责声明与跨社区 403 |
+| 5 | `ServiceItemIntegrationTest` | 4 | 服务项目目录/分类/分页查询、新增/修改/上下架、技能列表与删除保护 |
+| 6 | `StaffIntegrationTest` | 3 | 服务人员档案 CRUD、状态切换、技能字典 CRUD 与人员技能覆盖绑定 |
+| 7 | `StaffScheduleIntegrationTest` | 3 | 排班查询、单条与批量排班生成、重复冲突 409 与已占单删除保护 |
+| 8 | `OrderIntegrationTest` | 3 | 老人/家属服务预约下单、社区审核通过/驳回、待派单取消与非法状态流转 409 |
+| 9 | `DispatchIntegrationTest` | 3 | 推荐候选人员打分排序、人工派单占排班（乐观锁）、服务人员接单/拒单释放名额与改派 |
+| 10 | `ExecutionIntegrationTest` | 1 | 外勤上门签到（`ACCEPTED`→`IN_SERVICE`）、完工提交（→`PENDING_CONFIRM`）与执行记录查询 |
+| 11 | `ServiceOrderFullLoopTest` | 2 | 预约→审核→派单→接单→签到→提交→用户确认→评价→重算服务人员 `avg_rating` 全闭环 |
+| 12 | `DashboardBusinessIntegrationTest` | 4 | 业务运营看板 KPI、30 日趋势、服务分布、人员负荷、满意度分布与 ADMIN/STAFF 社区隔离 |
+| 13 | `EmergencyIntegrationTest` | 3 | 紧急上报→批量写社区 STAFF 通知→高危优先排序→受理→结案/误报、未填结果 400、跨社区 403、无 DELETE 接口返回 405 |
+| 14 | `NotificationIntegrationTest` | 2 | 站内通知未读计数、联动紧急上报未读递增、单条幂等已读、一键全部已读与越权 403 |
+| — | `DispatchAlgorithmComparisonTest`（`@Disabled`） | 1（跳过） | 派单算法五策略 × 六指标离线仿真对照（不参与常规 `mvn test`） |
+| — | `ApiBenchmark`（`@Disabled`） | 1（跳过） | 关键接口 50/100/200 并发压测工具（不参与常规 `mvn test`） |
 
 ### 1.2 前端工程验证
-1. `admin-web` 与 `mobile-web` 分别执行 `npm run type-check`（`vue-tsc --noEmit`）确保 TypeScript 类型零报错。
+1. `frontend/admin-web` 与 `frontend/mobile-web` 分别执行 `npm run typecheck`（`vue-tsc --noEmit`）确保 TypeScript 类型零报错。
 2. 分别执行 `npm run build` 验证 Vite 生产打包成功。
-3. 启动本地 dev server 验证入口 HTML 正常响应。
 
 ### 1.3 真实 MySQL 8 环境端到端联调验收清单
 1. 启动 MySQL 8.0 服务并确认 `3306` 端口监听。
 2. 执行 `database/schema.sql` 与 `database/init-data.sql`，确认 21 张表与测试数据无报错导入。
 3. 使用默认 `dev` profile 启动 `elderly-care-server`（连接真实 MySQL 8）。
-4. 分别在 `admin-web` (`http://localhost:5173`) 使用 `admin / Yilin@2026`、`staff01 / Yilin@2026` 登录，验证看板、用户管理、角色权限管理功能；使用 `elder01` 验证管理端拦截跳转。
-5. 在 `mobile-web` (`http://localhost:5174`) 使用 `elder01 / Yilin@2026`、`family01 / Yilin@2026` 登录，验证移动端首页、个人中心与退出登录。
+4. 分别在 `admin-web` (`http://localhost:5173`) 使用 `admin / Yilin@2026`、`staff01 / Yilin@2026` 登录，验证业务运营看板、老人档案与家属审核、需求辅助评估、服务与排班、订单审核/推荐派单、应急处置与顶栏站内通知抽屉；使用 `elder01` 验证管理端拦截跳转。
+5. 在 `mobile-web` (`http://localhost:5174`) 使用 `elder01 / Yilin@2026`、`family01 / Yilin@2026` 登录，验证大字版切换、服务浏览与预约下单、家属绑定、一键紧急求助上报及消息通知页。
 
 ---
 

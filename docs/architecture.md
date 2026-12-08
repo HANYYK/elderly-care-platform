@@ -38,19 +38,18 @@ flowchart TD
         AOP_EX["@OperationLog AOP 审计日志\nGlobalExceptionHandler 全局统一异常"]
     end
 
-    subgraph BizModules["后端业务模块层 (com.yilin.elderlycare.module.*)"]
+    subgraph BizModules["后端业务模块层 (com.yilin.elderlycare.module.*，共7个已实现包)"]
         M_AUTH["auth\n登录/登出/个人资料"]
-        M_SYS["system\n用户/角色/权限/社区/系统看板"]
-        M_ELDER["elder\n老人档案/家属关系/需求评估"]
+        M_SYS["system\n用户/角色/权限/社区/系统与业务看板/站内通知"]
+        M_ELDER["elder\n老人档案/家属关系/需求辅助评估"]
         M_ITEM["serviceitem\n服务项目目录"]
         M_STAFF["staff\n服务人员/技能字典/排班管理"]
         M_ORDER["order\n预约/审核/辅助派单/执行记录/评价"]
-        M_EMG["emergency\n紧急事件上报处置/站内通知"]
-        M_STAT["analytics\n多维运营统计与可视化聚合"]
+        M_EMG["emergency\n紧急事件上报与社区人工处置"]
     end
 
     subgraph DataLayer["持久层与存储层"]
-        MP["MyBatis-Plus 3.5.9 + 手写聚合 XML\n乐观锁(@Version) / 逻辑删除 / 分页插件"]
+        MP["MyBatis-Plus 3.5.9 + 注解聚合 SQL\n乐观锁(@Version) / 逻辑删除 / 分页插件"]
         MYSQL[("MySQL 8.0\nelderly_care_db (21张核心表)")]
         BLACKLIST["TokenBlacklistService\n一级并发内存实现 / 预留 Redis 扩展口"]
     end
@@ -59,8 +58,8 @@ flowchart TD
     MOBILE_WEB --> NGINX
     NGINX -->|"/api/v1/*"| SEC_CHAIN
     SEC_CHAIN --> DATASCOPE --> AOP_EX
-    AOP_EX --> M_AUTH & M_SYS & M_ELDER & M_ITEM & M_STAFF & M_ORDER & M_EMG & M_STAT
-    M_AUTH & M_SYS & M_ELDER & M_ITEM & M_STAFF & M_ORDER & M_EMG & M_STAT --> MP
+    AOP_EX --> M_AUTH & M_SYS & M_ELDER & M_ITEM & M_STAFF & M_ORDER & M_EMG
+    M_AUTH & M_SYS & M_ELDER & M_ITEM & M_STAFF & M_ORDER & M_EMG --> MP
     MP --> MYSQL
     SEC_CHAIN --> BLACKLIST
 ```
@@ -130,23 +129,25 @@ flowchart LR
     ELDER & ITEM & STAFF & ORDER & EVAL & EMG --> STATS
 ```
 
-### 2.2 13 个核心业务模块与工程映射矩阵
+### 2.2 13 个核心业务模块与工程映射矩阵（按仓库真实实现状态）
 
-| 序号 | 核心业务模块 | 后端所属包 (`module.*`) | 核心数据表 | 上游依赖模块 | 下游触发 / 反馈机制 | 主要使用角色 |
-| --- | --- | --- | --- | --- | --- | --- |
-| 1 | **老人档案** | `module.elder` | `elder_profile` | 社区信息、系统用户 | 为家属绑定、需求评估、预约下单、紧急上报提供被服务主体 | `ADMIN`、`STAFF`、`ELDER`、`FAMILY` |
-| 2 | **家属关系** | `module.elder` | `family_relation` | 老人档案、系统用户 | 审核通过后授予家属代约、监督执行与接收紧急通知权限 | `FAMILY`、`STAFF`、`ADMIN` |
-| 3 | **养老需求评估** | `module.elder` | `need_assessment` | 老人档案 | 产出 `suggested_level` 与 `recommended_services`，同步档案照护等级参考 | `STAFF`、`ADMIN`、`ELDER`、`FAMILY` |
-| 4 | **服务项目** | `module.serviceitem` | `service_item` | 社区信息、服务技能 | 定义服务分类、时长、价格及 `required_skill_code`，驱动预约与派单过滤 | `ADMIN`、`STAFF`、`ELDER`、`FAMILY` |
-| 5 | **服务人员** | `module.staff` | `service_staff`、`service_skill`、`staff_skill_rel` | 社区信息、系统用户 | 维护人员资质技能标签与在岗状态，承接派单并接收评价评分反哺 | `ADMIN`、`STAFF` |
-| 6 | **人员排班** | `module.staff` | `staff_schedule` | 服务人员、社区信息 | 按日+班次控制 `max_orders` 与 `booked_orders`，保障派单不超负荷 | `ADMIN`、`STAFF` |
-| 7 | **服务预约** | `module.order` | `service_order` | 老人档案、家属关系、服务项目 | 生成 `PENDING_REVIEW` 订单，触发社区工作人员待审提醒 | `ELDER`、`FAMILY`、`STAFF` |
-| 8 | **订单审核** | `module.order` | `service_order` | 服务预约 | 通过后进入 `PENDING_DISPATCH`；驳回则流转 `REVIEW_REJECTED` 并通知下单人 | `STAFF`、`ADMIN` |
-| 9 | **辅助派单** | `module.order` | `order_dispatch`、`staff_schedule` | 订单审核、人员排班、服务人员 | 计算推荐分 `recommend_score`，人工确认派单后锁定排班名额；拒单则释放并回退 | `STAFF`、`ADMIN` |
-| 10 | **服务记录** | `module.order` | `service_execution_record` | 辅助派单 | 服务人员签到、录入过程总结、提交完工，最后由老人/家属确认验收 | `STAFF`(执行岗)、`ELDER`、`FAMILY` |
-| 11 | **服务评价** | `module.order` | `service_evaluation` | 服务记录 | 录入多维评分与评语，推动订单终态 `EVALUATED` 并重算服务人员 `avg_rating` | `ELDER`、`FAMILY`、`STAFF`、`ADMIN` |
-| 12 | **紧急事件处理** | `module.emergency` | `emergency_event`、`sys_notification` | 老人档案、家属关系、社区信息 | 移动端一键上报后触发社区高优通知，由工作人员受理、处置并闭环结案 | `ELDER`、`FAMILY`、`STAFF`、`ADMIN` |
-| 13 | **数据统计** | `module.system` / `module.analytics` | 跨业务域只读聚合 | 订单/评价/排班/应急/老人数据 | 按 Data Scope 生成 ECharts 趋势图、服务占比、负荷排行与满意度分析 | `ADMIN`、`STAFF` |
+当前仓库 `com.yilin.elderlycare.module` 下真实存在 **7 个业务包**：`auth`、`system`、`serviceitem`、`elder`、`staff`、`order`、`emergency`（**不存在独立 `analytics` 包**，运营看板统计已归入 `module.system`）。
+
+| 序号 | 核心业务模块 | 已实现（对应包与核心表） | 规划中 / 尚未实现 |
+| --- | --- | --- | --- |
+| 1 | **老人档案** | `module.elder`（`ElderProfileController`，表 `elder_profile`） | 无（CRUD 与四角色 Data Scope 已闭环） |
+| 2 | **家属关系** | `module.elder`（`FamilyRelationController`，表 `family_relation`） | 老人端查看已绑定家属列表页（当前以家属端申请与管理端审核解绑为主） |
+| 3 | **养老需求评估** | `module.elder`（`NeedAssessmentController`，表 `need_assessment`，非医学诊断） | 评估结果自动回写 `elder_profile.care_level`（当前保留为人工参考） |
+| 4 | **服务项目** | `module.serviceitem`（`ServiceItemController`，表 `service_item`） | 无（目录查询、分页维护、上下架、逻辑删除已闭环） |
+| 5 | **服务人员与技能** | `module.staff`（`StaffController`、`ServiceSkillController`，表 `service_staff`/`service_skill`/`staff_skill_rel`） | 无（档案、技能字典与多对多绑定已闭环） |
+| 6 | **人员排班** | `module.staff`（`StaffScheduleController`，表 `staff_schedule`） | 无（单条/批量排班、乐观锁防超卖已闭环） |
+| 7 | **服务预约** | `module.order`（`OrderController`，表 `service_order`） | 无（本人/已绑定家属预约、取消已闭环） |
+| 8 | **订单审核** | `module.order`（`OrderController`，表 `service_order`） | 无（通过/驳回流转已闭环） |
+| 9 | **辅助派单** | `module.order`（`OrderController`，表 `order_dispatch`/`staff_schedule`） | 无（两阶段约束筛选+排序推荐、派单/接单/拒单/改派已闭环） |
+| 10 | **服务记录** | `module.order`（`ExecutionRecordController`、`OrderController`，表 `service_execution_record`） | 现场拍照上传/电子签名（当前为文字执行总结与签到/完工/确认闭环） |
+| 11 | **服务评价** | `module.order`（`OrderController`，表 `service_evaluation`） | 无（多维评分、终态 `EVALUATED` 及重算人员 `avg_rating` 已闭环） |
+| 12 | **紧急事件处理** | `module.emergency`（`EmergencyEventController`，表 `emergency_event`）+ `module.system`（`SysNotificationController`，表 `sys_notification`） | 同步通知老人已绑定家属（当前上报后批量通知本社区全部在用 STAFF） |
+| 13 | **数据统计与系统支撑** | `module.auth`（登录/登出/me）+ `module.system`（用户/角色/权限/社区、`/dashboard/overview`、`/dashboard/business` ECharts 运营看板与站内通知中心） | 独立 `/api/v1/analytics/**` 报表导出接口、`/api/v1/system/logs` 审计日志查询页面（后端已通过 AOP 写入 `sys_operation_log`） |
 
 ---
 
