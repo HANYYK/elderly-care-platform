@@ -67,6 +67,13 @@
 | --- | --- | --- | --- |
 | `GET` | `/api/v1/system/communities` | 已登录 | 获取启用社区列表（用于用户表单与业务筛选下拉） |
 
+### 2.6 服务项目目录 (`ServiceItemController`)
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| `GET` | `/api/v1/service-items` | `service:item:list` | 按当前登录用户社区范围查询已上架服务项目（支持 `category`、`keyword`） |
+| `GET` | `/api/v1/service-items/categories` | `service:item:list` | 统计当前社区可用服务分类及对应项目数 |
+
 ## 3. 第二至四阶段规划接口（预留）
 
 - **二阶段**：`/api/v1/elders/**`（老人档案、家属关系绑定、需求辅助评估）、`/api/v1/service-items/**`、`/api/v1/staff/**`（服务人员、技能、排班）

@@ -1,0 +1,54 @@
+package com.yilin.elderlycare.module.system.controller;
+
+import com.yilin.elderlycare.common.api.Result;
+import com.yilin.elderlycare.module.system.dto.DashboardOverviewVO;
+import com.yilin.elderlycare.module.system.mapper.CommunityInfoMapper;
+import com.yilin.elderlycare.module.system.service.SystemDashboardService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import lombok.RequiredArgsConstructor;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+/**
+ * 系统健康检查与运营看板接口
+ */
+@Tag(name = "系统健康与看板", description = "服务与数据库探活及第一阶段看板数据接口")
+@RestController
+@RequestMapping("/api/v1")
+@RequiredArgsConstructor
+public class SystemDashboardController {
+
+    private final JdbcTemplate jdbcTemplate;
+    private final CommunityInfoMapper communityInfoMapper;
+    private final SystemDashboardService systemDashboardService;
+
+    @Operation(summary = "服务与数据库连通健康检查")
+    @GetMapping("/health")
+    public Result<Map<String, Object>> health() {
+        Integer dbCheck = jdbcTemplate.queryForObject("SELECT 1", Integer.class);
+        Long communityCount = communityInfoMapper.selectCount(null);
+
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("status", "UP");
+        data.put("application", "elderly-care-server");
+        data.put("database", Integer.valueOf(1).equals(dbCheck) ? "UP" : "UNKNOWN");
+        data.put("communityCount", communityCount);
+        data.put("timestamp", LocalDateTime.now());
+        return Result.success(data);
+    }
+
+    @Operation(summary = "获取第一阶段系统看板概览统计")
+    @PreAuthorize("hasAuthority('dashboard:view')")
+    @GetMapping("/dashboard/overview")
+    public Result<DashboardOverviewVO> overview() {
+        return Result.success(systemDashboardService.getOverview());
+    }
+}

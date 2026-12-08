@@ -1,0 +1,57 @@
+/** 系统核心角色编码 */
+export enum RoleCode {
+  ADMIN = 'ADMIN',
+  STAFF = 'STAFF',
+  ELDER = 'ELDER',
+  FAMILY = 'FAMILY',
+}
+
+export const RoleLabelMap: Record<string, string> = {
+  ADMIN: '系统管理员',
+  STAFF: '社区工作人员',
+  ELDER: '老年用户',
+  FAMILY: '家属用户',
+};
+
+export const DataScopeLabelMap: Record<string, string> = {
+  ALL: '全平台',
+  COMMUNITY: '本社区',
+  SELF: '仅本人',
+  FAMILY_ELDER: '已绑定老人',
+};
+
+/** 养老服务订单全生命周期状态 */
+export enum OrderStatus {
+  PENDING_REVIEW = 'PENDING_REVIEW',
+  REVIEW_REJECTED = 'REVIEW_REJECTED',
+  PENDING_DISPATCH = 'PENDING_DISPATCH',
+  DISPATCHED = 'DISPATCHED',
+  ACCEPTED = 'ACCEPTED',
+  IN_SERVICE = 'IN_SERVICE',
+  PENDING_CONFIRM = 'PENDING_CONFIRM',
+  COMPLETED = 'COMPLETED',
+  EVALUATED = 'EVALUATED',
+  CANCELLED = 'CANCELLED',
+}
+
+export const OrderStatusLabelMap: Record<string, string> = {
+  PENDING_REVIEW: '待审核',
+  REVIEW_REJECTED: '审核驳回',
+  PENDING_DISPATCH: '待派单',
+  DISPATCHED: '已派单待接单',
+  ACCEPTED: '已接单待服务',
+  IN_SERVICE: '服务执行中',
+  PENDING_CONFIRM: '待用户确认',
+  COMPLETED: '已完成待评价',
+  EVALUATED: '已评价',
+  CANCELLED: '已取消',
+};
+
+export const ServiceCategoryLabelMap: Record<string, string> = {
+  MEAL: '助餐服务',
+  CLEANING: '居家保洁',
+  BATH: '上门助浴',
+  ESCORT: '就医陪诊',
+  REHAB: '康复陪伴',
+  COMPANION: '关怀陪伴',
+};

@@ -1,143 +1,341 @@
 # 颐邻云 —— 系统架构设计文档
 
-## 1. 系统总体架构图
+> **项目名称**：基于 SpringBoot + Vue 的社区养老服务管理系统设计与实现（颐邻云）  
+> **文档定位**：本文档定义「颐邻云」的总体技术架构、13 个核心业务模块划分与依赖关系、四角色 RBAC + Data Scope 权限体系、前后端分离交互架构以及非功能设计规范。详细业务流程与订单闭环请配合查阅 [business-flows.md](file:///d:/project/graduate/docs/business-flows.md)。
 
-系统采用**前后端分离 + 模块化单体后端**架构，兼顾本科毕业设计项目的工程清晰度、低运维成本与后续功能扩展性，不盲目引入微服务。
+---
+
+## 1. 架构设计原则与总体分层架构
+
+### 1.1 架构选型与设计原则
+
+1. **前后端分离 + 模块化单体后端**：管理后台（Web）与移动用户端（H5）分别独立构建与部署，统一通过 `/api/v1` RESTful 接口与后端交互；后端采用 Spring Boot 3 模块化单体架构，按业务领域严格划分 `module.*` 子包，避免本科毕业设计阶段引入微服务带来的分布式事务、注册中心与链路追踪运维负担，同时保留未来按模块拆分的演进空间。
+2. **契约先行与共享复用**：两套前端共用 `frontend/shared` 下的 TypeScript 类型定义、订单/派单/应急状态枚举与日期工具函数，确保管理端与移动端状态展示、校验语义与后端 `OrderStatus`、`RoleCode` 严格一致。
+3. **双层权限与最小暴露原则**：在认证鉴权层统一执行基于 RBAC 的功能权限校验（菜单/按钮/API）与基于角色数据范围（Data Scope）的行级数据隔离，杜绝越权查看老人敏感档案或跨社区操作订单。
+4. **安全与合规边界清晰**：
+   - 养老需求辅助评估仅输出社区照护分级参考（`need_assessment`），不作为医学诊断或临床处方依据；
+   - 紧急事件模块（`emergency_event`）定位为社区内部上报与工作人员人工受理处置闭环，不自动联动 120/110 外部急救系统。
+
+### 1.2 系统总体分层架构图
 
 ```mermaid
 flowchart TD
-    subgraph Clients["多端接入层"]
-        A["后台管理端 admin-web\nVue 3 + TS + Element Plus + ECharts"]
-        M["移动用户端 mobile-web\nVue 3 + TS + Vant 4（适老化）"]
+    subgraph Clients["多端接入层 (Frontend)"]
+        ADMIN_WEB["Web 管理后台 admin-web\nVue 3 + TypeScript + Vite\nElement Plus + ECharts"]
+        MOBILE_WEB["移动用户端 mobile-web\nVue 3 + TypeScript + Vite\nVant 4 (适老化大字号 UI)"]
+        SHARED["frontend/shared\n共享 TS 类型 / 状态枚举 / 工具函数"]
+        ADMIN_WEB -.-> SHARED
+        MOBILE_WEB -.-> SHARED
     end
 
-    subgraph Gateway["反向代理层"]
-        N["Nginx\n静态资源托管 / SPA路由回退 / API反向代理"]
+    subgraph Proxy["反向代理与网关层"]
+        NGINX["Nginx\n管理端/移动端静态托管 / SPA History 回退\n/api/* 反向代理与跨域统一入口"]
     end
 
-    subgraph Backend["后端模块化单体服务 elderly-care-server (Spring Boot 3 + Java 17)"]
-        SEC["安全与公共层\nSpring Security + JWT + RBAC + AOP审计日志 + 全局异常"]
-        MOD1["auth 认证模块"]
-        MOD2["system 系统与看板模块"]
-        MOD3["elder 老人与需求评估模块（二期）"]
-        MOD4["serviceitem 服务项目模块（二期）"]
-        MOD5["staff 人员技能与排班模块（二期）"]
-        MOD6["order 预约派单与评价模块（三期）"]
-        MOD7["emergency 应急与通知模块（四期）"]
+    subgraph SecurityLayer["后端安全与横切层 (elderly-care-server)"]
+        SEC_CHAIN["Spring Security + JwtAuthenticationFilter\nToken 验签 / 登出黑名单校验 / @PreAuthorize"]
+        DATASCOPE["Data Scope 权限拦截\nALL / COMMUNITY / SELF / FAMILY_ELDER"]
+        AOP_EX["@OperationLog AOP 审计日志\nGlobalExceptionHandler 全局统一异常"]
     end
 
-    subgraph Storage["数据与扩展层"]
-        DB[("MySQL 8.0\nelderly_care_db（21张核心表）")]
-        CACHE["TokenBlacklistService\n一级内存实现 / 预留 Redis 扩展接口"]
+    subgraph BizModules["后端业务模块层 (com.yilin.elderlycare.module.*)"]
+        M_AUTH["auth\n登录/登出/个人资料"]
+        M_SYS["system\n用户/角色/权限/社区/系统看板"]
+        M_ELDER["elder\n老人档案/家属关系/需求评估"]
+        M_ITEM["serviceitem\n服务项目目录"]
+        M_STAFF["staff\n服务人员/技能字典/排班管理"]
+        M_ORDER["order\n预约/审核/辅助派单/执行记录/评价"]
+        M_EMG["emergency\n紧急事件上报处置/站内通知"]
+        M_STAT["analytics\n多维运营统计与可视化聚合"]
     end
 
-    A --> N
-    M --> N
-    N -->|"/api/*"| SEC
-    SEC --> MOD1 & MOD2 & MOD3 & MOD4 & MOD5 & MOD6 & MOD7
-    MOD1 & MOD2 & MOD3 & MOD4 & MOD5 & MOD6 & MOD7 --> DB
-    SEC --> CACHE
+    subgraph DataLayer["持久层与存储层"]
+        MP["MyBatis-Plus 3.5.9 + 手写聚合 XML\n乐观锁(@Version) / 逻辑删除 / 分页插件"]
+        MYSQL[("MySQL 8.0\nelderly_care_db (21张核心表)")]
+        BLACKLIST["TokenBlacklistService\n一级并发内存实现 / 预留 Redis 扩展口"]
+    end
+
+    ADMIN_WEB --> NGINX
+    MOBILE_WEB --> NGINX
+    NGINX -->|"/api/v1/*"| SEC_CHAIN
+    SEC_CHAIN --> DATASCOPE --> AOP_EX
+    AOP_EX --> M_AUTH & M_SYS & M_ELDER & M_ITEM & M_STAFF & M_ORDER & M_EMG & M_STAT
+    M_AUTH & M_SYS & M_ELDER & M_ITEM & M_STAFF & M_ORDER & M_EMG & M_STAT --> MP
+    MP --> MYSQL
+    SEC_CHAIN --> BLACKLIST
 ```
 
-## 2. 前后端交互架构
+---
+
+## 2. 核心业务模块划分与关系分析
+
+系统围绕“**基础支撑 → 需求建档与供给准备 → 预约派单履约闭环 → 应急处置与统计决策**”组织全部 **13 个核心业务模块**，配合底层的认证授权与站内通知形成完整业务图谱。
+
+### 2.1 模块依赖与数据流向图
+
+```mermaid
+flowchart LR
+    subgraph Foundation["基础权限与社区域"]
+        AUTH_RBAC["认证与 RBAC 权限\nsys_user / sys_role / sys_permission"]
+        COMM["社区基础信息\ncommunity_info"]
+    end
+
+    subgraph DemandSide["需求侧 (老人与家属域)"]
+        ELDER["1. 老人档案\nelder_profile"]
+        FAMILY["2. 家属关系\nfamily_relation"]
+        ASSESS["3. 养老需求评估\nneed_assessment"]
+    end
+
+    subgraph SupplySide["供给侧 (服务与人员域)"]
+        ITEM["4. 服务项目\nservice_item"]
+        STAFF["5. 服务人员与技能\nservice_staff / service_skill"]
+        SCHED["6. 人员排班\nstaff_schedule"]
+    end
+
+    subgraph Fulfillment["核心履约闭环 (订单域)"]
+        ORDER["7. 服务预约\nservice_order"]
+        REVIEW["8. 订单审核\nservice_order"]
+        DISPATCH["9. 辅助派单\norder_dispatch"]
+        EXEC["10. 服务记录\nservice_execution_record"]
+        EVAL["11. 服务评价\nservice_evaluation"]
+    end
+
+    subgraph SafetyAndBI["应急处置与分析域"]
+        EMG["12. 紧急事件处理\nemergency_event"]
+        NOTIFY["站内通知中心\nsys_notification"]
+        STATS["13. 数据统计\n运营看板与多维报表"]
+    end
+
+    AUTH_RBAC --> COMM
+    COMM --> ELDER & STAFF & ITEM & SCHED & ORDER & EMG
+    AUTH_RBAC --> ELDER & FAMILY & STAFF
+
+    ELDER --> FAMILY
+    ELDER --> ASSESS
+    ASSESS -.->|"建议照护等级与服务参考"| ELDER
+
+    ITEM -->|"required_skill_code"| STAFF
+    STAFF --> SCHED
+
+    ELDER & FAMILY & ITEM --> ORDER
+    ORDER --> REVIEW
+    REVIEW -->|"审核通过"| DISPATCH
+    STAFF & SCHED -->|"技能+排班+同社区推荐"| DISPATCH
+    DISPATCH -->|"占排班 / 接单"| EXEC
+    EXEC -->|"确认完工"| EVAL
+    EVAL -.->|"重算综合评分 avg_rating"| STAFF
+
+    ELDER & FAMILY --> EMG
+    ORDER & DISPATCH & EXEC & EMG --> NOTIFY
+    ELDER & ITEM & STAFF & ORDER & EVAL & EMG --> STATS
+```
+
+### 2.2 13 个核心业务模块与工程映射矩阵
+
+| 序号 | 核心业务模块 | 后端所属包 (`module.*`) | 核心数据表 | 上游依赖模块 | 下游触发 / 反馈机制 | 主要使用角色 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | **老人档案** | `module.elder` | `elder_profile` | 社区信息、系统用户 | 为家属绑定、需求评估、预约下单、紧急上报提供被服务主体 | `ADMIN`、`STAFF`、`ELDER`、`FAMILY` |
+| 2 | **家属关系** | `module.elder` | `family_relation` | 老人档案、系统用户 | 审核通过后授予家属代约、监督执行与接收紧急通知权限 | `FAMILY`、`STAFF`、`ADMIN` |
+| 3 | **养老需求评估** | `module.elder` | `need_assessment` | 老人档案 | 产出 `suggested_level` 与 `recommended_services`，同步档案照护等级参考 | `STAFF`、`ADMIN`、`ELDER`、`FAMILY` |
+| 4 | **服务项目** | `module.serviceitem` | `service_item` | 社区信息、服务技能 | 定义服务分类、时长、价格及 `required_skill_code`，驱动预约与派单过滤 | `ADMIN`、`STAFF`、`ELDER`、`FAMILY` |
+| 5 | **服务人员** | `module.staff` | `service_staff`、`service_skill`、`staff_skill_rel` | 社区信息、系统用户 | 维护人员资质技能标签与在岗状态，承接派单并接收评价评分反哺 | `ADMIN`、`STAFF` |
+| 6 | **人员排班** | `module.staff` | `staff_schedule` | 服务人员、社区信息 | 按日+班次控制 `max_orders` 与 `booked_orders`，保障派单不超负荷 | `ADMIN`、`STAFF` |
+| 7 | **服务预约** | `module.order` | `service_order` | 老人档案、家属关系、服务项目 | 生成 `PENDING_REVIEW` 订单，触发社区工作人员待审提醒 | `ELDER`、`FAMILY`、`STAFF` |
+| 8 | **订单审核** | `module.order` | `service_order` | 服务预约 | 通过后进入 `PENDING_DISPATCH`；驳回则流转 `REVIEW_REJECTED` 并通知下单人 | `STAFF`、`ADMIN` |
+| 9 | **辅助派单** | `module.order` | `order_dispatch`、`staff_schedule` | 订单审核、人员排班、服务人员 | 计算推荐分 `recommend_score`，人工确认派单后锁定排班名额；拒单则释放并回退 | `STAFF`、`ADMIN` |
+| 10 | **服务记录** | `module.order` | `service_execution_record` | 辅助派单 | 服务人员签到、录入过程总结、提交完工，最后由老人/家属确认验收 | `STAFF`(执行岗)、`ELDER`、`FAMILY` |
+| 11 | **服务评价** | `module.order` | `service_evaluation` | 服务记录 | 录入多维评分与评语，推动订单终态 `EVALUATED` 并重算服务人员 `avg_rating` | `ELDER`、`FAMILY`、`STAFF`、`ADMIN` |
+| 12 | **紧急事件处理** | `module.emergency` | `emergency_event`、`sys_notification` | 老人档案、家属关系、社区信息 | 移动端一键上报后触发社区高优通知，由工作人员受理、处置并闭环结案 | `ELDER`、`FAMILY`、`STAFF`、`ADMIN` |
+| 13 | **数据统计** | `module.system` / `module.analytics` | 跨业务域只读聚合 | 订单/评价/排班/应急/老人数据 | 按 Data Scope 生成 ECharts 趋势图、服务占比、负荷排行与满意度分析 | `ADMIN`、`STAFF` |
+
+---
+
+## 3. 四角色用户权限体系（RBAC + Data Scope）
+
+### 3.1 角色定位与端隔离原则
+
+系统严格围绕 **四种业务角色** 构建权限模型（对应 [RoleCode.java](file:///d:/project/graduate/backend/elderly-care-server/src/main/java/com/yilin/elderlycare/common/constant/RoleCode.java) 与 `sys_role` 表）：
+
+1. **`ADMIN`（系统管理员）**
+   - **适用端**：Web 管理后台（同时允许访问移动端便于巡检）。
+   - **职责定位**：平台全局治理者，负责社区基础信息配置、用户与角色管理、细粒度权限分配、全平台操作审计日志查看及全量业务数据统计监管。
+2. **`STAFF`（社区工作人员）**
+   - **适用端**：Web 管理后台（主阵地）与移动用户端（用于外勤上门服务执行与现场应急核查）。
+   - **职责定位与内部岗位区分**：为保持系统顶层“四角色”简洁稳定，不额外膨胀第 5 种系统角色，而是通过 `sys_permission` 权限码 + `service_staff.user_id` 关联关系区分社区内的两类工作职责：
+     - **社区调度/管理岗**：拥有老人建档、家属绑定审核、需求评估、服务项目与排班管理、订单审核、辅助派单、紧急事件受理与本社区看板统计权限；
+     - **上门服务执行岗**（其 `sys_user.id` 绑定于 `service_staff.user_id`）：侧重查看指派给本人的派单任务、执行接单/拒单、上门签到签退与填写 `service_execution_record`。
+   - **限制**：禁止修改系统内置角色或跨社区操作其他社区数据。
+3. **`ELDER`（老年用户）**
+   - **适用端**：仅限移动用户端（`mobile-web` 适老化界面）；前端路由守卫与后端管理端接口双重拦截其进入管理后台。
+   - **职责定位**：查看个人健康生活档案与需求评估结果、浏览服务项目、自主提交或取消预约、查看上门进度、确认服务完工、提交服务评价、一键发起紧急事件上报。
+4. **`FAMILY`（家属用户）**
+   - **适用端**：仅限移动用户端（`mobile-web`）；严禁登录管理后台。
+   - **职责定位**：申请绑定关联老人（需经社区工作人员审核通过）、查看绑定老人档案与评估报告、代老人预约或取消服务、全流程监督服务执行记录、代为确认完工并评价、接收老人紧急事件与进度通知、代老人上报紧急事件。
+
+### 3.2 RBAC + Data Scope 双层权限控制模型
+
+```mermaid
+flowchart LR
+    USER["sys_user\n(id, community_id, user_type, status)"] --> UR["sys_user_role"] --> ROLE["sys_role\n(role_code, data_scope)"]
+    ROLE --> RP["sys_role_permission"] --> PERM["sys_permission\n(perm_code, perm_type: MENU/BUTTON/API, route_path)"]
+
+    PERM --> FUNC_CHECK["第一层：功能权限校验\n前端路由/按钮控制 + 后端 @PreAuthorize"]
+    ROLE --> SCOPE_CHECK["第二层：数据范围隔离 Data Scope"]
+
+    SCOPE_CHECK -->|"ADMIN -> ALL"| S_ALL["全平台所有社区数据"]
+    SCOPE_CHECK -->|"STAFF -> COMMUNITY"| S_COMM["仅限 community_id 等于当前用户社区的数据"]
+    SCOPE_CHECK -->|"ELDER -> SELF"| S_SELF["仅限 elder_profile.user_id = 当前用户的数据"]
+    SCOPE_CHECK -->|"FAMILY -> FAMILY_ELDER"| S_FAM["仅限 family_relation 中 bind_status='APPROVED' 的老人数据"]
+```
+
+### 3.3 四角色 × 13 核心模块权限矩阵
+
+| 业务模块 | `ADMIN` (系统管理员) | `STAFF` (社区工作人员) | `ELDER` (老年用户) | `FAMILY` (家属用户) |
+| --- | --- | --- | --- | --- |
+| **认证与系统管理** | 全平台用户/角色/权限/社区/操作日志管理 | 仅查看社区基础信息、操作本人资料 | 修改本人基础资料、修改密码 | 修改本人基础资料、修改密码 |
+| **1. 老人档案** | 全平台增删改查 | 本社区老人档案增改查 | 仅查看本人档案 | 查看已审核绑定老人的档案 |
+| **2. 家属关系** | 全平台绑定记录查询与审核 | 本社区家属绑定申请审核 (`APPROVED`/`REJECTED`) | 查看已绑定的家属列表 | 发起绑定申请、查看绑定审核进度 |
+| **3. 养老需求评估** | 全平台评估记录查询与创建 | 为本社区老人创建/查看评估报告 | 查看本人评估结果与建议等级 | 查看绑定老人评估结果与建议等级 |
+| **4. 服务项目** | 全平台服务项目上架/下架/维护 | 本社区专属服务项目维护与查看 | 浏览本社区及通用已上架服务项目 | 浏览绑定老人所在社区已上架项目 |
+| **5. 服务人员与技能** | 全平台技能字典与人员档案管理 | 本社区服务人员维护与技能绑定 | 不可访问管理列表（仅订单内查看承接人姓名/评分） | 不可访问管理列表（仅订单内查看承接人姓名/评分） |
+| **6. 人员排班** | 全平台排班管理与监控 | 本社区服务人员日/班次排班编排 | 不可管理（预约时查看社区可约状态） | 不可管理（预约时查看社区可约状态） |
+| **7. 服务预约** | 全平台订单查询与代录 | 本社区订单查询与电话代录 | 移动端为本人预约、取消未派单订单 | 移动端为已绑定老人代约、取消未派单订单 |
+| **8. 订单审核** | 全平台订单审核 | 本社区待审订单审核通过/驳回 | 只读查看审核结果与驳回原因 | 只读查看审核结果与驳回原因 |
+| **9. 辅助派单** | 全平台查看推荐并派单/改派 | 本社区查看 `recommend_score` 候选人并派单/改派；执行岗接单/拒单 | 只读查看已指派的服务人员 | 只读查看已指派的服务人员 |
+| **10. 服务记录** | 全平台查看执行详情 | 执行岗签到/填写执行总结/完工提交；社区岗核验与异常跟进 | 查看执行进度、确认服务完工 | 监督执行记录、代老人确认服务完工 |
+| **11. 服务评价** | 全平台评价查询与统计 | 本社区评价查看与服务质量跟踪 | 对本人已确认订单提交多维评分评价 | 对绑定老人已确认订单代提交多维评价 |
+| **12. 紧急事件处理** | 全平台事件监督与干预 | 接收本社区高优告警、指派核查、现场处置与结案/误报关闭 | 一键紧急求助、查看本人事件处置进度 | 代老人一键紧急求助、接收通知、查看进度 |
+| **13. 数据统计** | 全平台多社区对比与运营总览 | 本社区运营趋势、人员负荷与满意度看板 | 不开放管理看板 | 不开放管理看板 |
+
+---
+
+## 4. 前后端分离交互架构
+
+### 4.1 接口协议与统一数据契约
+
+1. **接口规范**：统一使用 `/api/v1` 前缀的 RESTful JSON 接口（详见 [api-design.md](file:///d:/project/graduate/docs/api-design.md)）。
+2. **统一响应结构**：
+   - 普通接口返回 `Result<T>`：`{ code, message, data, timestamp }`；
+   - 分页接口返回 `Result<PageResult<T>>`：`data` 包含 `records`、`total`、`pageNum`、`pageSize`、`pages`。
+3. **语义化状态码约定**：
+   - `200` 成功；`400` 参数校验失败；`401` 未登录或 Token 过期/已被登出吊销；`403` 已登录但缺少角色或 `perm_code` 或触发 Data Scope 越权；`404` 资源不存在；`409` 乐观锁版本冲突/唯一索引冲突/非法状态跃迁；`500` 服务端未预期异常。
+
+### 4.2 认证鉴权与请求交互时序图
 
 ```mermaid
 sequenceDiagram
-    actor User as 用户（管理端 / 移动端）
-    participant FE as 前端工程 (Axios + Pinia)
+    actor User as 用户 (管理端 / 移动端)
+    participant FE as 前端工程 (Vue 3 + Axios + Pinia)
     participant Filter as JwtAuthenticationFilter
-    participant Auth as AuthController / Spring Security
-    participant RBAC as PreAuthorize 权限校验
-    participant DB as MySQL 8
+    participant Auth as AuthController / Security
+    participant Guard as "@PreAuthorize + DataScope"
+    participant AOP as "@OperationLog 切面"
+    participant DB as MySQL 8.0
 
-    User->>FE: 输入账号密码提交登录
+    User->>FE: 提交用户名密码登录
     FE->>Auth: POST /api/v1/auth/login
-    Auth->>DB: 查询 sys_user + sys_role + sys_permission
-    DB-->>Auth: 返回用户信息与 BCrypt 密文
-    Auth-->>FE: 返回 JWT Token + 用户资料/角色/权限集合
-    FE->>FE: 存储 Token（Pinia + localStorage 分端隔离）
+    Auth->>DB: 查询 sys_user + 校验 BCrypt 密码 + 查询角色权限
+    DB-->>Auth: 返回用户信息、角色编码与 perm_code 集合
+    Auth-->>FE: 200 返回 JWT(含 jti) + UserProfileResponse
+    FE->>FE: 分端存储 Token (admin-web / mobile-web 独立 Key)\n校验端准入规则并加载动态路由
 
-    User->>FE: 访问受保护页面或发起业务操作
-    FE->>Filter: 请求携带 Authorization: Bearer <token>
-    Filter->>Filter: 校验签名、有效期与登出黑名单
-    Filter->>DB: 加载 LoginUser 权限上下文
-    Filter->>RBAC: 放行至 Controller 方法级 @PreAuthorize
-    alt 无权限
-        RBAC-->>FE: HTTP 403 {"code": 403, "message": "无权限执行该操作"}
-    else 校验通过
-        RBAC->>DB: 执行业务 SQL 并写入 sys_operation_log
-        DB-->>FE: HTTP 200 {"code": 200, "data": ...}
+    User->>FE: 触发业务请求 (如审核/派单/预约)
+    FE->>Filter: HTTP Header 携带 Authorization: Bearer <token>
+    Filter->>Filter: 校验 JWT 签名/过期时间 + 查询 TokenBlacklistService
+    alt Token 无效或已登出
+        Filter-->>FE: HTTP 401 {"code": 401, "message": "登录状态已失效"}
+        FE->>FE: 清理本地会话并跳转对应端登录页
+    else Token 有效
+        Filter->>Guard: 注入 LoginUser 上下文并进入 Controller
+        Guard->>Guard: 校验 @PreAuthorize 权限码与 Data Scope 归属
+        alt 越权访问
+            Guard-->>FE: HTTP 403 {"code": 403, "message": "无权限执行该操作"}
+        else 鉴权通过
+            Guard->>AOP: 执行 Service 事务 (含 @Version 乐观锁校验)
+            AOP->>DB: 执行业务 SQL 并异步/同库写入 sys_operation_log
+            DB-->>FE: 200 Result<T> 或 409 状态/并发冲突提示
+        end
     end
 ```
 
-## 3. 系统功能模块划分
+### 4.3 双端前端工程架构与路由权限守卫图
 
-后端包路径：`com.yilin.elderlycare`
+```mermaid
+flowchart TD
+    subgraph SharedPkg["frontend/shared 共享层"]
+        TYPES["API DTO/VO 类型定义"]
+        ENUMS["OrderStatus / EventStatus / RoleCode 枚举与中文标签"]
+        UTILS["时间格式化 / 脱敏显示工具"]
+    end
 
-| 模块包名 | 所属阶段 | 核心职责 |
-| --- | --- | --- |
-| `common` | 第一阶段 | 统一响应体 `Result<T>`、分页 `PageResult<T>`、全局异常处理、基础实体 `BaseEntity`、操作日志注解与 AOP 切面 |
-| `config` | 第一阶段 | Security、MyBatis-Plus（分页 + 自动填充）、CORS、Knife4j OpenAPI、密码编码器配置 |
-| `security` | 第一阶段 | JWT 生成与解析、Token 黑名单接口（支持后续无缝切 Redis）、`LoginUser`、自定义认证入口与拒绝处理器 |
-| `module.auth` | 第一阶段 | 登录、安全退出（Token 吊销）、获取当前登录用户资料与权限 |
-| `module.system` | 第一阶段 | 健康检查、系统看板概览统计、用户管理、角色管理、权限字典、社区基础信息 |
-| `module.elder` | 第二阶段 | 老人档案管理、家属绑定审核、社区养老需求辅助评估 |
-| `module.serviceitem` | 第二阶段 | 服务分类与服务项目上下架、收费及技能要求维护 |
-| `module.staff` | 第二阶段 | 服务人员管理、技能标签绑定、日期时段排班 |
-| `module.order` | 第三阶段 | 预约提交、社区审核、系统推荐派单、人员接单、过程执行记录、用户确认、多维评价 |
-| `module.emergency` | 第四阶段 | 紧急事件上报、社区工作人员受理处置、站内通知推送 |
+    subgraph AdminWeb["Web 管理后台 admin-web (端口 5173)"]
+        A_LOGIN["登录页"] --> A_GUARD{"Router BeforeEach 守卫\n校验 Token 与角色"}
+        A_GUARD -->|"ELDER / FAMILY"| A_DENY["拦截并提示: 请使用移动用户端登录"]
+        A_GUARD -->|"ADMIN / STAFF"| A_MENU["拉取 /auth/me 权限码\n动态注册管理路由与侧边栏菜单"]
+        A_MENU --> A_VIEWS["运营看板(ECharts) / 老人与评估 / 服务与排班\n订单审核与辅助派单 / 应急处置 / 系统RBAC"]
+        A_VIEWS --> A_BTN["v-permission 指令控制按钮显隐"]
+    end
 
-## 4. 角色权限与数据访问范围（Data Scope）设计
+    subgraph MobileWeb["移动用户端 mobile-web (端口 5174)"]
+        M_LOGIN["适老化登录页"] --> M_GUARD{"Router BeforeEach 守卫\n校验 Token 与角色"}
+        M_GUARD -->|"ELDER"| M_ELDER["老人首页: 一键紧急求助 / 快捷预约 / 我的订单 / 我的档案"]
+        M_GUARD -->|"FAMILY"| M_FAMILY["家属首页: 绑定老人管理 / 代约服务 / 监督进度 / 应急通知"]
+        M_GUARD -->|"STAFF (执行岗)"| M_STAFF["外勤执行视图: 待接单任务 / 上门签到签退 / 执行记录提交"]
+    end
 
-| 角色 | 端访问限制 | 功能权限范围 | 数据访问范围（Data Scope） |
-| --- | --- | --- | --- |
-| `ADMIN` | 允许登录管理端与移动端 | 全部系统配置、账号角色权限分配、业务全流程介入 | **全平台**：全部社区数据 |
-| `STAFF` | 允许登录管理端与移动端 | 看板查看、老人与服务管理、审核派单、应急处置（禁止修改系统级角色权限） | **本社区**：仅限 `community_id` 相同社区的数据 |
-| `ELDER` | 仅限移动端（前端路由拦截管理端） | 个人档案查看、预约下单、取消待审订单、确认完工、评价、紧急求助 | **本人**：仅限本人关联的订单、评估与通知 |
-| `FAMILY` | 仅限移动端（前端路由拦截管理端） | 绑定老人、代为预约、监督查看老人服务记录、代确认评价、接收紧急通知 | **已审核绑定的老人集合**：通过 `family_relation` 绑定且 `bind_status = APPROVED` 的老人数据 |
+    AdminWeb -.-> SharedPkg
+    MobileWeb -.-> SharedPkg
+```
 
-## 5. 核心业务流程：养老服务订单全生命周期
+- **开发环境跨域与代理**：本地开发由 Vite DevServer 通过 `/api` 代理转发至 `http://127.0.0.1:8080`；后端同时在 `CorsConfig` 放行 `5173`（管理端）与 `5174`（移动端）来源；生产环境统一由 Nginx 同域反代 `/api/`，彻底消除跨域开销。
+
+---
+
+## 5. 核心业务闭环架构总览
+
+「颐邻云」最核心的价值在于构建从**需求发起 → 审核筛选 → 智能辅助派单 → 现场履约 → 双方确认 → 质量评价**的透明可追溯服务闭环，其核心订单状态机如下（10 个状态与 [OrderStatus.java](file:///d:/project/graduate/backend/elderly-care-server/src/main/java/com/yilin/elderlycare/common/constant/OrderStatus.java) 严格一致）：
 
 ```mermaid
 stateDiagram-v2
-    [*] --> PENDING_REVIEW : 老人/家属提交预约
+    [*] --> PENDING_REVIEW : 老人/家属提交服务预约
     PENDING_REVIEW --> REVIEW_REJECTED : 社区工作人员审核驳回
     PENDING_REVIEW --> PENDING_DISPATCH : 社区工作人员审核通过
-    PENDING_REVIEW --> CANCELLED : 老人/家属/工作人员取消
+    PENDING_REVIEW --> CANCELLED : 下单人或工作人员取消
 
-    PENDING_DISPATCH --> DISPATCHED : 系统按技能+排班推荐，管理员/社工确认派单
+    PENDING_DISPATCH --> DISPATCHED : 结合推荐分确认派单(锁定排班)
     PENDING_DISPATCH --> CANCELLED : 派单前取消
 
-    DISPATCHED --> ACCEPTED : 服务人员接单
-    DISPATCHED --> PENDING_DISPATCH : 服务人员拒单（回退重新派单）
+    DISPATCHED --> ACCEPTED : 服务人员确认接单
+    DISPATCHED --> PENDING_DISPATCH : 服务人员拒单或管理员改派(释放排班)
 
     ACCEPTED --> IN_SERVICE : 服务人员上门签到开始服务
-    IN_SERVICE --> PENDING_CONFIRM : 服务人员填写执行记录并提交完工
-    PENDING_CONFIRM --> COMPLETED : 老人/家属确认服务完成
-    COMPLETED --> EVALUATED : 老人/家属提交评分与评价
+    IN_SERVICE --> PENDING_CONFIRM : 填写服务过程记录并提交完工
+    PENDING_CONFIRM --> COMPLETED : 老人或家属确认验收完成
+    COMPLETED --> EVALUATED : 提交多维满意度评价(更新人员评分)
 
     REVIEW_REJECTED --> [*]
     CANCELLED --> [*]
     EVALUATED --> [*]
 ```
 
-### 生命周期状态与权限控制明细
+> 跨角色端到端泳道流程图、四表（订单/派单/执行记录/排班）协同状态映射、辅助派单推荐评分算法、异常回退规则以及老人/供给/应急/统计子流程详见专项设计文档：[business-flows.md](file:///d:/project/graduate/docs/business-flows.md)。
 
-| 状态编码 | 状态名称 | 允许操作角色 | 关键业务校验与流转动作 |
-| --- | --- | --- | --- |
-| `PENDING_REVIEW` | 待审核 | `ELDER` / `FAMILY` / `STAFF` | 下单生成唯一订单号 `ORD...`；前置校验老人档案与服务项目上架状态 |
-| `REVIEW_REJECTED` | 审核驳回 | `STAFF` / `ADMIN` | 必须填写驳回原因，生成站内通知告知下单人 |
-| `PENDING_DISPATCH` | 待派单 | `STAFF` / `ADMIN` | 系统根据 `service_item.required_skill_code` + `staff_schedule` 空闲排班 + 同社区优先级计算推荐候选人员列表 |
-| `DISPATCHED` | 已派单待接单 | `STAFF` / `ADMIN`（派单） | 写入 `order_dispatch` 派单记录，锁定服务人员对应排班名额，通知服务人员 |
-| `ACCEPTED` | 已接单待服务 | 服务人员账号 | 接单确认或拒单；若拒单则填写原因，订单回退至 `PENDING_DISPATCH` 并释放原排班名额 |
-| `IN_SERVICE` | 服务执行中 | 服务人员账号 | 校验当前时间为合理服务窗口，创建/更新 `service_execution_record` 开始时间与现场备注 |
-| `PENDING_CONFIRM` | 待用户确认 | 服务人员账号（提交完工） | 要求填写服务过程总结或现场记录后方可提交 |
-| `COMPLETED` | 已完成待评价 | `ELDER` / `FAMILY` / `STAFF` | 老人或家属确认验收（支持超时规则人工核验），解锁评价入口 |
-| `EVALUATED` | 已评价 | `ELDER` / `FAMILY` | 写入 `service_evaluation`（满意度、准时度、态度评分），触发服务人员综合评分更新 |
-| `CANCELLED` | 已取消 | 下单人 / `STAFF` / `ADMIN` | 仅允许在 `PENDING_REVIEW` 或 `PENDING_DISPATCH` 阶段直接取消，记录取消原因 |
+---
 
-## 6. 技术选型说明
+## 6. 关键技术与非功能设计
 
-1. **模块化单体架构**：本科毕设与中小规模社区平台无需承担分布式事务与注册中心运维开销；通过严格的 `module.*` 包边界保持高内聚低耦合，未来若某个模块并发独立增长可直接拆分。
-2. **MyBatis-Plus + 手写 XML 混合**：单表 CRUD 与分页使用 MyBatis-Plus 提升开发效率；多表关联权限查询、智能派单推荐与看板聚合统计采用显式 SQL，确保索引可控、逻辑直观。
-3. **JWT 无状态认证 + 可插拔黑名单**：管理端与移动端天然无状态跨域调用；登出通过 `TokenBlacklistService` 立即吊销当前 `jti`，第一阶段提供并发安全内存实现，已抽象接口以便后续必要时零改动接入 Redis。
+### 6.1 并发控制与事务一致性
+1. **乐观锁防并发冲突**：`service_order` 与 `staff_schedule` 均设计了 `version` 字段并启用 MyBatis-Plus `@Version` 插件。高并发或多人同时操作同一订单审核、派单或争抢同一服务人员剩余排班名额时，更新 SQL 自动附加 `WHERE version = #{version}`，影响行数为 0 时抛出业务冲突异常返回 `HTTP 409`，防止重复派单与排班 `booked_orders` 超卖。
+2. **派单与排班原子事务**：派单、拒单、改派、取消均封装在 `@Transactional(rollbackFor = Exception.class)` 事务内：
+   - 派单成功：插入 `order_dispatch(PENDING_ACCEPT)`，更新 `staff_schedule.booked_orders + 1`（满员自动置 `FULL`），更新 `service_order` 至 `DISPATCHED`；
+   - 拒单/改派：将原派单置 `REJECTED` 或 `REASSIGNED`，回退 `staff_schedule.booked_orders - 1`（有余量恢复 `AVAILABLE`），保障排班名额账实一致。
+
+### 6.2 数据安全与审计追溯
+1. **凭证与传输安全**：`sys_user.password_hash` 采用 BCrypt 加盐单向哈希存储；JWT 使用 `HS256` 签名并通过环境变量 `JWT_SECRET` 注入生产密钥；用户登出后将其 Token `jti` 写入 `TokenBlacklistService` 立即失效。
+2. **隐私脱敏**：`elder_profile` 仅存储并展示脱敏证件号 `id_card_masked`（如保留首尾隐藏中间位），接口响应中对手机号按需脱敏，演示数据严禁使用真实个人隐私信息。
+3. **全链路操作审计**：关键写操作（登录登出、权限变更、订单审核、派单改派、应急受理结案）通过自定义 `@OperationLog` AOP 切面统一记录操作人、模块、URI、客户端 IP、耗时与执行结果至 `sys_operation_log`。
+
+### 6.3 可扩展性与工程演进
+1. **鉴权缓存可插拔**：当前 `TokenBlacklistService` 提供 `InMemoryTokenBlacklistService` 零外部依赖实现；未来如需多实例横向扩展，仅需新增 `RedisTokenBlacklistService` 即可无缝切换。
+2. **混合持久层策略**：常规单表 CRUD 与分页采用 MyBatis-Plus `BaseMapper` / `LambdaQueryWrapper`；多表关联权限查询、辅助派单候选人推荐打分、ECharts 看板多维统计采用手写 XML SQL，确保索引命中与 SQL 可控性。
+3. **数据库版本可追溯**：所有表结构变更沉淀在 [database/migration/](file:///d:/project/graduate/database/migration/README.md) 下，按阶段增量演进。

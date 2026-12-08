@@ -1,0 +1,334 @@
+<script setup lang="ts">
+import { onMounted, ref } from 'vue';
+import { showToast } from 'vant';
+import {
+  ServiceCategoryLabelMap,
+  type ServiceCategorySummary,
+  type ServiceItemVO,
+} from '@shared/index';
+import { listServiceCategoriesApi, listServiceItemsApi } from '@/api/service';
+
+const loading = ref(false);
+const categories = ref<ServiceCategorySummary[]>([]);
+const items = ref<ServiceItemVO[]>([]);
+const activeCategory = ref<string>('');
+const keyword = ref('');
+
+const detailVisible = ref(false);
+const activeItem = ref<ServiceItemVO | null>(null);
+
+async function fetchCategories() {
+  const res = await listServiceCategoriesApi();
+  categories.value = res.data;
+}
+
+async function fetchItems() {
+  loading.value = true;
+  try {
+    const res = await listServiceItemsApi({
+      category: activeCategory.value || undefined,
+      keyword: keyword.value.trim() || undefined,
+    });
+    items.value = res.data;
+  } finally {
+    loading.value = false;
+  }
+}
+
+function selectCategory(cat: string) {
+  activeCategory.value = cat;
+  fetchItems();
+}
+
+function openDetail(item: ServiceItemVO) {
+  activeItem.value = item;
+  detailVisible.value = true;
+}
+
+function handleAppointmentTip() {
+  showToast('当前请通过社区热线或工作人员预约');
+}
+
+onMounted(async () => {
+  await Promise.all([fetchCategories(), fetchItems()]);
+});
+</script>
+
+<template>
+  <div class="services-page">
+    <section class="elder-card search-panel">
+      <div class="search-row">
+        <input
+          v-model="keyword"
+          type="search"
+          class="search-input"
+          placeholder="搜索助餐、保洁、助浴、陪诊"
+          enterkeyhint="search"
+          aria-label="搜索服务项目"
+          @keyup.enter="fetchItems"
+        />
+        <van-button type="primary" class="search-btn" @click="fetchItems">搜索</van-button>
+      </div>
+
+      <div class="category-chips" role="group" aria-label="服务分类筛选">
+        <button
+          type="button"
+          class="chip-btn touch-target"
+          :class="{ 'is-active': activeCategory === '' }"
+          :aria-pressed="activeCategory === ''"
+          @click="selectCategory('')"
+        >
+          全部服务
+        </button>
+        <button
+          v-for="cat in categories"
+          :key="cat.category"
+          type="button"
+          class="chip-btn touch-target"
+          :class="{ 'is-active': activeCategory === cat.category }"
+          :aria-pressed="activeCategory === cat.category"
+          @click="selectCategory(cat.category)"
+        >
+          {{ cat.label }} ({{ cat.count }})
+        </button>
+      </div>
+    </section>
+
+    <van-skeleton title :row="4" :loading="loading">
+      <div v-if="items.length === 0" class="elder-card empty-tip">
+        未找到符合条件的服务项目
+      </div>
+
+      <div v-else class="service-cards">
+        <article v-for="item in items" :key="item.id" class="elder-card service-card">
+          <div class="card-top">
+            <h2 class="card-title">{{ item.itemName }}</h2>
+            <span class="card-price">¥{{ Number(item.price).toFixed(0) }}/次</span>
+          </div>
+
+          <div class="card-tags">
+            <van-tag type="primary" plain size="medium">
+              {{ ServiceCategoryLabelMap[item.category] ?? item.category }}
+            </van-tag>
+            <van-tag v-if="item.subsidyEligible === 1" type="success" plain size="medium">
+              助老补贴适用
+            </van-tag>
+            <span class="card-duration">服务约 {{ item.durationMinutes }} 分钟</span>
+          </div>
+
+          <p class="card-desc">{{ item.description || '社区专业护理人员上门提供服务' }}</p>
+
+          <van-button type="primary" block round class="card-action" @click="openDetail(item)">
+            查看服务说明
+          </van-button>
+        </article>
+      </div>
+    </van-skeleton>
+
+    <van-popup v-model:show="detailVisible" position="bottom" round closeable>
+      <div v-if="activeItem" class="detail-sheet">
+        <h2 class="sheet-title">{{ activeItem.itemName }}</h2>
+        <div class="sheet-info">
+          <div class="info-row">
+            <span class="info-key">服务分类</span>
+            <span class="info-val">
+              {{ ServiceCategoryLabelMap[activeItem.category] ?? activeItem.category }}
+            </span>
+          </div>
+          <div class="info-row">
+            <span class="info-key">参考收费</span>
+            <span class="info-val highlight">¥{{ Number(activeItem.price).toFixed(2) }} / 次</span>
+          </div>
+          <div class="info-row">
+            <span class="info-key">标准时长</span>
+            <span class="info-val">{{ activeItem.durationMinutes }} 分钟</span>
+          </div>
+          <div class="info-row">
+            <span class="info-key">社区补贴</span>
+            <span class="info-val">
+              {{ activeItem.subsidyEligible === 1 ? '支持社区助老补贴' : '暂不参与补贴' }}
+            </span>
+          </div>
+        </div>
+        <p class="sheet-desc">{{ activeItem.description }}</p>
+        <van-button type="primary" size="large" block round @click="handleAppointmentTip">
+          我要预约此服务
+        </van-button>
+      </div>
+    </van-popup>
+  </div>
+</template>
+
+<style scoped>
+.services-page {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.search-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.search-row {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.search-input {
+  flex: 1;
+  min-inline-size: 0;
+  min-block-size: 48px;
+  padding: 0.55rem 0.85rem;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 10px;
+  font-size: var(--elder-scale-body);
+  color: var(--elder-text-primary);
+  background-color: #ffffff;
+}
+
+.search-btn {
+  min-inline-size: 76px;
+  font-size: var(--elder-scale-body);
+  font-weight: 600;
+  border-radius: 10px;
+}
+
+.category-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.chip-btn {
+  padding: 0.45rem 0.85rem;
+  border: 1.5px solid var(--elder-border);
+  border-radius: 999px;
+  background-color: #f8fafc;
+  color: var(--elder-text-secondary);
+  font-size: 0.98rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.chip-btn.is-active {
+  background-color: var(--elder-brand);
+  border-color: var(--elder-brand);
+  color: #ffffff;
+}
+
+.service-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.service-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.card-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+
+.card-title {
+  margin: 0;
+  font-size: var(--elder-scale-title);
+  font-weight: 700;
+}
+
+.card-price {
+  font-size: var(--elder-scale-title);
+  font-weight: 700;
+  color: #b45309;
+  flex-shrink: 0;
+}
+
+.card-tags {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.card-duration {
+  font-size: 0.95rem;
+  color: var(--elder-text-muted);
+}
+
+.card-desc {
+  margin: 0;
+  font-size: var(--elder-scale-body);
+  color: var(--elder-text-secondary);
+}
+
+.card-action {
+  margin-top: 0.25rem;
+  font-size: var(--elder-scale-body);
+  font-weight: 600;
+}
+
+.empty-tip {
+  text-align: center;
+  padding: 2rem 1rem;
+  font-size: var(--elder-scale-body);
+  color: var(--elder-text-muted);
+}
+
+.detail-sheet {
+  padding: 1.5rem 1.25rem calc(1.5rem + env(safe-area-inset-bottom, 0px));
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.sheet-title {
+  margin: 0;
+  font-size: var(--elder-scale-hero);
+  font-weight: 700;
+  padding-right: 1.8rem;
+}
+
+.sheet-info {
+  border: 1px solid var(--elder-border);
+  border-radius: 12px;
+  padding: 0.75rem 1rem;
+  background-color: #f8fafc;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.info-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  font-size: var(--elder-scale-body);
+}
+
+.info-key {
+  color: var(--elder-text-muted);
+}
+
+.info-val {
+  font-weight: 600;
+  color: var(--elder-text-primary);
+}
+
+.info-val.highlight {
+  color: #b45309;
+}
+
+.sheet-desc {
+  margin: 0;
+  font-size: var(--elder-scale-body);
+  color: var(--elder-text-secondary);
+}
+</style>

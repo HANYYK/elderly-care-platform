@@ -2,6 +2,7 @@ package com.yilin.elderlycare.module.system.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.yilin.elderlycare.common.api.ResultCode;
+import com.yilin.elderlycare.common.constant.RoleCode;
 import com.yilin.elderlycare.common.exception.BusinessException;
 import com.yilin.elderlycare.module.system.dto.PermissionVO;
 import com.yilin.elderlycare.module.system.dto.RoleCreateRequest;
@@ -10,10 +11,12 @@ import com.yilin.elderlycare.module.system.dto.RoleVO;
 import com.yilin.elderlycare.module.system.entity.SysPermission;
 import com.yilin.elderlycare.module.system.entity.SysRole;
 import com.yilin.elderlycare.module.system.entity.SysRolePermission;
+import com.yilin.elderlycare.module.system.entity.SysUser;
 import com.yilin.elderlycare.module.system.entity.SysUserRole;
 import com.yilin.elderlycare.module.system.mapper.SysPermissionMapper;
 import com.yilin.elderlycare.module.system.mapper.SysRoleMapper;
 import com.yilin.elderlycare.module.system.mapper.SysRolePermissionMapper;
+import com.yilin.elderlycare.module.system.mapper.SysUserMapper;
 import com.yilin.elderlycare.module.system.mapper.SysUserRoleMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -23,6 +26,7 @@ import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -32,10 +36,18 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class SysRoleService {
 
+    private static final Set<String> ADMIN_REQUIRED_PERMS = Set.of(
+            "dashboard:view",
+            "system:user:list",
+            "system:role:list",
+            "system:role:assign"
+    );
+
     private final SysRoleMapper sysRoleMapper;
     private final SysPermissionMapper sysPermissionMapper;
     private final SysRolePermissionMapper sysRolePermissionMapper;
     private final SysUserRoleMapper sysUserRoleMapper;
+    private final SysUserMapper sysUserMapper;
 
     public List<RoleVO> listRoles() {
         List<SysRole> roles = sysRoleMapper.selectList(
@@ -44,11 +56,18 @@ public class SysRoleService {
             return Collections.emptyList();
         }
 
+        Set<Long> validUserIds = sysUserMapper.selectList(
+                        new LambdaQueryWrapper<SysUser>().select(SysUser::getId))
+                .stream()
+                .map(SysUser::getId)
+                .collect(Collectors.toSet());
+
         Map<Long, List<Long>> rolePermMap = sysRolePermissionMapper.selectList(null).stream()
                 .collect(Collectors.groupingBy(
                         SysRolePermission::getRoleId,
                         Collectors.mapping(SysRolePermission::getPermissionId, Collectors.toList())));
         Map<Long, Long> roleUserCountMap = sysUserRoleMapper.selectList(null).stream()
+                .filter(ur -> validUserIds.contains(ur.getUserId()))
                 .collect(Collectors.groupingBy(SysUserRole::getRoleId, Collectors.counting()));
 
         return roles.stream().map(role -> {
@@ -110,11 +129,23 @@ public class SysRoleService {
         }
         List<Long> distinctIds = permissionIds.stream().distinct().toList();
         if (!distinctIds.isEmpty()) {
-            Long validCount = sysPermissionMapper.selectCount(
+            List<SysPermission> selectedPerms = sysPermissionMapper.selectList(
                     new LambdaQueryWrapper<SysPermission>().in(SysPermission::getId, distinctIds));
-            if (validCount != distinctIds.size()) {
+            if (selectedPerms.size() != distinctIds.size()) {
                 throw new BusinessException("包含无效的权限ID");
             }
+            if (Integer.valueOf(1).equals(role.getIsBuiltin())
+                    && RoleCode.ADMIN.equalsIgnoreCase(role.getRoleCode())) {
+                Set<String> selectedCodes = selectedPerms.stream()
+                        .map(SysPermission::getPermCode)
+                        .collect(Collectors.toSet());
+                if (!selectedCodes.containsAll(ADMIN_REQUIRED_PERMS)) {
+                    throw new BusinessException("内置系统管理员必须保留基础系统管理权限，防止权限锁死");
+                }
+            }
+        } else if (Integer.valueOf(1).equals(role.getIsBuiltin())
+                && RoleCode.ADMIN.equalsIgnoreCase(role.getRoleCode())) {
+            throw new BusinessException("内置系统管理员必须保留基础系统管理权限，防止权限锁死");
         }
 
         sysRolePermissionMapper.delete(new LambdaQueryWrapper<SysRolePermission>()

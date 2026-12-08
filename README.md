@@ -26,7 +26,8 @@ elderly-care-platform/ (d:\project\graduate)
 │   └── nginx/                 # Nginx 反向代理与多端路由配置
 └── docs/
     ├── requirements.md        # 需求规格说明书
-    ├── architecture.md        # 系统架构与业务流程设计
+    ├── architecture.md        # 系统架构与权限交互设计
+    ├── business-flows.md      # 核心业务流程与服务闭环设计
     ├── database-design.md     # 数据库设计与 ER 图
     ├── api-design.md          # API 接口规范与第一阶段清单
     ├── development-plan.md    # 分阶段开发规划

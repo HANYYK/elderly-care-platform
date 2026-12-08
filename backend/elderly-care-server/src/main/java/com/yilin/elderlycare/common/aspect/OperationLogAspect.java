@@ -34,6 +34,7 @@ public class OperationLogAspect {
         Object result;
         int success = 1;
         String errorMessage = null;
+        LoginUser preLoginUser = extractCurrentLoginUser();
 
         try {
             result = joinPoint.proceed();
@@ -44,11 +45,23 @@ public class OperationLogAspect {
             errorMessage = (msg != null && msg.length() > 480) ? msg.substring(0, 480) : msg;
             throw ex;
         } finally {
-            saveAuditLog(operationLog, System.currentTimeMillis() - startMs, success, errorMessage);
+            saveAuditLog(operationLog, System.currentTimeMillis() - startMs, success, errorMessage, preLoginUser);
         }
     }
 
-    private void saveAuditLog(OperationLog operationLog, long costMs, int success, String errorMessage) {
+    private LoginUser extractCurrentLoginUser() {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth != null && auth.getPrincipal() instanceof LoginUser loginUser) {
+            return loginUser;
+        }
+        return null;
+    }
+
+    private void saveAuditLog(OperationLog operationLog,
+                              long costMs,
+                              int success,
+                              String errorMessage,
+                              LoginUser preLoginUser) {
         try {
             SysOperationLog logEntity = new SysOperationLog();
             logEntity.setModule(operationLog.module());
@@ -58,8 +71,12 @@ public class OperationLogAspect {
             logEntity.setErrorMessage(errorMessage);
             logEntity.setCreateTime(LocalDateTime.now());
 
-            Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-            if (auth != null && auth.getPrincipal() instanceof LoginUser loginUser) {
+            // 登录在 proceed() 后才写入上下文，退出在 proceed() 中会清空上下文，故回退使用前置捕获的认证用户
+            LoginUser loginUser = extractCurrentLoginUser();
+            if (loginUser == null) {
+                loginUser = preLoginUser;
+            }
+            if (loginUser != null) {
                 logEntity.setUserId(loginUser.getUserId());
                 logEntity.setUsername(loginUser.getUsername());
             } else {

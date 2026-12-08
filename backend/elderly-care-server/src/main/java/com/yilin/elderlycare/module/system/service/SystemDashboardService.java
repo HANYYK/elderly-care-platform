@@ -17,6 +17,7 @@ import org.springframework.stereotype.Service;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -41,9 +42,16 @@ public class SystemDashboardService {
         long totalCommunities = communityInfoMapper.selectCount(null);
         long totalPermissions = sysPermissionMapper.selectCount(null);
 
+        Set<Long> validUserIds = sysUserMapper.selectList(
+                        new LambdaQueryWrapper<SysUser>().select(SysUser::getId))
+                .stream()
+                .map(SysUser::getId)
+                .collect(Collectors.toSet());
+
         List<SysRole> roles = sysRoleMapper.selectList(
                 new LambdaQueryWrapper<SysRole>().orderByAsc(SysRole::getId));
         Map<Long, Long> roleCountMap = sysUserRoleMapper.selectList(null).stream()
+                .filter(ur -> validUserIds.contains(ur.getUserId()))
                 .collect(Collectors.groupingBy(SysUserRole::getRoleId, Collectors.counting()));
 
         List<DashboardOverviewVO.RoleDistributionItem> roleDistribution = roles.stream()

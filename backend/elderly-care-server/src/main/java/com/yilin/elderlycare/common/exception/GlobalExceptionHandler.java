@@ -51,7 +51,7 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<Result<Void>> handleNotReadable(HttpMessageNotReadableException ex) {
-        return ResponseEntity.badRequest().body(Result.fail(ResultCode.BAD_REQUEST, "请求体 JSON 格式错误"));
+        return ResponseEntity.badRequest().body(Result.fail(ResultCode.BAD_REQUEST, "请求参数格式不正确"));
     }
 
     @ExceptionHandler(BadCredentialsException.class)

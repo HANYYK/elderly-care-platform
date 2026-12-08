@@ -1,0 +1,120 @@
+import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router';
+import { ElMessage } from 'element-plus';
+import { registerUnauthorizedHandler } from '@/api/http';
+import { useAuthStore } from '@/stores/auth';
+
+const routes: RouteRecordRaw[] = [
+  {
+    path: '/login',
+    name: 'Login',
+    component: () => import('@/views/LoginView.vue'),
+    meta: { title: '登录管理后台', requiresAuth: false },
+  },
+  {
+    path: '/',
+    component: () => import('@/layout/MainLayout.vue'),
+    redirect: '/dashboard',
+    meta: { requiresAuth: true },
+    children: [
+      {
+        path: 'dashboard',
+        name: 'Dashboard',
+        component: () => import('@/views/DashboardView.vue'),
+        meta: { title: '运营概览', permission: 'dashboard:view', requiresAuth: true },
+      },
+      {
+        path: 'system/users',
+        name: 'SystemUsers',
+        component: () => import('@/views/system/UserManageView.vue'),
+        meta: { title: '用户管理', permission: 'system:user:list', requiresAuth: true },
+      },
+      {
+        path: 'system/roles',
+        name: 'SystemRoles',
+        component: () => import('@/views/system/RoleManageView.vue'),
+        meta: { title: '角色权限', permission: 'system:role:list', requiresAuth: true },
+      },
+    ],
+  },
+  {
+    path: '/403',
+    name: 'Forbidden',
+    component: () => import('@/views/ForbiddenView.vue'),
+    meta: { title: '暂无权限', requiresAuth: false },
+  },
+  {
+    path: '/:pathMatch(.*)*',
+    name: 'NotFound',
+    component: () => import('@/views/NotFoundView.vue'),
+    meta: { title: '页面不存在', requiresAuth: false },
+  },
+];
+
+const router = createRouter({
+  history: createWebHistory(),
+  routes,
+});
+
+registerUnauthorizedHandler(() => {
+  const authStore = useAuthStore();
+  authStore.clearSession();
+  if (router.currentRoute.value.path !== '/login') {
+    router.replace({
+      path: '/login',
+      query: { redirect: router.currentRoute.value.fullPath },
+    });
+  }
+});
+
+router.beforeEach(async (to) => {
+  const authStore = useAuthStore();
+  const pageTitle = to.meta.title as string | undefined;
+  document.title = pageTitle ? `${pageTitle} · 颐邻云管理后台` : '颐邻云 · 社区养老服务管理平台';
+
+  if (to.path === '/login') {
+    if (authStore.isAuthenticated) {
+      if (!authStore.profileLoaded) {
+        try {
+          await authStore.fetchCurrentUser();
+        } catch {
+          authStore.clearSession();
+          return true;
+        }
+      }
+      if (authStore.hasAdminPortalAccess) {
+        return '/dashboard';
+      }
+    }
+    return true;
+  }
+
+  if (to.meta.requiresAuth) {
+    if (!authStore.isAuthenticated) {
+      return { path: '/login', query: { redirect: to.fullPath } };
+    }
+
+    if (!authStore.profileLoaded) {
+      try {
+        await authStore.fetchCurrentUser();
+      } catch {
+        authStore.clearSession();
+        return { path: '/login', query: { redirect: to.fullPath } };
+      }
+    }
+
+    if (!authStore.hasAdminPortalAccess) {
+      await authStore.logout();
+      ElMessage.warning('仅系统管理员与社区工作人员可进入管理后台');
+      return '/login';
+    }
+
+    const requiredPermission = to.meta.permission as string | undefined;
+    if (requiredPermission && !authStore.hasPermission(requiredPermission)) {
+      return '/403';
+    }
+  }
+
+  return true;
+});
+
+export default router;

@@ -295,6 +295,7 @@ CREATE TABLE `service_staff` (
     `deleted` TINYINT NOT NULL DEFAULT 0 COMMENT '逻辑删除：0-未删除，1-已删除',
     PRIMARY KEY (`id`),
     UNIQUE KEY `uk_staff_code` (`staff_code`),
+    UNIQUE KEY `uk_staff_user_id` (`user_id`),
     KEY `idx_staff_community` (`community_id`, `service_status`, `deleted`),
     CONSTRAINT `fk_staff_user` FOREIGN KEY (`user_id`) REFERENCES `sys_user` (`id`),
     CONSTRAINT `fk_staff_community` FOREIGN KEY (`community_id`) REFERENCES `community_info` (`id`)
@@ -363,6 +364,7 @@ CREATE TABLE `service_item` (
     PRIMARY KEY (`id`),
     UNIQUE KEY `uk_item_code` (`item_code`),
     KEY `idx_item_cat_status` (`category`, `status`, `deleted`),
+    KEY `idx_item_skill` (`required_skill_code`),
     CONSTRAINT `fk_item_community` FOREIGN KEY (`community_id`) REFERENCES `community_info` (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='社区养老服务项目表';
 
@@ -395,6 +397,8 @@ CREATE TABLE `service_order` (
     PRIMARY KEY (`id`),
     UNIQUE KEY `uk_order_no` (`order_no`),
     KEY `idx_order_community_status` (`community_id`, `order_status`, `deleted`),
+    KEY `idx_order_appt_slot` (`community_id`, `appointment_date`, `appointment_slot`),
+    KEY `idx_order_create_time` (`create_time`),
     KEY `idx_order_elder` (`elder_id`, `appointment_date`),
     KEY `idx_order_requester` (`requester_user_id`),
     CONSTRAINT `fk_order_community` FOREIGN KEY (`community_id`) REFERENCES `community_info` (`id`),
