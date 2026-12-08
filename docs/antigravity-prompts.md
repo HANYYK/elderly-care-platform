@@ -486,7 +486,7 @@ service_staff.avg_rating 需要被评价回写
 
 ---
 
-## 任务 9：收尾（文档与实物对齐，避免答辩翻车）
+## 任务 15：收尾（文档与实物对齐，避免答辩翻车）
 
 ```text
 【先粘贴任务 0 的全部约束】
@@ -507,20 +507,245 @@ service_staff.avg_rating 需要被评价回写
 
 ---
 
+## 阶段划分（时间富余时按这条线走）
+
+- **A 段（必做，任务 1–8）**：跑通一条完整服务闭环。这一段结束，才有了能答辩的系统。
+- **B 段（证据强化，任务 9–11）**：这一步决定论文属于"普通"还是"有实验"层次。**不要跳过，这两项比多两个 CRUD 模块值钱得多**。
+- **C 段（横向扩展，任务 12–14）**：模块数量在这里涨，功能点从 8 个扩到 12 个。
+- **D 段（任务 15）**：文档对齐，答辩前必做。
+
+---
+
+## 任务 9：派单算法对比实验（论文"实验与分析"章的核心）
+
+```text
+【先粘贴任务 0 的全部约束】
+
+本任务不改任何业务代码、不改数据库、不改前端。只新增一个可复现的离线实验类和一份结果数据。
+
+新建 backend/elderly-care-server/src/test/java/com/yilin/elderlycare/algorithm/DispatchAlgorithmComparisonTest.java
+
+要求：
+1. 用纯内存构造模拟数据，不连数据库、不落库：
+   - 3 个社区，每社区 12 名服务人员（技能覆盖率 60%），6 类服务技能
+   - 每人每日 3 个班次，每班次 max_orders = 2
+   - 生成 1000 笔订单：随机社区、随机技能需求、随机日期与班次
+2. 实现 4 种派单策略，接口统一为「给定订单与候选池，返回被选中的人员」：
+   - A 随机分配：在可用人员中随机取
+   - B 评分优先：按 avg_rating 降序取第一
+   - C 空闲优先：按当日已接单数升序取第一（先到先得）
+   - D 五维加权：技能匹配 40 + 同社区 20 + 排班空闲 25 + 评分 10 + 负荷均衡 5（与任务 6 的业务实现保持同一公式，不要另写一套）
+3. 对每种策略统计 5 个指标，输出到 docs/data/dispatch-comparison.csv（含表头，UTF-8）：
+   - skillMatchRate：派出人员具备所需技能的比例
+   - avgRating：被派人员平均评分
+   - loadStdDev：各人员累计接单数的标准差（越小越均衡）
+   - unassignedRate：无人可派（技能无匹配或班次全满）的比例
+   - avgIdleUtilization：班次利用率（已占/可容纳）
+4. 用固定随机种子（如 20261208）保证结果可复现，同一份代码重复运行两次结果必须完全一致。
+5. 测试类加 @Disabled 或改为独立 main 方法，不要让它参与 mvn test 的常规执行（避免拖慢构建）。运行方式写进类的 Javadoc。
+6. 跑完把结果整理成 Markdown 表格追加到 docs/testing-plan.md 的"算法对比实验"一节，并写一段结论：说明 D 策略相对 A/B/C 在哪些指标上更优、代价是什么（例如均衡性提升但单人评分略降）。结论只能来自 CSV 的实际数字，不得推测。
+
+禁止：伪造或手工填写任何指标数值；修改业务代码；修改 schema.sql。
+```
+
+---
+
+## 任务 10：关键接口性能基线
+
+```text
+【先粘贴任务 0 的全部约束】
+
+本任务只做压测与结果记录，不改业务逻辑。
+
+新建 backend/elderly-care-server/src/test/java/com/yilin/elderlycare/benchmark/ApiBenchmark.java（独立 main，@Disabled 不参与常规构建）
+用 JDK 自带 java.net.http.HttpClient + CompletableFuture 实现并发压测：
+1. 目标接口 3 个：GET /api/v1/orders（分页查询）、GET /api/v1/orders/{id}/recommend-staff、POST /api/v1/auth/login
+2. 并发档位：50 / 100 / 200 线程，每档每接口请求 2000 次（登录接口降到 500 次，避免污染 last_login_time）
+3. 统计 P50 / P95 / P99 响应时间（毫秒）与吞吐量（req/s），输出 docs/data/api-benchmark.csv
+4. 压测前必须用 admin 账号登录拿到 Token，压测中复用 Token，不要每请求都登录
+5. 结果整理成 Markdown 表格追加到 docs/testing-plan.md 的"性能基线"一节，并注明测试机器配置（CPU 型号、内存、JDK 版本、MySQL 是否同机）
+6. 如果某档位错误率超过 1%，如实记录错误类型（超时/连接拒绝/500），不要隐藏，也不要为了好看删掉那档数据
+
+禁止：调大 Hikari 连接池来美化结果（现有 maximum-pool-size=15 保持不变）；修改业务代码；把压测类混进 mvn test 常规执行。
+```
+
+---
+
+## 任务 11：适老化可用性记录（必须你本人做，不能交给 AI）
+
+这一项**不要让 AI 生成数据**。AI 写出来的"5 位老人平均 42 秒完成预约"就是伪造实验数据，答辩被追问细节必崩。做法：
+
+1. 找 3–5 位能操作智能手机的真实使用者（家里长辈最合适），给 3 个任务：
+   - 任务 A：登录并找到"助餐服务"
+   - 任务 B：为已绑定老人提交一次预约
+   - 任务 C：找到并查看自己的预约状态
+2. 每人独立完成，记录：是否完成 / 耗时（秒）/ 卡住的位置 / 需要的口头提示次数。
+3. 每人做完填一份 SUS 量表（10 题，1–5 分，标准问卷），算总分换算成 0–100 的 SUS 分数。
+4. 结果写入 `docs/usability-test.md`，附：参与者编号（不写姓名）、年龄区间、是否首次使用该应用。
+
+如果因为客观原因（找不到人、时间不允许）没做，**论文里就写"未开展真实用户可用性测试，交互设计依据为……文献与设计规范"**，这是干净的写法；编一份数据是学术不端。
+
+---
+
+## 任务 12：家属绑定与审核
+
+```text
+【先粘贴任务 0 的全部约束】
+
+本任务只做家属绑定关系。不要动订单模块。
+
+已有表 family_relation：elder_id, family_user_id, relation_type(SON/DAUGHTER/SPOUSE/OTHER),
+is_primary(0/1), bind_status(PENDING/APPROVED/REJECTED), reviewer_id, review_remark
+唯一键 (elder_id, family_user_id)
+
+在 module/elder 包内追加：
+- entity/FamilyRelation.java（继承 BaseEntity）
+- mapper/FamilyRelationMapper
+- dto/FamilyBindRequest(elderCode 或 elderId, relationType, isPrimary)、FamilyBindReviewRequest(pass, reviewRemark)、FamilyRelationVO
+- service/FamilyRelationService.java
+- controller/FamilyRelationController.java
+
+接口：
+1. POST /api/v1/family-bindings 家属提交绑定申请。权限 elder:family:apply
+   · 入参用 elder_code + relation_type，不要暴露任意 elderId 让家属盲试
+   · 已存在绑定（无论状态）时抛 CONFLICT("已提交过绑定申请")
+   · 初始 bind_status = PENDING
+2. GET /api/v1/family-bindings 分页查询。权限 elder:family:review（管理端）
+   · STAFF 只看本社区老人的申请；ADMIN 全部；支持 bindStatus 筛选
+3. GET /api/v1/family-bindings/mine 我家属自己的绑定列表（移动端展示"我绑定的老人"）。权限 elder:family:apply
+4. PUT /api/v1/family-bindings/{id}/review 审核。权限 elder:family:review
+   · 通过 → APPROVED，写 reviewer_id、review_remark；驳回 → REJECTED，review_remark 必填
+   · 非 PENDING 状态抛 CONFLICT
+   · 审核通过时若 is_primary=1，把该老人其他绑定的 is_primary 置 0（第一联系人只能一个）
+5. DELETE /api/v1/family-bindings/{id} 解除绑定（仅 APPROVED 可解除，且家属本人或 STAFF 可操作）。权限 elder:family:review
+
+业务规则：
+- 校验 elder 存在且未删除；不能把用户自己绑定为自己（family_user_id 等于 elder.user_id 时拒绝）
+- 家属提交申请时校验当前登录用户角色必须是 FAMILY
+
+前端：
+- mobile-web：views/FamilyBindView.vue（输入档案编号 + 选择关系 → 提交申请；展示"我的绑定"及状态），路由 /family
+- admin-web：views/elder/FamilyBindReviewView.vue（待审核列表 + 通过/驳回），路由 /elders/bindings，permission = 'elder:family:review'
+
+测试 FamilyBindIntegrationTest：family01 申请→PENDING→staff01 审核通过→APPROVED→family01 下单时可下单成功；重复申请 409；驳回时未填备注 400。
+```
+
+---
+
+## 任务 13：养老需求辅助评估（本项目第二个技术点）
+
+```text
+【先粘贴任务 0 的全部约束】
+
+本任务只做需求辅助评估。**必须始终标注"非医学诊断"**，任何输出措辞不得出现诊断、处方、病症判断。
+
+已有表 need_assessment：elder_id, assessor_user_id, adl_score(0-100 默认100),
+living_risk_score(0-50), social_support_score(0-50), suggested_level(LEVEL_1_LIGHT/LEVEL_2_MEDIUM/LEVEL_3_INTENSIVE),
+recommended_services(逗号分隔), assessment_note, assessed_at
+
+在 module/elder 包内追加：
+- entity/NeedAssessment.java
+- mapper/NeedAssessmentMapper
+- dto/AssessmentSubmitRequest(adlScore, livingRiskScore, socialSupportScore, assessmentNote)、AssessmentVO
+- service/NeedAssessmentService.java
+- controller/NeedAssessmentController.java
+
+接口：
+1. POST /api/v1/elders/{elderId}/assessments 提交评估。权限 elder:assessment:create
+2. GET /api/v1/elders/{elderId}/assessments 该老人历史评估列表（按时间倒序）。权限 elder:assessment:view
+3. GET /api/v1/elders/{elderId}/assessments/latest 最近一次。权限 elder:assessment:view
+
+分级规则（实现成一个独立方法，注释写清规则出处，不要藏在 if 里）：
+- 三项分数必须落在区间内，越界抛 BAD_REQUEST
+- 综合需求分 = (100 - adl_score) * 0.5 + living_risk_score * 0.3 + social_support_score * 0.2，保留两位小数
+- 若 adl_score < 40 → LEVEL_3_INTENSIVE（优先，不再看综合分）
+- 否则综合需求分 >= 45 → LEVEL_2_MEDIUM
+- 否则 → LEVEL_1_LIGHT
+- recommended_services 按等级+居住情况映射到 6 个服务分类（MEAL/CLEANING/BATH/ESCORT/REHAB/COMPANION）的标签：
+  · LEVEL_3：BATH,ESCORT,REHAB,MEAL
+  · LEVEL_2：CLEANING,MEAL,REHAB
+  · LEVEL_1：MEAL,COMPANION
+  再按 elder_profile.living_status 追加：ALONE 追加 COMPANION，WITH_FAMILY 不追加
+- 响应体中固定返回 disclaimer 字段："本结果仅用于社区养老服务安排参考，不构成医学诊断或医疗建议"
+
+前端：
+- admin-web：views/elder/AssessmentView.vue（选择老人 → 三个滑杆/数字输入 → 提交 → 展示等级与建议服务标签 + 免责声明），路由 /elders/assessments
+- mobile-web 不做评估入口（评估由社工执行）
+
+测试 AssessmentIntegrationTest：边界值 adl=39 得 LEVEL_3；adl=100 且其余 0 得 LEVEL_1；三种居住情况下的 recommended_services 差异正确；越界分数 400。
+```
+
+---
+
+## 任务 14：紧急事件上报与处置
+
+```text
+【先粘贴任务 0 的全部约束】
+
+本任务只做应急事件。做完这个模块，功能点达到 12 个。
+
+已有表 emergency_event：event_no(唯一), community_id, elder_id, reporter_user_id,
+event_type(FALL/DISCOMFORT/DEVICE_ALERT/OTHER), severity_level(LOW/MEDIUM/HIGH),
+location_text, description, event_status(REPORTED/DISPATCHED/PROCESSING/RESOLVED/FALSE_ALARM),
+handler_user_id, handled_at, handle_result, resolved_at
+
+后端新建 module/emergency 包：entity / mapper / dto / service / controller
+
+接口：
+1. POST /api/v1/emergencies 上报。权限 emergency:report
+   · elder_id 必须是本人或已绑定老人（复用任务 12 的绑定校验逻辑，抽成公共方法不要复制粘贴）
+   · event_no 生成：EM + yyyyMMddHHmmss + 3 位随机
+   · severity_level 默认 HIGH，event_type 必填枚举校验
+   · 初始 event_status = REPORTED
+2. GET /api/v1/emergencies 分页。权限 emergency:manage
+   · STAFF 只看本社区；ADMIN 全部；支持 eventStatus、severityLevel、dateFrom/dateTo
+   · 排序：未结案的按 severity_level 降序（HIGH 在前）+ 上报时间升序
+3. PUT /api/v1/emergencies/{id}/handle 受理。权限 emergency:handle
+   · REPORTED / DISPATCHED → PROCESSING，写 handler_user_id、handled_at
+   · 必须校验事件属于本社区
+4. PUT /api/v1/emergencies/{id}/resolve 结案。权限 emergency:handle
+   · 仅 PROCESSING 可结案；handle_result 必填（长度 >= 10）
+   · body 增加 resultStatus：RESOLVED 或 FALSE_ALARM（误报），对应写 event_status
+   · resolved_at = now
+5. GET /api/v1/emergencies/{id} 详情。权限 emergency:manage
+
+业务规则：
+- 任何状态下都不允许删除事件记录（审计要求），不提供 DELETE 接口
+- 状态流转非法时抛 CONFLICT 并带中文原因
+- 上报成功后写一条 sys_notification 给该社区全部 STAFF（可直接用 SQL 批量 insert，不要引入 MQ）
+   · notify_type = 'EMERGENCY'，biz_id = 事件 id，title = "紧急事件待受理：{event_type 中文}"
+
+前端：
+- mobile-web：views/EmergencyView.vue（大按钮一键上报，二次确认，选类型/严重程度/地点，提交后显示"社区已收到"）
+   · 入口放在 HomeView 显眼位置，按钮尺寸不小于 88px 高度（适老化）
+- admin-web：views/emergency/EmergencyListView.vue（列表按严重程度排序、红色标识 HIGH、受理与结案弹窗）
+- 路由 /emergencies，permission = 'emergency:manage'
+
+测试 EmergencyIntegrationTest：上报→状态 REPORTED→受理→PROCESSING→结案 RESOLVED；未填处置结果结案 400；staff02 受理 staff01 社区事件 403；无 DELETE 接口（确认 405）。
+```
+
+---
+
 ## 执行顺序与验收节奏
 
 | 顺序 | 任务 | 产出验收 | 建议 |
 |---|---|---|---|
 | 0 | 总纲约束 | —— | 每个任务都贴 |
-| 1 | 老人档案 | 5 接口 + 1 页面 + 5 用例 | 先做，后续都依赖它 |
-| 2 | 服务项目维护 | 5 接口 + 1 页面 + 2 用例 | 轻，可当热身 |
-| 3 | 人员与技能 | 10 接口 + 2 页面 + 3 用例 | 派单前置 |
-| 4 | 排班 | 5 接口 + 1 页面 + 3 用例 | 派单前置 |
-| 5 | 预约下单 | 4 接口 + 3 移动页 + 6 用例 | 闭环起点 |
-| 6 | 审核派单 | 5 接口 + 推荐算法 + 6 用例 | **技术核心，论文算法章节** |
-| 7 | 执行记录 | 3 接口 + 1 页面 + 4 用例 | |
-| 8 | 确认评价 | 3 接口 + 端到端测试 | **论文测试章节核心证据** |
-| 9 | 文档收尾 | 6 份文档 + 改动清单 | 最后做，答辩前必做 |
+| 1 | 老人档案 | 5 接口 + 1 页面 + 5 用例 | A 段，后续都依赖它 |
+| 2 | 服务项目维护 | 5 接口 + 1 页面 + 2 用例 | A 段，轻，可当热身 |
+| 3 | 人员与技能 | 10 接口 + 2 页面 + 3 用例 | A 段，派单前置 |
+| 4 | 排班 | 5 接口 + 1 页面 + 3 用例 | A 段，派单前置 |
+| 5 | 预约下单 | 4 接口 + 3 移动页 + 6 用例 | A 段，闭环起点 |
+| 6 | 审核派单 | 5 接口 + 推荐算法 + 6 用例 | A 段，**技术核心** |
+| 7 | 执行记录 | 3 接口 + 1 页面 + 4 用例 | A 段 |
+| 8 | 确认评价 | 3 接口 + 端到端测试 | A 段，**测试章核心证据** |
+| 9 | 算法对比实验 | CSV + 5 指标 4 策略 | B 段，**论文加分关键** |
+| 10 | 性能基线 | CSV + P95/吞吐 | B 段 |
+| 11 | 可用性记录 | 你本人实测 | B 段，不能交给 AI |
+| 12 | 家属绑定 | 5 接口 + 2 页面 + 3 用例 | C 段 |
+| 13 | 需求评估 | 3 接口 + 1 页面 + 4 用例 | C 段，**第二技术点** |
+| 14 | 应急上报 | 5 接口 + 2 页面 + 4 用例 | C 段 |
+| 15 | 文档收尾 | 6 份文档 + 改动清单 | D 段，最后做 |
 
 每完成一个任务，立刻执行：
 

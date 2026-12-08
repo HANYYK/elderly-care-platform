@@ -1,0 +1,551 @@
+<script setup lang="ts">
+import { computed, onMounted, reactive, ref } from 'vue';
+import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus';
+import { Plus, Refresh, Search } from '@element-plus/icons-vue';
+import {
+  CareLevelLabelMap,
+  LivingStatusLabelMap,
+  RoleCode,
+  type CommunityInfo,
+  type ElderProfileCreateRequest,
+  type ElderProfileUpdateRequest,
+  type ElderProfileVO,
+} from '@shared/index';
+import {
+  createElderApi,
+  deleteElderApi,
+  pageEldersApi,
+  updateElderApi,
+} from '@/api/elder';
+import { listCommunitiesApi } from '@/api/system';
+import { useAuthStore } from '@/stores/auth';
+
+const authStore = useAuthStore();
+const isAdmin = computed(() => authStore.roles.includes(RoleCode.ADMIN));
+
+const loading = ref(false);
+const submitting = ref(false);
+const total = ref(0);
+const tableData = ref<ElderProfileVO[]>([]);
+const communityList = ref<CommunityInfo[]>([]);
+
+const query = reactive({
+  pageNum: 1,
+  pageSize: 10,
+  keyword: '',
+  careLevel: '',
+  livingStatus: '',
+  status: undefined as number | undefined,
+});
+
+const dialogVisible = ref(false);
+const editingId = ref<number | null>(null);
+const formRef = ref<FormInstance>();
+
+const form = reactive({
+  elderCode: '',
+  communityId: null as number | null,
+  name: '',
+  gender: 1,
+  birthDate: '' as string,
+  idCardMasked: '',
+  phone: '',
+  address: '',
+  livingStatus: 'WITH_FAMILY',
+  careLevel: 'SELF_CARE',
+  healthTags: '',
+  emergencyContactName: '',
+  emergencyContactPhone: '',
+  status: 1,
+});
+
+const dialogTitle = computed(() => (editingId.value ? '编辑老人档案' : '新增老人档案'));
+
+const formRules = computed<FormRules>(() => ({
+  communityId: isAdmin.value
+    ? [{ required: true, message: '请选择所属社区', trigger: 'change' }]
+    : [],
+  name: [{ required: true, message: '请输入老人姓名', trigger: 'blur' }],
+  gender: [{ required: true, message: '请选择性别', trigger: 'change' }],
+  idCardMasked: [
+    {
+      validator: (_rule, value: string, callback) => {
+        if (!value || !value.trim()) {
+          callback();
+          return;
+        }
+        const val = value.trim();
+        if (/^\d{17}[\dXx]$/.test(val) || /^\d{15}$/.test(val) || !val.includes('*')) {
+          callback(new Error('请仅提交脱敏证件号（如 310101********0001）'));
+          return;
+        }
+        callback();
+      },
+      trigger: 'blur',
+    },
+  ],
+  phone: [
+    { pattern: /^$|^1[3-9]\d{9}$/, message: '请输入正确的11位手机号或留空', trigger: 'blur' },
+  ],
+  address: [{ required: true, message: '请输入居住详细地址', trigger: 'blur' }],
+  livingStatus: [{ required: true, message: '请选择居住情况', trigger: 'change' }],
+  careLevel: [{ required: true, message: '请选择照护等级', trigger: 'change' }],
+  emergencyContactPhone: [
+    { pattern: /^$|^1[3-9]\d{9}$/, message: '请输入正确的紧急联系人手机号', trigger: 'blur' },
+  ],
+}));
+
+function calcAge(birthDate: string | null): string {
+  if (!birthDate) return '-';
+  const birth = new Date(birthDate);
+  if (Number.isNaN(birth.getTime())) return '-';
+  const now = new Date();
+  let age = now.getFullYear() - birth.getFullYear();
+  const monthDiff = now.getMonth() - birth.getMonth();
+  if (monthDiff < 0 || (monthDiff === 0 && now.getDate() < birth.getDate())) {
+    age -= 1;
+  }
+  return age >= 0 ? `${age}岁` : '-';
+}
+
+function careTagType(level: string): 'success' | 'info' | 'warning' | 'danger' {
+  switch (level) {
+    case 'SELF_CARE':
+      return 'success';
+    case 'MILD':
+      return 'info';
+    case 'MODERATE':
+      return 'warning';
+    case 'SEVERE':
+      return 'danger';
+    default:
+      return 'info';
+  }
+}
+
+async function loadCommunities() {
+  const res = await listCommunitiesApi();
+  communityList.value = res.data;
+}
+
+async function fetchElders() {
+  loading.value = true;
+  try {
+    const res = await pageEldersApi({
+      pageNum: query.pageNum,
+      pageSize: query.pageSize,
+      keyword: query.keyword.trim() || undefined,
+      careLevel: query.careLevel || undefined,
+      livingStatus: query.livingStatus || undefined,
+      status: query.status,
+    });
+    tableData.value = res.data.records;
+    total.value = res.data.total;
+  } finally {
+    loading.value = false;
+  }
+}
+
+function handleSearch() {
+  query.pageNum = 1;
+  fetchElders();
+}
+
+function handleReset() {
+  query.keyword = '';
+  query.careLevel = '';
+  query.livingStatus = '';
+  query.status = undefined;
+  query.pageNum = 1;
+  fetchElders();
+}
+
+function openCreate() {
+  editingId.value = null;
+  Object.assign(form, {
+    elderCode: '',
+    communityId: isAdmin.value
+      ? (communityList.value[0]?.id ?? null)
+      : (authStore.user?.communityId ?? null),
+    name: '',
+    gender: 1,
+    birthDate: '',
+    idCardMasked: '',
+    phone: '',
+    address: '',
+    livingStatus: 'WITH_FAMILY',
+    careLevel: 'SELF_CARE',
+    healthTags: '',
+    emergencyContactName: '',
+    emergencyContactPhone: '',
+    status: 1,
+  });
+  dialogVisible.value = true;
+}
+
+function openEdit(row: ElderProfileVO) {
+  editingId.value = row.id;
+  Object.assign(form, {
+    elderCode: row.elderCode,
+    communityId: row.communityId,
+    name: row.name,
+    gender: row.gender,
+    birthDate: row.birthDate ?? '',
+    idCardMasked: row.idCardMasked ?? '',
+    phone: row.phone ?? '',
+    address: row.address,
+    livingStatus: row.livingStatus,
+    careLevel: row.careLevel,
+    healthTags: row.healthTags ?? '',
+    emergencyContactName: row.emergencyContactName ?? '',
+    emergencyContactPhone: row.emergencyContactPhone ?? '',
+    status: row.status,
+  });
+  dialogVisible.value = true;
+}
+
+async function handleSubmit() {
+  if (!formRef.value) return;
+  const valid = await formRef.value.validate().catch(() => false);
+  if (!valid) return;
+
+  submitting.value = true;
+  try {
+    if (editingId.value) {
+      const payload: ElderProfileUpdateRequest = {
+        communityId: isAdmin.value ? form.communityId : undefined,
+        name: form.name.trim(),
+        gender: form.gender,
+        birthDate: form.birthDate || null,
+        idCardMasked: form.idCardMasked.trim() || undefined,
+        phone: form.phone.trim() || undefined,
+        address: form.address.trim(),
+        livingStatus: form.livingStatus,
+        careLevel: form.careLevel,
+        healthTags: form.healthTags.trim() || undefined,
+        emergencyContactName: form.emergencyContactName.trim() || undefined,
+        emergencyContactPhone: form.emergencyContactPhone.trim() || undefined,
+        status: form.status,
+      };
+      await updateElderApi(editingId.value, payload);
+      ElMessage.success('更新老人档案成功');
+    } else {
+      const payload: ElderProfileCreateRequest = {
+        communityId: isAdmin.value ? form.communityId : undefined,
+        name: form.name.trim(),
+        gender: form.gender,
+        birthDate: form.birthDate || null,
+        idCardMasked: form.idCardMasked.trim() || undefined,
+        phone: form.phone.trim() || undefined,
+        address: form.address.trim(),
+        livingStatus: form.livingStatus,
+        careLevel: form.careLevel,
+        healthTags: form.healthTags.trim() || undefined,
+        emergencyContactName: form.emergencyContactName.trim() || undefined,
+        emergencyContactPhone: form.emergencyContactPhone.trim() || undefined,
+        status: form.status,
+      };
+      await createElderApi(payload);
+      ElMessage.success('新增老人档案成功');
+    }
+    dialogVisible.value = false;
+    await fetchElders();
+  } finally {
+    submitting.value = false;
+  }
+}
+
+async function handleDelete(row: ElderProfileVO) {
+  try {
+    await ElMessageBox.confirm(`确认删除老人「${row.name}（${row.elderCode}）」的档案吗？`, '删除确认', {
+      type: 'warning',
+      confirmButtonText: '确认删除',
+      cancelButtonText: '取消',
+    });
+    await deleteElderApi(row.id);
+    ElMessage.success('删除档案成功');
+    await fetchElders();
+  } catch {
+    // 取消或服务端拦截提示
+  }
+}
+
+onMounted(async () => {
+  await Promise.all([loadCommunities(), fetchElders()]);
+});
+</script>
+
+<template>
+  <div class="page-wrap">
+    <section class="toolbar-card yilin-card">
+      <div class="filter-row">
+        <el-input
+          v-model="query.keyword"
+          placeholder="搜索姓名 / 电话 / 档案编号"
+          clearable
+          style="width: 220px"
+          @keyup.enter="handleSearch"
+        />
+        <el-select v-model="query.careLevel" placeholder="照护等级" clearable style="width: 135px">
+          <el-option
+            v-for="(label, code) in CareLevelLabelMap"
+            :key="code"
+            :label="label"
+            :value="code"
+          />
+        </el-select>
+        <el-select v-model="query.livingStatus" placeholder="居住情况" clearable style="width: 135px">
+          <el-option
+            v-for="(label, code) in LivingStatusLabelMap"
+            :key="code"
+            :label="label"
+            :value="code"
+          />
+        </el-select>
+        <el-select v-model="query.status" placeholder="档案状态" clearable style="width: 120px">
+          <el-option label="在管" :value="1" />
+          <el-option label="停用" :value="0" />
+        </el-select>
+        <el-button type="primary" :icon="Search" @click="handleSearch">查询</el-button>
+        <el-button :icon="Refresh" @click="handleReset">重置</el-button>
+      </div>
+
+      <el-button
+        v-permission="'elder:profile:write'"
+        type="primary"
+        :icon="Plus"
+        @click="openCreate"
+      >
+        新增档案
+      </el-button>
+    </section>
+
+    <section class="table-card yilin-card">
+      <el-table v-loading="loading" :data="tableData" stripe style="width: 100%">
+        <el-table-column prop="elderCode" label="档案编号" min-width="115" />
+        <el-table-column prop="name" label="姓名" min-width="88" />
+        <el-table-column label="性别" width="66" align="center">
+          <template #default="{ row }">{{ row.gender === 1 ? '男' : '女' }}</template>
+        </el-table-column>
+        <el-table-column label="年龄" width="72" align="center">
+          <template #default="{ row }">{{ calcAge(row.birthDate) }}</template>
+        </el-table-column>
+        <el-table-column label="居住情况" min-width="98">
+          <template #default="{ row }">
+            {{ LivingStatusLabelMap[row.livingStatus] ?? row.livingStatus }}
+          </template>
+        </el-table-column>
+        <el-table-column label="照护等级" width="102" align="center">
+          <template #default="{ row }">
+            <el-tag :type="careTagType(row.careLevel)" size="small" effect="plain">
+              {{ CareLevelLabelMap[row.careLevel] ?? row.careLevel }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column prop="phone" label="联系电话" min-width="116">
+          <template #default="{ row }">{{ row.phone || '-' }}</template>
+        </el-table-column>
+        <el-table-column prop="communityName" label="所属社区" min-width="120" show-overflow-tooltip />
+        <el-table-column label="状态" width="76" align="center">
+          <template #default="{ row }">
+            <el-tag :type="row.status === 1 ? 'success' : 'info'" size="small">
+              {{ row.status === 1 ? '在管' : '停用' }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="115">
+          <template #default="{ row }">
+            <el-button
+              v-permission="'elder:profile:write'"
+              link
+              type="primary"
+              @click="openEdit(row)"
+            >
+              编辑
+            </el-button>
+            <el-button
+              v-permission="'elder:profile:write'"
+              link
+              type="danger"
+              @click="handleDelete(row)"
+            >
+              删除
+            </el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+
+      <div class="pagination-bar">
+        <el-pagination
+          v-model:current-page="query.pageNum"
+          v-model:page-size="query.pageSize"
+          :total="total"
+          :page-sizes="[10, 20, 50]"
+          layout="total, sizes, prev, pager, next"
+          @current-change="fetchElders"
+          @size-change="handleSearch"
+        />
+      </div>
+    </section>
+
+    <el-dialog v-model="dialogVisible" :title="dialogTitle" width="580px" destroy-on-close>
+      <el-form ref="formRef" :model="form" :rules="formRules" label-width="102px">
+        <el-form-item v-if="editingId" label="档案编号">
+          <el-input :model-value="form.elderCode" disabled />
+        </el-form-item>
+
+        <el-form-item label="所属社区" prop="communityId">
+          <el-select
+            v-if="isAdmin"
+            v-model="form.communityId"
+            placeholder="请选择所属社区"
+            style="width: 100%"
+          >
+            <el-option
+              v-for="c in communityList"
+              :key="c.id"
+              :label="c.communityName"
+              :value="c.id"
+            />
+          </el-select>
+          <el-input v-else :model-value="authStore.user?.communityName || '当前社区'" disabled />
+        </el-form-item>
+
+        <el-row :gutter="12">
+          <el-col :span="12">
+            <el-form-item label="老人姓名" prop="name">
+              <el-input v-model="form.name" placeholder="请输入姓名" />
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="性别" prop="gender">
+              <el-radio-group v-model="form.gender">
+                <el-radio :value="1">男</el-radio>
+                <el-radio :value="2">女</el-radio>
+              </el-radio-group>
+            </el-form-item>
+          </el-col>
+        </el-row>
+
+        <el-row :gutter="12">
+          <el-col :span="12">
+            <el-form-item label="出生日期">
+              <el-date-picker
+                v-model="form.birthDate"
+                type="date"
+                value-format="YYYY-MM-DD"
+                placeholder="选择出生日期"
+                style="width: 100%"
+              />
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="联系电话" prop="phone">
+              <el-input v-model="form.phone" placeholder="选填，11位手机号" />
+            </el-form-item>
+          </el-col>
+        </el-row>
+
+        <el-form-item label="脱敏证件号" prop="idCardMasked">
+          <el-input
+            v-model="form.idCardMasked"
+            placeholder="仅填脱敏证件号，如 310101********0001"
+          />
+        </el-form-item>
+
+        <el-form-item label="居住地址" prop="address">
+          <el-input v-model="form.address" placeholder="请输入详细上门地址" />
+        </el-form-item>
+
+        <el-row :gutter="12">
+          <el-col :span="12">
+            <el-form-item label="居住情况" prop="livingStatus">
+              <el-select v-model="form.livingStatus" style="width: 100%">
+                <el-option
+                  v-for="(label, code) in LivingStatusLabelMap"
+                  :key="code"
+                  :label="label"
+                  :value="code"
+                />
+              </el-select>
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="照护等级" prop="careLevel">
+              <el-select v-model="form.careLevel" style="width: 100%">
+                <el-option
+                  v-for="(label, code) in CareLevelLabelMap"
+                  :key="code"
+                  :label="label"
+                  :value="code"
+                />
+              </el-select>
+            </el-form-item>
+          </el-col>
+        </el-row>
+
+        <el-form-item label="关注标签">
+          <el-input v-model="form.healthTags" placeholder="非医疗诊断，如：低盐饮食,助浴防滑" />
+        </el-form-item>
+
+        <el-row :gutter="12">
+          <el-col :span="12">
+            <el-form-item label="紧急联系人">
+              <el-input v-model="form.emergencyContactName" placeholder="姓名" />
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="紧急电话" prop="emergencyContactPhone">
+              <el-input v-model="form.emergencyContactPhone" placeholder="11位手机号" />
+            </el-form-item>
+          </el-col>
+        </el-row>
+
+        <el-form-item label="档案状态">
+          <el-radio-group v-model="form.status">
+            <el-radio :value="1">在管</el-radio>
+            <el-radio :value="0">停用</el-radio>
+          </el-radio-group>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="dialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="submitting" @click="handleSubmit">保存</el-button>
+      </template>
+    </el-dialog>
+  </div>
+</template>
+
+<style scoped>
+.page-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.toolbar-card {
+  padding: 16px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.filter-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.table-card {
+  padding: 16px 20px;
+}
+
+.pagination-bar {
+  margin-top: 16px;
+  display: flex;
+  justify-content: flex-end;
+}
+</style>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, type Component } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import {
@@ -16,6 +16,21 @@ import {
 } from '@element-plus/icons-vue';
 import { RoleLabelMap } from '@shared/index';
 import { useAuthStore } from '@/stores/auth';
+
+interface NavMenuItem {
+  path: string;
+  title: string;
+  iconName: string;
+  group?: string;
+}
+
+const ICON_MAP: Record<string, Component> = {
+  DataAnalysis,
+  User,
+  UserFilled,
+  Key,
+  Setting,
+};
 
 const route = useRoute();
 const router = useRouter();
@@ -34,12 +49,37 @@ const avatarChar = computed(() => {
   return name.slice(0, 1);
 });
 
-const showUserMenu = computed(() => authStore.hasPermission('system:user:list'));
-const showRoleMenu = computed(() => authStore.hasPermission('system:role:list'));
-const showSystemGroup = computed(() => showUserMenu.value || showRoleMenu.value);
+const authorizedMenuItems = computed<NavMenuItem[]>(() => {
+  const rootRoute = router.options.routes.find((r) => r.path === '/');
+  const children = rootRoute?.children ?? [];
+  return children
+    .filter((child) => {
+      const perm = child.meta?.permission as string | undefined;
+      return !perm || authStore.hasPermission(perm);
+    })
+    .map((child) => ({
+      path: child.path.startsWith('/') ? child.path : `/${child.path}`,
+      title: (child.meta?.title as string) || child.path,
+      iconName: (child.meta?.icon as string) || 'DataAnalysis',
+      group: child.meta?.group as string | undefined,
+    }));
+});
+
+const topLevelMenus = computed(() => authorizedMenuItems.value.filter((item) => !item.group));
+
+const groupedMenus = computed(() => {
+  const groups = new Map<string, NavMenuItem[]>();
+  for (const item of authorizedMenuItems.value) {
+    if (!item.group) continue;
+    const list = groups.get(item.group) ?? [];
+    list.push(item);
+    groups.set(item.group, list);
+  }
+  return Array.from(groups.entries()).map(([groupName, items]) => ({ groupName, items }));
+});
 
 const currentTitle = computed(() => (route.meta.title as string) || '运营概览');
-const isSystemRoute = computed(() => route.path.startsWith('/system'));
+const currentGroup = computed(() => route.meta.group as string | undefined);
 
 async function handleCommand(cmd: string) {
   if (cmd === 'profile') {
@@ -76,39 +116,31 @@ async function handleCommand(cmd: string) {
 
       <nav class="sidebar-nav" aria-label="主导航">
         <router-link
-          v-if="authStore.hasPermission('dashboard:view')"
-          to="/dashboard"
+          v-for="item in topLevelMenus"
+          :key="item.path"
+          :to="item.path"
           class="nav-item"
-          :aria-current="route.path === '/dashboard' ? 'page' : undefined"
+          :aria-current="route.path === item.path ? 'page' : undefined"
         >
-          <el-icon class="nav-icon"><DataAnalysis /></el-icon>
-          <span v-if="!isCollapsed" class="nav-label">运营概览</span>
+          <el-icon class="nav-icon"><component :is="ICON_MAP[item.iconName] || DataAnalysis" /></el-icon>
+          <span v-if="!isCollapsed" class="nav-label">{{ item.title }}</span>
         </router-link>
 
-        <div v-if="showSystemGroup" class="nav-group">
+        <div v-for="grp in groupedMenus" :key="grp.groupName" class="nav-group">
           <div v-if="!isCollapsed" class="nav-group-title">
             <el-icon class="group-icon"><Setting /></el-icon>
-            <span>系统管理</span>
+            <span>{{ grp.groupName }}</span>
           </div>
 
           <router-link
-            v-if="showUserMenu"
-            to="/system/users"
+            v-for="item in grp.items"
+            :key="item.path"
+            :to="item.path"
             class="nav-item"
-            :aria-current="route.path === '/system/users' ? 'page' : undefined"
+            :aria-current="route.path === item.path ? 'page' : undefined"
           >
-            <el-icon class="nav-icon"><User /></el-icon>
-            <span v-if="!isCollapsed" class="nav-label">用户管理</span>
-          </router-link>
-
-          <router-link
-            v-if="showRoleMenu"
-            to="/system/roles"
-            class="nav-item"
-            :aria-current="route.path === '/system/roles' ? 'page' : undefined"
-          >
-            <el-icon class="nav-icon"><Key /></el-icon>
-            <span v-if="!isCollapsed" class="nav-label">角色权限</span>
+            <el-icon class="nav-icon"><component :is="ICON_MAP[item.iconName] || User" /></el-icon>
+            <span v-if="!isCollapsed" class="nav-label">{{ item.title }}</span>
           </router-link>
         </div>
       </nav>
@@ -132,7 +164,7 @@ async function handleCommand(cmd: string) {
 
           <el-breadcrumb separator="/">
             <el-breadcrumb-item :to="{ path: '/dashboard' }">首页</el-breadcrumb-item>
-            <el-breadcrumb-item v-if="isSystemRoute">系统管理</el-breadcrumb-item>
+            <el-breadcrumb-item v-if="currentGroup">{{ currentGroup }}</el-breadcrumb-item>
             <el-breadcrumb-item>{{ currentTitle }}</el-breadcrumb-item>
           </el-breadcrumb>
         </div>

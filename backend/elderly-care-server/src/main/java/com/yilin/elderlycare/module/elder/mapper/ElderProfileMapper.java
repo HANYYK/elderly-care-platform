@@ -1,0 +1,60 @@
+package com.yilin.elderlycare.module.elder.mapper;
+
+import com.baomidou.mybatisplus.core.mapper.BaseMapper;
+import com.yilin.elderlycare.module.elder.entity.ElderProfile;
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
+
+import java.util.List;
+
+/**
+ * 老人档案 Mapper
+ */
+@Mapper
+public interface ElderProfileMapper extends BaseMapper<ElderProfile> {
+
+    /**
+     * 统计指定老人尚未结束的进行中订单数量（防止删除仍在履约中的老人档案）
+     */
+    @Select("""
+            SELECT COUNT(*)
+            FROM service_order
+            WHERE elder_id = #{elderId}
+              AND deleted = 0
+              AND order_status NOT IN ('COMPLETED', 'EVALUATED', 'CANCELLED')
+            """)
+    long countActiveOrdersByElderId(@Param("elderId") Long elderId);
+
+    /**
+     * 查询指定前缀下的最大档案编号（包含已逻辑删除记录，避免复用撞库）
+     */
+    @Select("""
+            SELECT MAX(elder_code)
+            FROM elder_profile
+            WHERE elder_code LIKE CONCAT(#{prefix}, '%')
+            """)
+    String selectMaxSeqCodeByPrefix(@Param("prefix") String prefix);
+
+    /**
+     * 按档案编号精确查重（包含已逻辑删除记录，对齐数据库唯一约束）
+     */
+    @Select("""
+            SELECT COUNT(*)
+            FROM elder_profile
+            WHERE elder_code = #{elderCode}
+            """)
+    long countAllByElderCode(@Param("elderCode") String elderCode);
+
+    /**
+     * 查询家属账号已审核通过的绑定老人ID列表
+     */
+    @Select("""
+            SELECT elder_id
+            FROM family_relation
+            WHERE family_user_id = #{familyUserId}
+              AND bind_status = 'APPROVED'
+              AND deleted = 0
+            """)
+    List<Long> selectApprovedElderIdsByFamilyUserId(@Param("familyUserId") Long familyUserId);
+}

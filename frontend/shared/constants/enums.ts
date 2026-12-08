@@ -55,3 +55,16 @@ export const ServiceCategoryLabelMap: Record<string, string> = {
   REHAB: '康复陪伴',
   COMPANION: '关怀陪伴',
 };
+
+export const CareLevelLabelMap: Record<string, string> = {
+  SELF_CARE: '自理',
+  MILD: '轻度照护',
+  MODERATE: '中度照护',
+  SEVERE: '重度照护',
+};
+
+export const LivingStatusLabelMap: Record<string, string> = {
+  ALONE: '独居',
+  COUPLE: '老两口',
+  WITH_FAMILY: '与子女同住',
+};
