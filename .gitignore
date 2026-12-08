@@ -1,0 +1,25 @@
+# 编译与运行产物
+target/
+*.jar
+*.war
+*.class
+logs/
+*.log
+
+# 前端依赖与构建产物
+node_modules/
+dist/
+dist-ssr/
+*.local
+
+# 编辑器与系统文件
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db
+
+# 环境变量与本地敏感配置
+.env
+deploy/.env
+*.pid
