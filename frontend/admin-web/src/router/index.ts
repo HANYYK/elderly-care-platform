@@ -71,6 +71,18 @@ const routes: RouteRecordRaw[] = [
         },
       },
       {
+        path: 'staff/schedules',
+        name: 'StaffSchedule',
+        component: () => import('@/views/staff/ScheduleView.vue'),
+        meta: {
+          title: '排班管理',
+          permission: 'staff:schedule:list',
+          icon: 'Calendar',
+          group: '养老业务',
+          requiresAuth: true,
+        },
+      },
+      {
         path: 'system/users',
         name: 'SystemUsers',
         component: () => import('@/views/system/UserManageView.vue'),

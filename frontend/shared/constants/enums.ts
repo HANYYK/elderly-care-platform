@@ -81,3 +81,15 @@ export const CertLevelLabelMap: Record<string, string> = {
   SENIOR: '高级',
   EXPERT: '资深专家',
 };
+
+export const ShiftSlotLabelMap: Record<string, string> = {
+  MORNING: '上午班 (08:00-12:00)',
+  AFTERNOON: '下午班 (13:30-17:30)',
+  EVENING: '晚间班 (18:00-21:00)',
+};
+
+export const ScheduleStatusLabelMap: Record<string, string> = {
+  AVAILABLE: '可预约',
+  FULL: '已约满',
+  OFF: '停班',
+};

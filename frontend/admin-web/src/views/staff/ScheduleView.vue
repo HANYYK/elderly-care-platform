@@ -1,0 +1,883 @@
+<script setup lang="ts">
+import { computed, onMounted, reactive, ref } from 'vue';
+import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus';
+import { ArrowLeft, ArrowRight, Calendar, Plus, Refresh } from '@element-plus/icons-vue';
+import {
+  RoleCode,
+  ScheduleStatusLabelMap,
+  ShiftSlotLabelMap,
+  type CommunityInfo,
+  type ScheduleStatus,
+  type ShiftSlot,
+  type StaffScheduleVO,
+  type StaffVO,
+} from '@shared/index';
+import {
+  batchCreateSchedulesApi,
+  createScheduleApi,
+  deleteScheduleApi,
+  pageSchedulesApi,
+  updateScheduleApi,
+} from '@/api/schedule';
+import { pageStaffApi } from '@/api/staff';
+import { listCommunitiesApi } from '@/api/system';
+import { useAuthStore } from '@/stores/auth';
+
+const authStore = useAuthStore();
+const isAdmin = computed(() => authStore.roles.includes(RoleCode.ADMIN));
+const canWrite = computed(() => authStore.hasPermission('staff:schedule:write'));
+
+const SHIFT_SLOTS: { code: ShiftSlot; title: string; timeRange: string }[] = [
+  { code: 'MORNING', title: '上午班', timeRange: '08:00 - 12:00' },
+  { code: 'AFTERNOON', title: '下午班', timeRange: '13:30 - 17:30' },
+  { code: 'EVENING', title: '晚间班', timeRange: '18:00 - 21:00' },
+];
+
+const WEEKDAY_NAMES = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+
+function formatDate(d: Date): string {
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function getMonday(baseDate: Date): Date {
+  const copy = new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate());
+  const day = copy.getDay();
+  const diff = day === 0 ? -6 : 1 - day;
+  copy.setDate(copy.getDate() + diff);
+  return copy;
+}
+
+const todayStr = formatDate(new Date());
+const currentMonday = ref<Date>(getMonday(new Date()));
+
+const weekDays = computed(() => {
+  return Array.from({ length: 7 }, (_, index) => {
+    const d = new Date(currentMonday.value);
+    d.setDate(d.getDate() + index);
+    const fullDate = formatDate(d);
+    return {
+      date: fullDate,
+      shortDate: fullDate.slice(5),
+      weekday: WEEKDAY_NAMES[index],
+      isToday: fullDate === todayStr,
+    };
+  });
+});
+
+const weekRangeText = computed(() => {
+  const days = weekDays.value;
+  return `${days[0].date} ~ ${days[6].date}`;
+});
+
+const loading = ref(false);
+const submitting = ref(false);
+const batchSubmitting = ref(false);
+const scheduleList = ref<StaffScheduleVO[]>([]);
+const staffOptions = ref<StaffVO[]>([]);
+const communityList = ref<CommunityInfo[]>([]);
+
+const query = reactive({
+  staffId: undefined as number | undefined,
+  scheduleStatus: '' as string,
+  communityId: undefined as number | undefined,
+});
+
+// 单元格快速映射：`${workDate}|${shiftSlot}` -> StaffScheduleVO[]
+const scheduleCellMap = computed(() => {
+  const map = new Map<string, StaffScheduleVO[]>();
+  for (const item of scheduleList.value) {
+    const key = `${item.workDate}|${item.shiftSlot}`;
+    const bucket = map.get(key) ?? [];
+    bucket.push(item);
+    map.set(key, bucket);
+  }
+  return map;
+});
+
+function getCellItems(workDate: string, shiftSlot: ShiftSlot): StaffScheduleVO[] {
+  return scheduleCellMap.value.get(`${workDate}|${shiftSlot}`) ?? [];
+}
+
+function statusCardClass(status: ScheduleStatus): string {
+  if (status === 'AVAILABLE') return 'pill-available';
+  if (status === 'FULL') return 'pill-full';
+  return 'pill-off';
+}
+
+// 单条新增弹窗
+const createDialogVisible = ref(false);
+const createFormRef = ref<FormInstance>();
+const createForm = reactive({
+  staffId: undefined as number | undefined,
+  workDate: todayStr,
+  shiftSlot: 'MORNING' as ShiftSlot,
+  maxOrders: 2,
+});
+
+const createRules: FormRules = {
+  staffId: [{ required: true, message: '请选择服务人员', trigger: 'change' }],
+  workDate: [{ required: true, message: '请选择排班日期', trigger: 'change' }],
+  shiftSlot: [{ required: true, message: '请选择班次时段', trigger: 'change' }],
+  maxOrders: [{ required: true, message: '请输入最大接单数', trigger: 'blur' }],
+};
+
+// 编辑/删除弹窗
+const editDialogVisible = ref(false);
+const editingSchedule = ref<StaffScheduleVO | null>(null);
+const editForm = reactive({
+  maxOrders: 2,
+  scheduleStatus: 'AVAILABLE' as ScheduleStatus,
+});
+
+// 批量生成弹窗
+const batchDialogVisible = ref(false);
+const batchFormRef = ref<FormInstance>();
+const batchForm = reactive({
+  staffIds: [] as number[],
+  dateRange: [weekDays.value[0].date, weekDays.value[6].date] as [string, string],
+  shiftSlots: ['MORNING', 'AFTERNOON'] as ShiftSlot[],
+  maxOrders: 2,
+});
+
+const batchRules: FormRules = {
+  staffIds: [{ type: 'array', required: true, min: 1, message: '请至少选择一名服务人员', trigger: 'change' }],
+  dateRange: [{ type: 'array', required: true, len: 2, message: '请选择起止日期', trigger: 'change' }],
+  shiftSlots: [{ type: 'array', required: true, min: 1, message: '请至少选择一个班次', trigger: 'change' }],
+};
+
+async function loadFilterOptions() {
+  const [staffRes, commRes] = await Promise.all([
+    pageStaffApi({ pageNum: 1, pageSize: 100 }),
+    listCommunitiesApi(),
+  ]);
+  staffOptions.value = staffRes.data.records;
+  communityList.value = commRes.data;
+}
+
+async function fetchSchedules() {
+  loading.value = true;
+  try {
+    const days = weekDays.value;
+    const res = await pageSchedulesApi({
+      pageNum: 1,
+      pageSize: 300,
+      staffId: query.staffId,
+      workDateFrom: days[0].date,
+      workDateTo: days[6].date,
+      scheduleStatus: query.scheduleStatus || undefined,
+      communityId: isAdmin.value ? query.communityId : undefined,
+    });
+    scheduleList.value = res.data.records;
+  } finally {
+    loading.value = false;
+  }
+}
+
+function shiftWeek(offsetWeeks: number) {
+  const next = new Date(currentMonday.value);
+  next.setDate(next.getDate() + offsetWeeks * 7);
+  currentMonday.value = next;
+  fetchSchedules();
+}
+
+function goThisWeek() {
+  currentMonday.value = getMonday(new Date());
+  fetchSchedules();
+}
+
+function handleReset() {
+  query.staffId = undefined;
+  query.scheduleStatus = '';
+  query.communityId = undefined;
+  fetchSchedules();
+}
+
+function openCreateDialog(presetDate?: string, presetSlot?: ShiftSlot) {
+  createForm.staffId = query.staffId ?? staffOptions.value[0]?.id;
+  createForm.workDate = presetDate || weekDays.value[0].date;
+  createForm.shiftSlot = presetSlot || 'MORNING';
+  createForm.maxOrders = 2;
+  createDialogVisible.value = true;
+}
+
+async function handleCreateSubmit() {
+  const valid = await createFormRef.value?.validate().catch(() => false);
+  if (!valid || !createForm.staffId) return;
+
+  submitting.value = true;
+  try {
+    await createScheduleApi({
+      staffId: createForm.staffId,
+      workDate: createForm.workDate,
+      shiftSlot: createForm.shiftSlot,
+      maxOrders: createForm.maxOrders,
+    });
+    ElMessage.success('新增排班成功');
+    createDialogVisible.value = false;
+    await fetchSchedules();
+  } finally {
+    submitting.value = false;
+  }
+}
+
+function openEditDialog(item: StaffScheduleVO) {
+  editingSchedule.value = item;
+  editForm.maxOrders = item.maxOrders;
+  editForm.scheduleStatus = item.scheduleStatus;
+  editDialogVisible.value = true;
+}
+
+async function handleEditSubmit() {
+  if (!editingSchedule.value) return;
+  submitting.value = true;
+  try {
+    await updateScheduleApi(editingSchedule.value.id, {
+      maxOrders: editForm.maxOrders,
+      scheduleStatus: editForm.scheduleStatus,
+    });
+    ElMessage.success('排班配置已更新');
+    editDialogVisible.value = false;
+    await fetchSchedules();
+  } finally {
+    submitting.value = false;
+  }
+}
+
+async function handleDeleteSchedule() {
+  if (!editingSchedule.value) return;
+  const target = editingSchedule.value;
+  try {
+    await ElMessageBox.confirm(
+      `确定删除「${target.staffName}」在 ${target.workDate} ${ShiftSlotLabelMap[target.shiftSlot] || target.shiftSlot} 的排班吗？`,
+      '删除确认',
+      {
+        confirmButtonText: '确定删除',
+        cancelButtonText: '取消',
+        type: 'warning',
+      },
+    );
+    await deleteScheduleApi(target.id);
+    ElMessage.success('排班已删除');
+    editDialogVisible.value = false;
+    await fetchSchedules();
+  } catch {
+    // 用户取消或已占单返回 409 时由全局拦截器提示
+  }
+}
+
+function openBatchDialog() {
+  batchForm.staffIds = query.staffId
+    ? [query.staffId]
+    : staffOptions.value.slice(0, 2).map((s) => s.id);
+  batchForm.dateRange = [weekDays.value[0].date, weekDays.value[6].date];
+  batchForm.shiftSlots = ['MORNING', 'AFTERNOON'];
+  batchForm.maxOrders = 2;
+  batchDialogVisible.value = true;
+}
+
+async function handleBatchSubmit() {
+  const valid = await batchFormRef.value?.validate().catch(() => false);
+  if (!valid) return;
+
+  const [dateFrom, dateTo] = batchForm.dateRange;
+  const start = new Date(dateFrom);
+  const end = new Date(dateTo);
+  const spanDays = Math.floor((end.getTime() - start.getTime()) / 86400000) + 1;
+  if (spanDays > 31) {
+    ElMessage.warning('排班日期范围不得超过 31 天');
+    return;
+  }
+
+  batchSubmitting.value = true;
+  try {
+    const res = await batchCreateSchedulesApi({
+      staffIds: batchForm.staffIds,
+      dateFrom,
+      dateTo,
+      shiftSlots: batchForm.shiftSlots,
+      maxOrders: batchForm.maxOrders,
+    });
+    ElMessage.success(
+      `批量排班完成：新增 ${res.data.createdCount} 条，跳过已存在 ${res.data.skippedCount} 条`,
+    );
+    batchDialogVisible.value = false;
+    await fetchSchedules();
+  } finally {
+    batchSubmitting.value = false;
+  }
+}
+
+onMounted(async () => {
+  await loadFilterOptions();
+  await fetchSchedules();
+});
+</script>
+
+<template>
+  <div class="page-wrap">
+    <div class="yilin-card toolbar-card">
+      <div class="filter-row">
+        <div class="week-nav">
+          <el-button :icon="ArrowLeft" @click="shiftWeek(-1)">上一周</el-button>
+          <el-button :icon="Calendar" @click="goThisWeek">本周 · {{ weekRangeText }}</el-button>
+          <el-button @click="shiftWeek(1)">
+            下一周
+            <el-icon class="el-icon--right"><ArrowRight /></el-icon>
+          </el-button>
+        </div>
+
+        <el-select
+          v-model="query.staffId"
+          placeholder="筛选服务人员"
+          clearable
+          filterable
+          style="width: 170px"
+          @change="fetchSchedules"
+        >
+          <el-option
+            v-for="st in staffOptions"
+            :key="st.id"
+            :label="`${st.staffName} (${st.staffCode})`"
+            :value="st.id"
+          />
+        </el-select>
+
+        <el-select
+          v-model="query.scheduleStatus"
+          placeholder="排班状态"
+          clearable
+          style="width: 120px"
+          @change="fetchSchedules"
+        >
+          <el-option
+            v-for="(label, code) in ScheduleStatusLabelMap"
+            :key="code"
+            :label="label"
+            :value="code"
+          />
+        </el-select>
+
+        <el-select
+          v-if="isAdmin"
+          v-model="query.communityId"
+          placeholder="所属社区"
+          clearable
+          style="width: 160px"
+          @change="fetchSchedules"
+        >
+          <el-option
+            v-for="item in communityList"
+            :key="item.id"
+            :label="item.communityName"
+            :value="item.id"
+          />
+        </el-select>
+
+        <el-button :icon="Refresh" @click="handleReset">重置</el-button>
+      </div>
+
+      <div v-permission="'staff:schedule:write'" class="action-row">
+        <el-button :icon="Plus" @click="openCreateDialog()">新增单条排班</el-button>
+        <el-button type="primary" :icon="Calendar" @click="openBatchDialog">批量生成排班</el-button>
+      </div>
+    </div>
+
+    <div class="yilin-card matrix-card" v-loading="loading">
+      <div class="matrix-legend">
+        <span>本周共展示 <strong>{{ scheduleList.length }}</strong> 条排班（点击排班卡片可维护容量/状态或删除，点击格子右上角 + 可快速新增）</span>
+        <div class="legend-tags">
+          <span class="legend-dot available">可预约</span>
+          <span class="legend-dot full">已约满</span>
+          <span class="legend-dot off">停班</span>
+        </div>
+      </div>
+
+      <div class="week-table-scroll">
+        <table class="week-matrix">
+          <thead>
+            <tr>
+              <th class="slot-col">班次 / 日期</th>
+              <th
+                v-for="day in weekDays"
+                :key="day.date"
+                :class="{ 'is-today': day.isToday }"
+              >
+                <div class="day-head">
+                  <span class="day-week">{{ day.weekday }}</span>
+                  <span class="day-date">{{ day.shortDate }}</span>
+                </div>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="slot in SHIFT_SLOTS" :key="slot.code">
+              <td class="slot-label-cell">
+                <div class="slot-title">{{ slot.title }}</div>
+                <div class="slot-time">{{ slot.timeRange }}</div>
+              </td>
+              <td
+                v-for="day in weekDays"
+                :key="`${slot.code}-${day.date}`"
+                class="schedule-cell"
+                :class="{ 'is-today-col': day.isToday }"
+              >
+                <div class="cell-header">
+                  <button
+                    v-if="canWrite"
+                    type="button"
+                    class="cell-add-btn"
+                    :title="`在 ${day.date} ${slot.title} 新增排班`"
+                    @click="openCreateDialog(day.date, slot.code)"
+                  >
+                    +
+                  </button>
+                </div>
+
+                <div class="cell-items">
+                  <button
+                    v-for="item in getCellItems(day.date, slot.code)"
+                    :key="item.id"
+                    type="button"
+                    class="schedule-pill"
+                    :class="statusCardClass(item.scheduleStatus)"
+                    @click="openEditDialog(item)"
+                  >
+                    <div class="pill-top">
+                      <span class="pill-name">{{ item.staffName }}</span>
+                      <span class="pill-quota">{{ item.bookedOrders }}/{{ item.maxOrders }}</span>
+                    </div>
+                    <div class="pill-sub">
+                      <span>{{ ScheduleStatusLabelMap[item.scheduleStatus] || item.scheduleStatus }}</span>
+                      <span v-if="isAdmin" class="pill-comm">{{ item.communityName.replace('颐邻·', '') }}</span>
+                    </div>
+                  </button>
+                  <div v-if="getCellItems(day.date, slot.code).length === 0" class="cell-empty">
+                    暂无排班
+                  </div>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- 单条新增排班弹窗 -->
+    <el-dialog v-model="createDialogVisible" title="新增单条排班" width="460px" destroy-on-close>
+      <el-form ref="createFormRef" :model="createForm" :rules="createRules" label-width="96px">
+        <el-form-item label="服务人员" prop="staffId">
+          <el-select v-model="createForm.staffId" filterable placeholder="请选择服务人员" style="width: 100%">
+            <el-option
+              v-for="st in staffOptions"
+              :key="st.id"
+              :label="`${st.staffName} (${st.staffCode} · ${st.communityName})`"
+              :value="st.id"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="排班日期" prop="workDate">
+          <el-date-picker
+            v-model="createForm.workDate"
+            type="date"
+            value-format="YYYY-MM-DD"
+            placeholder="请选择排班日期"
+            style="width: 100%"
+          />
+        </el-form-item>
+        <el-form-item label="班次时段" prop="shiftSlot">
+          <el-select v-model="createForm.shiftSlot" style="width: 100%">
+            <el-option
+              v-for="slot in SHIFT_SLOTS"
+              :key="slot.code"
+              :label="`${slot.title} (${slot.timeRange})`"
+              :value="slot.code"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="最大接单数" prop="maxOrders">
+          <el-input-number v-model="createForm.maxOrders" :min="1" :max="20" style="width: 100%" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="createDialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="submitting" @click="handleCreateSubmit">确定新增</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 排班详情与维护弹窗 -->
+    <el-dialog v-model="editDialogVisible" title="排班详情与维护" width="460px" destroy-on-close>
+      <el-form v-if="editingSchedule" label-width="96px">
+        <el-form-item label="服务人员">
+          <span>{{ editingSchedule.staffName }}（{{ editingSchedule.staffCode }}）</span>
+        </el-form-item>
+        <el-form-item label="日期班次">
+          <span>
+            {{ editingSchedule.workDate }} ·
+            {{ ShiftSlotLabelMap[editingSchedule.shiftSlot] || editingSchedule.shiftSlot }}
+          </span>
+        </el-form-item>
+        <el-form-item label="当前已占单">
+          <el-tag type="info" size="small">
+            {{ editingSchedule.bookedOrders }} 单（仅由派单流程自动变更）
+          </el-tag>
+        </el-form-item>
+        <el-form-item label="最大接单数">
+          <el-input-number
+            v-model="editForm.maxOrders"
+            :min="Math.max(1, editingSchedule.bookedOrders)"
+            :max="20"
+            :disabled="!canWrite"
+            style="width: 100%"
+          />
+        </el-form-item>
+        <el-form-item label="排班状态">
+          <el-select v-model="editForm.scheduleStatus" :disabled="!canWrite" style="width: 100%">
+            <el-option
+              v-for="(label, code) in ScheduleStatusLabelMap"
+              :key="code"
+              :label="label"
+              :value="code"
+            />
+          </el-select>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <div class="edit-footer">
+          <el-button
+            v-permission="'staff:schedule:write'"
+            type="danger"
+            plain
+            @click="handleDeleteSchedule"
+          >
+            删除排班
+          </el-button>
+          <div>
+            <el-button @click="editDialogVisible = false">关闭</el-button>
+            <el-button
+              v-permission="'staff:schedule:write'"
+              type="primary"
+              :loading="submitting"
+              @click="handleEditSubmit"
+            >
+              保存修改
+            </el-button>
+          </div>
+        </div>
+      </template>
+    </el-dialog>
+
+    <!-- 批量生成排班弹窗 -->
+    <el-dialog v-model="batchDialogVisible" title="批量生成排班" width="540px" destroy-on-close>
+      <el-form ref="batchFormRef" :model="batchForm" :rules="batchRules" label-width="100px">
+        <el-form-item label="服务人员" prop="staffIds">
+          <el-select
+            v-model="batchForm.staffIds"
+            multiple
+            filterable
+            placeholder="请选择需要排班的服务人员"
+            style="width: 100%"
+          >
+            <el-option
+              v-for="st in staffOptions"
+              :key="st.id"
+              :label="`${st.staffName} (${st.communityName})`"
+              :value="st.id"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="排班日期" prop="dateRange">
+          <el-date-picker
+            v-model="batchForm.dateRange"
+            type="daterange"
+            value-format="YYYY-MM-DD"
+            range-separator="至"
+            start-placeholder="开始日期"
+            end-placeholder="结束日期"
+            style="width: 100%"
+          />
+          <div class="form-hint">单次跨度不得超过 31 天；已存在排班组合将自动跳过并统计</div>
+        </el-form-item>
+        <el-form-item label="班次时段" prop="shiftSlots">
+          <el-checkbox-group v-model="batchForm.shiftSlots">
+            <el-checkbox
+              v-for="slot in SHIFT_SLOTS"
+              :key="slot.code"
+              :value="slot.code"
+            >
+              {{ slot.title }}
+            </el-checkbox>
+          </el-checkbox-group>
+        </el-form-item>
+        <el-form-item label="最大接单数">
+          <el-input-number v-model="batchForm.maxOrders" :min="1" :max="20" style="width: 180px" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="batchDialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="batchSubmitting" @click="handleBatchSubmit">
+          开始批量生成
+        </el-button>
+      </template>
+    </el-dialog>
+  </div>
+</template>
+
+<style scoped>
+.page-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.toolbar-card {
+  padding: 16px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.filter-row,
+.action-row,
+.week-nav {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.matrix-card {
+  padding: 16px 20px;
+}
+
+.matrix-legend {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 14px;
+  font-size: 13px;
+  color: var(--yilin-text-secondary);
+}
+
+.legend-tags {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.legend-dot {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+}
+
+.legend-dot::before {
+  content: '';
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+
+.legend-dot.available::before {
+  background: #10b981;
+}
+
+.legend-dot.full::before {
+  background: #f59e0b;
+}
+
+.legend-dot.off::before {
+  background: #94a3b8;
+}
+
+.week-table-scroll {
+  overflow-x: auto;
+}
+
+.week-matrix {
+  width: 100%;
+  min-width: 980px;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.week-matrix th,
+.week-matrix td {
+  border: 1px solid #e2e8f0;
+  vertical-align: top;
+}
+
+.week-matrix th {
+  background: #f8fafc;
+  padding: 10px 8px;
+  text-align: center;
+}
+
+.week-matrix th.is-today {
+  background: #ecfdf5;
+  color: #047857;
+}
+
+.slot-col {
+  width: 120px;
+}
+
+.day-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.day-week {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.day-date {
+  font-size: 12px;
+  color: var(--yilin-text-muted);
+}
+
+.slot-label-cell {
+  background: #f8fafc;
+  padding: 14px 10px;
+  text-align: center;
+}
+
+.slot-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--yilin-text-primary);
+}
+
+.slot-time {
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--yilin-text-muted);
+}
+
+.schedule-cell {
+  padding: 6px;
+  min-height: 122px;
+  background: #ffffff;
+}
+
+.schedule-cell.is-today-col {
+  background: #f8fffc;
+}
+
+.cell-header {
+  display: flex;
+  justify-content: flex-end;
+  min-height: 20px;
+  margin-bottom: 4px;
+}
+
+.cell-add-btn {
+  width: 20px;
+  height: 20px;
+  border: 1px dashed #cbd5e1;
+  border-radius: 4px;
+  background: #f8fafc;
+  color: #475569;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.cell-add-btn:hover {
+  border-color: var(--el-color-primary);
+  color: var(--el-color-primary);
+  background: var(--el-color-primary-light-9);
+}
+
+.cell-items {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.schedule-pill {
+  width: 100%;
+  text-align: left;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+
+.schedule-pill:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+}
+
+.pill-available {
+  background: #ecfdf5;
+  border-color: #a7f3d0;
+  color: #065f46;
+}
+
+.pill-full {
+  background: #fffbeb;
+  border-color: #fde68a;
+  color: #92400e;
+}
+
+.pill-off {
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+  color: #475569;
+}
+
+.pill-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.pill-quota {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pill-sub {
+  margin-top: 2px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  opacity: 0.85;
+}
+
+.cell-empty {
+  padding: 16px 0;
+  text-align: center;
+  font-size: 12px;
+  color: #cbd5e1;
+}
+
+.edit-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+}
+
+.form-hint {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--yilin-text-muted);
+}
+</style>

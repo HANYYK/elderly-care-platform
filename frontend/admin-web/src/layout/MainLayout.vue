@@ -5,6 +5,7 @@ import { ElMessage, ElMessageBox } from 'element-plus';
 import {
   ArrowDown,
   Avatar,
+  Calendar,
   DataAnalysis,
   Dish,
   Expand,
@@ -29,6 +30,7 @@ interface NavMenuItem {
 
 const ICON_MAP: Record<string, Component> = {
   Avatar,
+  Calendar,
   DataAnalysis,
   Dish,
   Medal,
