@@ -1,23 +1,39 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { showFailToast, showSuccessToast } from 'vant';
+import { showConfirmDialog, showFailToast, showSuccessToast } from 'vant';
 import {
   OrderStatusLabelMap,
   ServiceCategoryLabelMap,
   ShiftSlotLabelMap,
+  type EvaluationVO,
   type OrderDetailVO,
 } from '@shared/index';
-import { cancelOrderApi, getOrderDetailApi } from '@/api/order';
+import {
+  cancelOrderApi,
+  confirmOrderApi,
+  getOrderDetailApi,
+  getOrderEvaluationApi,
+  submitEvaluationApi,
+} from '@/api/order';
 
 const route = useRoute();
 const router = useRouter();
 
 const loading = ref(false);
 const detail = ref<OrderDetailVO | null>(null);
+const evaluation = ref<EvaluationVO | null>(null);
 const cancelDialogOpen = ref(false);
 const cancelSubmitting = ref(false);
 const cancelReason = ref('');
+const confirmSubmitting = ref(false);
+const evalSubmitting = ref(false);
+const evalForm = reactive({
+  overallScore: 5,
+  punctualityScore: 5,
+  attitudeScore: 5,
+  commentText: '',
+});
 
 const orderId = computed(() => Number(route.params.id));
 
@@ -26,14 +42,61 @@ const canCancel = computed(() => {
   return st === 'PENDING_REVIEW' || st === 'PENDING_DISPATCH';
 });
 
+const canConfirm = computed(() => detail.value?.orderStatus === 'PENDING_CONFIRM');
+const canEvaluate = computed(() => detail.value?.orderStatus === 'COMPLETED');
+
 async function fetchDetail() {
   if (!orderId.value) return;
   loading.value = true;
   try {
-    const res = await getOrderDetailApi(orderId.value);
-    detail.value = res.data;
+    const [detailRes, evalRes] = await Promise.all([
+      getOrderDetailApi(orderId.value),
+      getOrderEvaluationApi(orderId.value),
+    ]);
+    detail.value = detailRes.data;
+    evaluation.value = evalRes.data;
   } finally {
     loading.value = false;
+  }
+}
+
+async function handleConfirmOrder() {
+  if (!detail.value) return;
+  try {
+    await showConfirmDialog({
+      title: '确认服务完成',
+      message: '请确认服务人员已按约定完成上门服务，确认后即可对本次服务进行评价。',
+      confirmButtonText: '确认完成',
+      cancelButtonText: '暂不确认',
+    });
+  } catch {
+    return;
+  }
+
+  confirmSubmitting.value = true;
+  try {
+    await confirmOrderApi(detail.value.id);
+    showSuccessToast('已确认服务完成');
+    await fetchDetail();
+  } finally {
+    confirmSubmitting.value = false;
+  }
+}
+
+async function handleSubmitEvaluation() {
+  if (!detail.value) return;
+  evalSubmitting.value = true;
+  try {
+    await submitEvaluationApi(detail.value.id, {
+      overallScore: evalForm.overallScore,
+      punctualityScore: evalForm.punctualityScore,
+      attitudeScore: evalForm.attitudeScore,
+      commentText: evalForm.commentText.trim() || undefined,
+    });
+    showSuccessToast('感谢评价，您的反馈对我们非常重要');
+    await fetchDetail();
+  } finally {
+    evalSubmitting.value = false;
   }
 }
 
@@ -127,6 +190,82 @@ onMounted(fetchDetail);
           <div v-if="detail.cancelReason" class="kv-row">
             <span class="kv-key">取消原因</span>
             <span class="kv-val danger">{{ detail.cancelReason }}</span>
+          </div>
+        </section>
+
+        <!-- 待用户确认：显示确认完成操作卡片 -->
+        <section v-if="canConfirm" class="elder-card info-card confirm-card">
+          <h2 class="card-heading">服务已完成，请您核对确认</h2>
+          <p class="hint-text">服务人员已提交完工记录，如本次上门服务无误，请点击下方按钮确认完成。</p>
+          <van-button
+            type="primary"
+            size="large"
+            block
+            round
+            :loading="confirmSubmitting"
+            @click="handleConfirmOrder"
+          >
+            确认完成
+          </van-button>
+        </section>
+
+        <!-- 已完成待评价：显示多维评价表单（3 个 van-rate + 文本域） -->
+        <section v-if="canEvaluate" class="elder-card info-card eval-card">
+          <h2 class="card-heading">请对本次服务进行评价</h2>
+          <div class="rate-row">
+            <span class="rate-label">综合满意度</span>
+            <van-rate v-model="evalForm.overallScore" :size="26" color="#f59e0b" void-color="#cbd5e1" />
+          </div>
+          <div class="rate-row">
+            <span class="rate-label">准时到达</span>
+            <van-rate v-model="evalForm.punctualityScore" :size="26" color="#f59e0b" void-color="#cbd5e1" />
+          </div>
+          <div class="rate-row">
+            <span class="rate-label">服务态度</span>
+            <van-rate v-model="evalForm.attitudeScore" :size="26" color="#f59e0b" void-color="#cbd5e1" />
+          </div>
+          <textarea
+            v-model="evalForm.commentText"
+            rows="3"
+            maxlength="500"
+            placeholder="写下您对服务人员或服务过程的评价与建议（选填）"
+            class="reason-textarea"
+          />
+          <van-button
+            type="primary"
+            size="large"
+            block
+            round
+            :loading="evalSubmitting"
+            @click="handleSubmitEvaluation"
+          >
+            提交评价
+          </van-button>
+        </section>
+
+        <!-- 已评价：展示感谢评价卡片与只读星级 -->
+        <section v-if="evaluation" class="elder-card info-card eval-done-card">
+          <div class="eval-done-head">
+            <h2 class="card-heading" style="margin: 0">感谢评价</h2>
+            <van-tag type="success" size="large">已完成评价</van-tag>
+          </div>
+          <div class="rate-row">
+            <span class="rate-label">综合满意度</span>
+            <van-rate :model-value="evaluation.overallScore" readonly :size="22" color="#f59e0b" />
+          </div>
+          <div class="rate-row">
+            <span class="rate-label">准时到达</span>
+            <van-rate :model-value="evaluation.punctualityScore" readonly :size="22" color="#f59e0b" />
+          </div>
+          <div class="rate-row">
+            <span class="rate-label">服务态度</span>
+            <van-rate :model-value="evaluation.attitudeScore" readonly :size="22" color="#f59e0b" />
+          </div>
+          <div v-if="evaluation.commentText" class="comment-box">
+            “{{ evaluation.commentText }}”
+          </div>
+          <div class="eval-meta">
+            评价人：{{ evaluation.evaluatorName }} · {{ evaluation.createTime }}
           </div>
         </section>
 
@@ -281,5 +420,56 @@ onMounted(fetchDetail);
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 0.75rem;
+}
+
+.confirm-card,
+.eval-card {
+  border: 1.5px solid #99f6e4;
+  background: #f0fdfa;
+}
+
+.eval-done-card {
+  border: 1.5px solid #bbf7d0;
+  background: #f0fdf4;
+}
+
+.hint-text {
+  margin: 0;
+  font-size: var(--elder-scale-body);
+  color: var(--elder-text-secondary);
+  line-height: 1.5;
+}
+
+.rate-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.rate-label {
+  font-size: var(--elder-scale-body);
+  font-weight: 600;
+  color: var(--elder-text-primary);
+}
+
+.eval-done-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.comment-box {
+  padding: 0.65rem 0.75rem;
+  border-radius: 10px;
+  background: #ffffff;
+  font-size: var(--elder-scale-body);
+  color: var(--elder-text-primary);
+  line-height: 1.5;
+}
+
+.eval-meta {
+  font-size: 0.85rem;
+  color: var(--elder-text-muted);
 }
 </style>

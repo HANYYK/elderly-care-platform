@@ -3,9 +3,12 @@ package com.yilin.elderlycare.module.order.controller;
 import com.yilin.elderlycare.common.api.PageResult;
 import com.yilin.elderlycare.common.api.Result;
 import com.yilin.elderlycare.common.aspect.OperationLog;
+import com.yilin.elderlycare.module.order.dto.ConfirmRequest;
 import com.yilin.elderlycare.module.order.dto.DispatchRejectRequest;
 import com.yilin.elderlycare.module.order.dto.DispatchRequest;
 import com.yilin.elderlycare.module.order.dto.DispatchResultVO;
+import com.yilin.elderlycare.module.order.dto.EvaluationRequest;
+import com.yilin.elderlycare.module.order.dto.EvaluationVO;
 import com.yilin.elderlycare.module.order.dto.OrderCancelRequest;
 import com.yilin.elderlycare.module.order.dto.OrderCreateRequest;
 import com.yilin.elderlycare.module.order.dto.OrderDetailVO;
@@ -14,6 +17,7 @@ import com.yilin.elderlycare.module.order.dto.OrderVO;
 import com.yilin.elderlycare.module.order.dto.RecommendStaffVO;
 import com.yilin.elderlycare.module.order.dto.ReviewRequest;
 import com.yilin.elderlycare.module.order.service.DispatchService;
+import com.yilin.elderlycare.module.order.service.EvaluationService;
 import com.yilin.elderlycare.module.order.service.OrderReviewService;
 import com.yilin.elderlycare.module.order.service.ServiceOrderService;
 import com.yilin.elderlycare.module.order.service.StaffRecommendService;
@@ -47,6 +51,7 @@ public class OrderController {
     private final OrderReviewService orderReviewService;
     private final StaffRecommendService staffRecommendService;
     private final DispatchService dispatchService;
+    private final EvaluationService evaluationService;
 
     @Operation(summary = "提交服务预约下单")
     @OperationLog(module = "服务订单", action = "创建服务预约")
@@ -132,5 +137,34 @@ public class OrderController {
                                        @AuthenticationPrincipal LoginUser loginUser) {
         dispatchService.rejectDispatch(id, request, loginUser);
         return Result.success("已拒单并退回待派单队列", null);
+    }
+
+    @Operation(summary = "确认服务完成（老人/已绑定家属或本社区工作人员代确认）")
+    @OperationLog(module = "服务订单", action = "确认服务完成")
+    @PreAuthorize("hasAuthority('order:confirm') or hasRole('STAFF')")
+    @PostMapping("/{id}/confirm")
+    public Result<Void> confirmOrder(@PathVariable Long id,
+                                     @RequestBody(required = false) @Valid ConfirmRequest request,
+                                     @AuthenticationPrincipal LoginUser loginUser) {
+        evaluationService.confirmOrder(id, request, loginUser);
+        return Result.success("服务已确认完成", null);
+    }
+
+    @Operation(summary = "提交多维服务评价并回写人员综合评分")
+    @OperationLog(module = "服务订单", action = "提交服务评价")
+    @PreAuthorize("hasAuthority('order:evaluate')")
+    @PostMapping("/{id}/evaluation")
+    public Result<EvaluationVO> submitEvaluation(@PathVariable Long id,
+                                                 @Valid @RequestBody EvaluationRequest request,
+                                                 @AuthenticationPrincipal LoginUser loginUser) {
+        return Result.success("评价提交成功", evaluationService.submitEvaluation(id, request, loginUser));
+    }
+
+    @Operation(summary = "查询订单服务评价")
+    @PreAuthorize("hasAuthority('order:view')")
+    @GetMapping("/{id}/evaluation")
+    public Result<EvaluationVO> getEvaluation(@PathVariable Long id,
+                                              @AuthenticationPrincipal LoginUser loginUser) {
+        return Result.success(evaluationService.getEvaluation(id, loginUser));
     }
 }

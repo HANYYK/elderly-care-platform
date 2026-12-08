@@ -114,6 +114,33 @@ export interface SubmitExecutionRequest {
   abnormalNote?: string;
 }
 
+export interface ConfirmOrderRequest {
+  remark?: string;
+}
+
+export interface EvaluationCreateRequest {
+  overallScore: number;
+  punctualityScore: number;
+  attitudeScore: number;
+  commentText?: string;
+}
+
+export interface EvaluationVO {
+  id: number;
+  orderId: number;
+  elderId: number;
+  elderName: string;
+  staffId: number;
+  staffName: string;
+  evaluatorUserId: number;
+  evaluatorName: string;
+  overallScore: number;
+  punctualityScore: number;
+  attitudeScore: number;
+  commentText: string | null;
+  createTime: string;
+}
+
 export interface OrderCreateRequest {
   elderId: number;
   serviceItemId: number;

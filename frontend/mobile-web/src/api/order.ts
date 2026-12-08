@@ -1,5 +1,8 @@
 import type {
+  ConfirmOrderRequest,
   ElderProfileVO,
+  EvaluationCreateRequest,
+  EvaluationVO,
   OrderCancelRequest,
   OrderCreateRequest,
   OrderDetailVO,
@@ -29,4 +32,16 @@ export function getOrderDetailApi(id: number) {
 
 export function cancelOrderApi(id: number, data: OrderCancelRequest) {
   return http.post<void>(`/orders/${id}/cancel`, data);
+}
+
+export function confirmOrderApi(id: number, data?: ConfirmOrderRequest) {
+  return http.post<void>(`/orders/${id}/confirm`, data ?? {});
+}
+
+export function submitEvaluationApi(id: number, data: EvaluationCreateRequest) {
+  return http.post<EvaluationVO>(`/orders/${id}/evaluation`, data);
+}
+
+export function getOrderEvaluationApi(id: number) {
+  return http.get<EvaluationVO | null>(`/orders/${id}/evaluation`);
 }

@@ -10,6 +10,7 @@ import {
   ServiceCategoryLabelMap,
   ShiftSlotLabelMap,
   type CommunityInfo,
+  type EvaluationVO,
   type ExecutionRecordVO,
   type OrderDetailVO,
   type OrderVO,
@@ -18,8 +19,10 @@ import {
 } from '@shared/index';
 import {
   acceptDispatchApi,
+  confirmOrderApi,
   dispatchOrderApi,
   getOrderDetailApi,
+  getOrderEvaluationApi,
   getOrderExecutionApi,
   pageOrdersApi,
   recommendStaffApi,
@@ -35,6 +38,9 @@ const isAdmin = computed(() => authStore.roles.includes(RoleCode.ADMIN));
 const canReview = computed(() => authStore.hasPermission('order:review'));
 const canDispatch = computed(() => authStore.hasPermission('order:dispatch'));
 const canExecute = computed(() => authStore.hasPermission('order:execute'));
+const canConfirm = computed(
+  () => isAdmin.value || authStore.roles.includes(RoleCode.STAFF) || authStore.hasPermission('order:confirm')
+);
 
 const loading = ref(false);
 const detailLoading = ref(false);
@@ -44,6 +50,7 @@ const tableData = ref<OrderVO[]>([]);
 const communityList = ref<CommunityInfo[]>([]);
 const detailData = ref<OrderDetailVO | null>(null);
 const executionData = ref<ExecutionRecordVO | null>(null);
+const evaluationData = ref<EvaluationVO | null>(null);
 
 const query = reactive({
   pageNum: 1,
@@ -139,15 +146,33 @@ async function openDetailDrawer(row: OrderVO) {
   detailLoading.value = true;
   detailData.value = null;
   executionData.value = null;
+  evaluationData.value = null;
   try {
-    const [detailRes, execRes] = await Promise.all([
+    const [detailRes, execRes, evalRes] = await Promise.all([
       getOrderDetailApi(row.id),
       getOrderExecutionApi(row.id),
+      getOrderEvaluationApi(row.id),
     ]);
     detailData.value = detailRes.data;
     executionData.value = execRes.data;
+    evaluationData.value = evalRes.data;
   } finally {
     detailLoading.value = false;
+  }
+}
+
+async function handleConfirmOrder(row: OrderVO) {
+  try {
+    await ElMessageBox.confirm(`确定代表用户确认订单「${row.orderNo}」已服务完成吗？`, '代确认完成', {
+      confirmButtonText: '确认完成',
+      cancelButtonText: '取消',
+      type: 'info',
+    });
+    await confirmOrderApi(row.id);
+    ElMessage.success('订单已确认完成');
+    await fetchOrders();
+  } catch {
+    // 取消或拦截器提示
   }
 }
 
@@ -394,7 +419,7 @@ onMounted(async () => {
             >
               接单
             </el-button>
-            <el-button
+              <el-button
               v-if="canExecute && row.orderStatus === 'DISPATCHED'"
               link
               type="danger"
@@ -402,6 +427,15 @@ onMounted(async () => {
               @click="openRejectDialog(row)"
             >
               拒单
+            </el-button>
+            <el-button
+              v-if="canConfirm && row.orderStatus === 'PENDING_CONFIRM'"
+              link
+              type="success"
+              :icon="Check"
+              @click="handleConfirmOrder(row)"
+            >
+              代确认
             </el-button>
           </template>
         </el-table-column>
@@ -537,6 +571,49 @@ onMounted(async () => {
                 </div>
               </el-timeline-item>
             </el-timeline>
+          </div>
+
+          <div class="dispatch-section">
+            <h4 class="section-subtitle">服务评价</h4>
+            <div v-if="!evaluationData" class="empty-sub">暂无用户服务评价</div>
+            <div v-else class="disp-record-card">
+              <div class="disp-record-top">
+                <span class="bold-text">评价人：{{ evaluationData.evaluatorName }}</span>
+                <span class="sub-text">{{ evaluationData.createTime }}</span>
+              </div>
+              <div class="eval-rates-grid">
+                <div class="eval-rate-item">
+                  <span class="sub-text">综合满意度</span>
+                  <el-rate
+                    :model-value="evaluationData.overallScore"
+                    disabled
+                    show-score
+                    text-color="#ff9900"
+                  />
+                </div>
+                <div class="eval-rate-item">
+                  <span class="sub-text">准时到达</span>
+                  <el-rate
+                    :model-value="evaluationData.punctualityScore"
+                    disabled
+                    show-score
+                    text-color="#ff9900"
+                  />
+                </div>
+                <div class="eval-rate-item">
+                  <span class="sub-text">服务态度</span>
+                  <el-rate
+                    :model-value="evaluationData.attitudeScore"
+                    disabled
+                    show-score
+                    text-color="#ff9900"
+                  />
+                </div>
+              </div>
+              <div class="eval-comment-text">
+                评价内容：{{ evaluationData.commentText || '用户未填写文字评价' }}
+              </div>
+            </div>
           </div>
         </template>
       </div>
@@ -857,5 +934,26 @@ onMounted(async () => {
   display: flex;
   align-items: center;
   gap: 10px;
+}
+
+.eval-rates-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 4px 0;
+}
+
+.eval-rate-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.eval-comment-text {
+  font-size: 13px;
+  color: var(--yilin-text-primary);
+  line-height: 1.5;
+  padding-top: 6px;
+  border-top: 1px dashed #e2e8f0;
 }
 </style>

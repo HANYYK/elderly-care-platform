@@ -1,7 +1,9 @@
 import type {
+  ConfirmOrderRequest,
   DispatchRejectRequest,
   DispatchRequest,
   DispatchResultVO,
+  EvaluationVO,
   ExecutionRecordVO,
   OrderDetailVO,
   OrderQueryParams,
@@ -51,4 +53,12 @@ export function checkInOrderApi(orderId: number, remark?: string) {
 
 export function submitOrderExecutionApi(orderId: number, data: SubmitExecutionRequest) {
   return http.post<ExecutionRecordVO>(`/orders/${orderId}/execution/submit`, data);
+}
+
+export function confirmOrderApi(id: number, data?: ConfirmOrderRequest) {
+  return http.post<void>(`/orders/${id}/confirm`, data ?? {});
+}
+
+export function getOrderEvaluationApi(id: number) {
+  return http.get<EvaluationVO | null>(`/orders/${id}/evaluation`);
 }

@@ -16,6 +16,8 @@ const STATUS_TABS = [
   { code: 'PENDING_REVIEW', label: '待审核' },
   { code: 'PENDING_DISPATCH', label: '待派单' },
   { code: 'IN_SERVICE', label: '服务中' },
+  { code: 'PENDING_CONFIRM', label: '待确认' },
+  { code: 'COMPLETED', label: '待评价' },
   { code: 'EVALUATED', label: '已评价' },
   { code: 'CANCELLED', label: '已取消' },
 ];
