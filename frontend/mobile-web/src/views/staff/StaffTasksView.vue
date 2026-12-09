@@ -1,0 +1,624 @@
+<script setup lang="ts">
+import { onMounted, reactive, ref } from 'vue';
+import { useRouter } from 'vue-router';
+import { showConfirmDialog, showFailToast, showSuccessToast, type UploaderFileListItem } from 'vant';
+import {
+  OrderStatus,
+  OrderStatusLabelMap,
+  ShiftSlotLabelMap,
+  type OrderVO,
+} from '@shared/index';
+import { uploadPhotoApi } from '@/api/file';
+import {
+  acceptDispatchApi,
+  checkInOrderApi,
+  pageOrdersApi,
+  rejectDispatchApi,
+  submitOrderExecutionApi,
+} from '@/api/order';
+
+type StaffTaskTab = 'DISPATCHED' | 'IN_SERVICE' | 'PENDING_CONFIRM';
+
+const router = useRouter();
+
+const activeTab = ref<StaffTaskTab>('DISPATCHED');
+const loading = ref(false);
+const taskList = ref<OrderVO[]>([]);
+
+// 拒单弹窗状态
+const rejectPopupVisible = ref(false);
+const rejectSubmitting = ref(false);
+const rejectTarget = ref<OrderVO | null>(null);
+const rejectReason = ref('');
+
+// 上门签到凭证弹窗状态（拍照必填 + 5秒定位可选）
+const checkInPopupVisible = ref(false);
+const checkInSubmitting = ref(false);
+const checkInTarget = ref<OrderVO | null>(null);
+const uploaderFiles = ref<UploaderFileListItem[]>([]);
+const checkInPhotoKey = ref('');
+const geoStatus = ref<'idle' | 'locating' | 'ok' | 'unavailable'>('idle');
+const geoCoords = reactive<{ lng?: number; lat?: number }>({
+  lng: undefined,
+  lat: undefined,
+});
+
+// 完工提交弹窗状态
+const submitPopupVisible = ref(false);
+const submitSubmitting = ref(false);
+const submitTarget = ref<OrderVO | null>(null);
+const submitForm = reactive({
+  serviceSummary: '',
+  abnormalNote: '',
+});
+
+async function fetchTasks() {
+  loading.value = true;
+  try {
+    if (activeTab.value === 'IN_SERVICE') {
+      // 合并已接单待签到(ACCEPTED)与服务执行中(IN_SERVICE)，确保接单后可直接发起上门签到
+      const [acceptedRes, inServiceRes] = await Promise.all([
+        pageOrdersApi({
+          pageNum: 1,
+          pageSize: 50,
+          orderStatus: OrderStatus.ACCEPTED,
+          assignedToMe: true,
+        }),
+        pageOrdersApi({
+          pageNum: 1,
+          pageSize: 50,
+          orderStatus: OrderStatus.IN_SERVICE,
+          assignedToMe: true,
+        }),
+      ]);
+      taskList.value = [...acceptedRes.data.records, ...inServiceRes.data.records];
+    } else {
+      const res = await pageOrdersApi({
+        pageNum: 1,
+        pageSize: 50,
+        orderStatus: activeTab.value,
+        assignedToMe: true,
+      });
+      taskList.value = res.data.records;
+    }
+  } finally {
+    loading.value = false;
+  }
+}
+
+function tagType(status: string): 'primary' | 'success' | 'warning' | 'danger' | 'default' {
+  if (status === OrderStatus.DISPATCHED) return 'warning';
+  if (status === OrderStatus.ACCEPTED) return 'primary';
+  if (status === OrderStatus.IN_SERVICE) return 'success';
+  if (status === OrderStatus.PENDING_CONFIRM) return 'primary';
+  return 'default';
+}
+
+function goDetail(orderId: number) {
+  router.push(`/staff/tasks/${orderId}`);
+}
+
+async function handleAccept(order: OrderVO) {
+  try {
+    await showConfirmDialog({
+      title: '确认接单',
+      message: `确认接收老人「${order.elderName}」的「${order.serviceItemName}」上门服务任务吗？`,
+      confirmButtonText: '确认接单',
+      cancelButtonText: '暂不接单',
+    });
+  } catch {
+    return;
+  }
+  await acceptDispatchApi(order.id);
+  showSuccessToast('接单成功，请按约定时间上门签到');
+  activeTab.value = 'IN_SERVICE';
+  await fetchTasks();
+}
+
+function openRejectPopup(order: OrderVO) {
+  rejectTarget.value = order;
+  rejectReason.value = '';
+  rejectPopupVisible.value = true;
+}
+
+async function confirmReject() {
+  if (!rejectTarget.value) return;
+  const reason = rejectReason.value.trim();
+  if (!reason) {
+    showFailToast('请填写拒单原因');
+    return;
+  }
+  rejectSubmitting.value = true;
+  try {
+    await rejectDispatchApi(rejectTarget.value.id, { rejectReason: reason });
+    showSuccessToast('已拒单并退回社区重新派单');
+    rejectPopupVisible.value = false;
+    await fetchTasks();
+  } finally {
+    rejectSubmitting.value = false;
+  }
+}
+
+function requestCheckInLocation() {
+  geoCoords.lng = undefined;
+  geoCoords.lat = undefined;
+  if (!navigator.geolocation) {
+    geoStatus.value = 'unavailable';
+    return;
+  }
+  geoStatus.value = 'locating';
+  navigator.geolocation.getCurrentPosition(
+    (pos) => {
+      geoCoords.lng = Number(pos.coords.longitude.toFixed(7));
+      geoCoords.lat = Number(pos.coords.latitude.toFixed(7));
+      geoStatus.value = 'ok';
+    },
+    () => {
+      geoCoords.lng = undefined;
+      geoCoords.lat = undefined;
+      geoStatus.value = 'unavailable';
+    },
+    { enableHighAccuracy: true, timeout: 5000, maximumAge: 60000 },
+  );
+}
+
+function openCheckInPopup(order: OrderVO) {
+  checkInTarget.value = order;
+  uploaderFiles.value = [];
+  checkInPhotoKey.value = '';
+  checkInPopupVisible.value = true;
+  requestCheckInLocation();
+}
+
+async function handlePhotoAfterRead(items: UploaderFileListItem | UploaderFileListItem[]) {
+  const item = Array.isArray(items) ? items[0] : items;
+  if (!item?.file) return;
+  item.status = 'uploading';
+  item.message = '上传中...';
+  checkInPhotoKey.value = '';
+  try {
+    const res = await uploadPhotoApi(item.file);
+    checkInPhotoKey.value = res.data.fileKey;
+    item.status = 'done';
+    item.message = '';
+  } catch {
+    item.status = 'failed';
+    item.message = '上传失败';
+    checkInPhotoKey.value = '';
+  }
+}
+
+function handlePhotoRemove() {
+  checkInPhotoKey.value = '';
+}
+
+async function confirmCheckIn() {
+  if (!checkInTarget.value) return;
+  if (!checkInPhotoKey.value) {
+    showFailToast('请上传签到照片');
+    return;
+  }
+  checkInSubmitting.value = true;
+  try {
+    await checkInOrderApi(checkInTarget.value.id, {
+      checkInPhotoKey: checkInPhotoKey.value,
+      lng: geoCoords.lng,
+      lat: geoCoords.lat,
+    });
+    showSuccessToast('上门签到成功，已进入服务中');
+    checkInPopupVisible.value = false;
+    await fetchTasks();
+  } finally {
+    checkInSubmitting.value = false;
+  }
+}
+
+function openSubmitPopup(order: OrderVO) {
+  submitTarget.value = order;
+  submitForm.serviceSummary = '';
+  submitForm.abnormalNote = '';
+  submitPopupVisible.value = true;
+}
+
+async function confirmSubmitExecution() {
+  if (!submitTarget.value) return;
+  const summary = submitForm.serviceSummary.trim();
+  if (summary.length < 10) {
+    showFailToast('请填写不少于 10 个字的服务总结');
+    return;
+  }
+  submitSubmitting.value = true;
+  try {
+    const res = await submitOrderExecutionApi(submitTarget.value.id, {
+      serviceSummary: summary,
+      abnormalNote: submitForm.abnormalNote.trim() || undefined,
+    });
+    const mins = res.data.serviceMinutes ?? 0;
+    showSuccessToast(`完工记录已提交（约 ${mins} 分钟），待用户确认`);
+    submitPopupVisible.value = false;
+    activeTab.value = 'PENDING_CONFIRM';
+    await fetchTasks();
+  } finally {
+    submitSubmitting.value = false;
+  }
+}
+
+onMounted(fetchTasks);
+</script>
+
+<template>
+  <div class="staff-tasks-page">
+    <section class="tabs-wrap elder-card">
+      <van-tabs
+        v-model:active="activeTab"
+        color="#0f766e"
+        title-active-color="#0f766e"
+        @change="fetchTasks"
+      >
+        <van-tab title="待接单" name="DISPATCHED" />
+        <van-tab title="服务中" name="IN_SERVICE" />
+        <van-tab title="待确认" name="PENDING_CONFIRM" />
+      </van-tabs>
+    </section>
+
+    <van-skeleton title :row="5" :loading="loading">
+      <div v-if="taskList.length === 0" class="elder-card empty-card">
+        <van-empty description="今日暂无待服务订单" />
+        <van-button plain type="primary" round size="small" @click="fetchTasks">
+          刷新列表
+        </van-button>
+      </div>
+
+      <div v-else class="task-list">
+        <article v-for="item in taskList" :key="item.id" class="elder-card task-card">
+          <div class="card-head" @click="goDetail(item.id)">
+            <span class="order-no">{{ item.orderNo }}</span>
+            <van-tag :type="tagType(item.orderStatus)" size="medium">
+              {{ OrderStatusLabelMap[item.orderStatus] ?? item.orderStatus }}
+            </van-tag>
+          </div>
+
+          <div class="card-body" @click="goDetail(item.id)">
+            <div class="service-title">{{ item.serviceItemName }}</div>
+            <div class="meta-row">
+              <span class="meta-label">服务老人</span>
+              <span class="meta-value strong">{{ item.elderName }}</span>
+            </div>
+            <div class="meta-row">
+              <span class="meta-label">预约时间</span>
+              <span class="meta-value">
+                {{ item.appointmentDate }} ·
+                {{ ShiftSlotLabelMap[item.appointmentSlot] ?? item.appointmentSlot }}
+              </span>
+            </div>
+            <div class="meta-row">
+              <span class="meta-label">上门地址</span>
+              <span class="meta-value">{{ item.serviceAddress }}</span>
+            </div>
+            <div class="meta-row">
+              <span class="meta-label">联系电话</span>
+              <span class="meta-value">{{ item.contactPhone }}</span>
+            </div>
+          </div>
+
+          <div class="card-actions">
+            <van-button plain size="small" round @click="goDetail(item.id)">
+              查看详情
+            </van-button>
+
+            <template v-if="item.orderStatus === OrderStatus.DISPATCHED">
+              <van-button plain type="danger" size="small" round @click="openRejectPopup(item)">
+                拒单
+              </van-button>
+              <van-button type="primary" size="small" round @click="handleAccept(item)">
+                接单
+              </van-button>
+            </template>
+
+            <van-button
+              v-else-if="item.orderStatus === OrderStatus.ACCEPTED"
+              type="primary"
+              size="small"
+              round
+              @click="openCheckInPopup(item)"
+            >
+              上门签到
+            </van-button>
+
+            <van-button
+              v-else-if="item.orderStatus === OrderStatus.IN_SERVICE"
+              type="success"
+              size="small"
+              round
+              @click="openSubmitPopup(item)"
+            >
+              完工提交
+            </van-button>
+          </div>
+        </article>
+      </div>
+    </van-skeleton>
+
+    <!-- 拒单原因底部弹窗 -->
+    <van-popup v-model:show="rejectPopupVisible" position="bottom" round closeable>
+      <div class="sheet-wrap">
+        <h3 class="sheet-title">填写拒单原因</h3>
+        <p v-if="rejectTarget" class="sheet-sub">
+          {{ rejectTarget.orderNo }} · {{ rejectTarget.elderName }}（{{ rejectTarget.serviceItemName }}）
+        </p>
+        <textarea
+          v-model="rejectReason"
+          rows="3"
+          maxlength="255"
+          placeholder="请输入拒单原因，提交后将退回社区重新派单"
+          class="sheet-textarea"
+        />
+        <div class="sheet-actions">
+          <van-button block round @click="rejectPopupVisible = false">取消</van-button>
+          <van-button
+            type="danger"
+            block
+            round
+            :loading="rejectSubmitting"
+            @click="confirmReject"
+          >
+            确认拒单
+          </van-button>
+        </div>
+      </div>
+    </van-popup>
+
+    <!-- 上门签到凭证底部弹窗（拍照必填 + 5秒定位可选） -->
+    <van-popup v-model:show="checkInPopupVisible" position="bottom" round closeable>
+      <div class="sheet-wrap">
+        <h3 class="sheet-title">上门签到凭证</h3>
+        <p v-if="checkInTarget" class="sheet-sub">
+          {{ checkInTarget.orderNo }} · {{ checkInTarget.elderName }}（{{ checkInTarget.serviceAddress }}）
+        </p>
+
+        <div class="proof-block">
+          <label class="field-label">现场签到照片（必填，支持 jpg/png/webp，≤ 5MB）</label>
+          <van-uploader
+            v-model="uploaderFiles"
+            :max-count="1"
+            capture="environment"
+            accept="image/jpeg,image/png,image/webp"
+            :after-read="handlePhotoAfterRead"
+            @delete="handlePhotoRemove"
+          />
+        </div>
+
+        <div class="geo-status-bar">
+          <span v-if="geoStatus === 'locating'" class="geo-text">正在获取当前定位（5 秒超时自动跳过）...</span>
+          <span v-else-if="geoStatus === 'ok'" class="geo-text ok">
+            已获取定位：{{ geoCoords.lng }}, {{ geoCoords.lat }}
+          </span>
+          <span v-else class="geo-text warn">
+            未获取定位（仍可直接拍照完成签到）
+          </span>
+          <van-button plain size="mini" round @click="requestCheckInLocation">重新定位</van-button>
+        </div>
+
+        <div class="sheet-actions">
+          <van-button block round @click="checkInPopupVisible = false">取消</van-button>
+          <van-button
+            type="primary"
+            block
+            round
+            :loading="checkInSubmitting"
+            :disabled="!checkInPhotoKey"
+            @click="confirmCheckIn"
+          >
+            确认上门签到
+          </van-button>
+        </div>
+      </div>
+    </van-popup>
+
+    <!-- 完工提交底部弹窗 -->
+    <van-popup v-model:show="submitPopupVisible" position="bottom" round closeable>
+      <div class="sheet-wrap">
+        <h3 class="sheet-title">提交服务完工总结</h3>
+        <p v-if="submitTarget" class="sheet-sub">
+          {{ submitTarget.orderNo }} · {{ submitTarget.elderName }}（{{ submitTarget.serviceItemName }}）
+        </p>
+        <label class="field-label">服务总结（必填，不少于 10 个字）</label>
+        <textarea
+          v-model="submitForm.serviceSummary"
+          rows="4"
+          maxlength="1000"
+          placeholder="请如实记录服务内容、照护细节与老人当前状态"
+          class="sheet-textarea"
+        />
+        <label class="field-label">异常说明（选填）</label>
+        <textarea
+          v-model="submitForm.abnormalNote"
+          rows="2"
+          maxlength="500"
+          placeholder="如发现居家安全隐患或身体异常请备注"
+          class="sheet-textarea"
+        />
+        <div class="sheet-actions">
+          <van-button block round @click="submitPopupVisible = false">取消</van-button>
+          <van-button
+            type="primary"
+            block
+            round
+            :loading="submitSubmitting"
+            @click="confirmSubmitExecution"
+          >
+            确认完工提交
+          </van-button>
+        </div>
+      </div>
+    </van-popup>
+  </div>
+</template>
+
+<style scoped>
+.staff-tasks-page {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.tabs-wrap {
+  padding: 0.25rem 0.4rem;
+}
+
+.empty-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-bottom: 1.4rem;
+}
+
+.task-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.task-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding-bottom: 0.55rem;
+  border-bottom: 1px solid var(--elder-border);
+  cursor: pointer;
+}
+
+.order-no {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--elder-text-secondary);
+}
+
+.card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.42rem;
+  cursor: pointer;
+}
+
+.service-title {
+  font-size: var(--elder-scale-title);
+  font-weight: 700;
+  color: var(--elder-text-primary);
+  margin-bottom: 0.1rem;
+}
+
+.meta-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  font-size: var(--elder-scale-body);
+}
+
+.meta-label {
+  color: var(--elder-text-secondary);
+  flex-shrink: 0;
+}
+
+.meta-value {
+  color: var(--elder-text-primary);
+  text-align: right;
+  word-break: break-word;
+}
+
+.meta-value.strong {
+  font-weight: 700;
+}
+
+.card-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding-top: 0.55rem;
+  border-top: 1px dashed var(--elder-border);
+}
+
+.sheet-wrap {
+  padding: 1.25rem 1rem 1.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.sheet-title {
+  margin: 0;
+  font-size: var(--elder-scale-title);
+  font-weight: 700;
+  color: var(--elder-text-primary);
+}
+
+.sheet-sub {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--elder-text-secondary);
+}
+
+.field-label {
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: var(--elder-text-primary);
+}
+
+.sheet-textarea {
+  width: 100%;
+  padding: 0.7rem 0.8rem;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 10px;
+  font-size: var(--elder-scale-body);
+  color: var(--elder-text-primary);
+  resize: vertical;
+  box-sizing: border-box;
+}
+
+.sheet-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.65rem;
+  margin-top: 0.25rem;
+}
+
+.proof-block {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.geo-status-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.55rem 0.75rem;
+  border-radius: 10px;
+  background-color: #f8fafc;
+  font-size: 0.88rem;
+}
+
+.geo-text {
+  color: var(--elder-text-secondary);
+}
+
+.geo-text.ok {
+  color: #15803d;
+  font-weight: 600;
+}
+
+.geo-text.warn {
+  color: #b45309;
+  font-weight: 600;
+}
+</style>

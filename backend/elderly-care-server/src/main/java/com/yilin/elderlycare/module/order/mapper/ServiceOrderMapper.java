@@ -86,4 +86,35 @@ public interface ServiceOrderMapper extends BaseMapper<ServiceOrder> {
               AND dispatch_status IN ('PENDING_ACCEPT', 'ACCEPTED')
             """)
     int cancelActiveDispatchesByOrderId(@Param("orderId") Long orderId);
+
+    /**
+     * 派单超时条件回退订单状态（仅当订单仍为 DISPATCHED 时退回 PENDING_DISPATCH）
+     */
+    @Update("""
+            UPDATE service_order
+            SET order_status = 'PENDING_DISPATCH',
+                version = version + 1,
+                update_time = NOW()
+            WHERE id = #{orderId}
+              AND order_status = 'DISPATCHED'
+              AND deleted = 0
+            """)
+    int revertDispatchedOrderToPending(@Param("orderId") Long orderId);
+
+    /**
+     * 查询指定社区在用的 STAFF 用户 ID 列表（用于审核超时提醒推送）
+     */
+    @Select("""
+            SELECT DISTINCT u.id
+            FROM sys_user u
+            INNER JOIN sys_user_role ur ON u.id = ur.user_id
+            INNER JOIN sys_role r ON ur.role_id = r.id
+            WHERE u.community_id = #{communityId}
+              AND u.status = 1
+              AND u.deleted = 0
+              AND r.role_code = 'STAFF'
+              AND r.status = 1
+              AND r.deleted = 0
+            """)
+    List<Long> selectCommunityStaffUserIds(@Param("communityId") Long communityId);
 }

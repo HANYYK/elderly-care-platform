@@ -27,3 +27,14 @@ deploy/.env
 # 工具工程独立依赖
 tools/screenshot/node_modules/
 tools/diagram/node_modules/
+
+# 本地文件上传目录
+uploads/
+backend/elderly-care-server/uploads/
+
+# 临时产物与本地工具目录
+output/
+.workbuddy/
+template.doc
+template.txt
+*.tmp

@@ -5,6 +5,7 @@ import com.yilin.elderlycare.common.entity.BaseEntity;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 /**
@@ -41,4 +42,13 @@ public class ServiceExecutionRecord extends BaseEntity {
 
     /** 用户确认完成时间 */
     private LocalDateTime confirmedAt;
+
+    /** 上门签到照片访问路径（相对接口路径 /api/v1/files/{key}） */
+    private String checkInPhotoUrl;
+
+    /** 签到经度（可选） */
+    private BigDecimal checkInLng;
+
+    /** 签到纬度（可选） */
+    private BigDecimal checkInLat;
 }

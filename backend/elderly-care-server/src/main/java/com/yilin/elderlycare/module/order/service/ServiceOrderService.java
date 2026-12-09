@@ -247,6 +247,34 @@ public class ServiceOrderService {
         if (query.getDateTo() != null) {
             wrapper.le(ServiceOrder::getAppointmentDate, query.getDateTo());
         }
+
+        // 仅对 STAFF 生效：在服务端按本人绑定的服务人员档案与有效派单记录过滤，避免前端过滤造成越权暴露
+        if (Boolean.TRUE.equals(query.getAssignedToMe())
+                && !isAdmin(loginUser)
+                && hasRole(loginUser, RoleCode.STAFF)) {
+            ServiceStaff selfStaff = serviceStaffMapper.selectOne(
+                    new LambdaQueryWrapper<ServiceStaff>()
+                            .eq(ServiceStaff::getUserId, loginUser.getUserId())
+                            .last("LIMIT 1"));
+            if (selfStaff == null) {
+                wrapper.apply("1 = 0");
+                return wrapper;
+            }
+            List<Long> assignedOrderIds = orderDispatchMapper.selectList(
+                            new LambdaQueryWrapper<OrderDispatch>()
+                                    .eq(OrderDispatch::getStaffId, selfStaff.getId())
+                                    .in(OrderDispatch::getDispatchStatus, List.of("PENDING_ACCEPT", "ACCEPTED")))
+                    .stream()
+                    .map(OrderDispatch::getOrderId)
+                    .filter(Objects::nonNull)
+                    .distinct()
+                    .toList();
+            if (assignedOrderIds.isEmpty()) {
+                wrapper.apply("1 = 0");
+                return wrapper;
+            }
+            wrapper.in(ServiceOrder::getId, assignedOrderIds);
+        }
         return wrapper;
     }
 

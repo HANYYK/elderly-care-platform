@@ -5,6 +5,8 @@ import com.yilin.elderlycare.common.api.ResultCode;
 import com.yilin.elderlycare.common.constant.OrderStatus;
 import com.yilin.elderlycare.common.constant.RoleCode;
 import com.yilin.elderlycare.common.exception.BusinessException;
+import com.yilin.elderlycare.module.file.service.FileStorageService;
+import com.yilin.elderlycare.module.order.dto.CheckInRequest;
 import com.yilin.elderlycare.module.order.dto.ExecutionRecordVO;
 import com.yilin.elderlycare.module.order.dto.SubmitExecutionRequest;
 import com.yilin.elderlycare.module.order.entity.OrderDispatch;
@@ -24,6 +26,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -36,14 +39,20 @@ import java.util.Objects;
 @RequiredArgsConstructor
 public class ExecutionRecordService {
 
+    private static final BigDecimal LNG_MIN = new BigDecimal("-180");
+    private static final BigDecimal LNG_MAX = new BigDecimal("180");
+    private static final BigDecimal LAT_MIN = new BigDecimal("-90");
+    private static final BigDecimal LAT_MAX = new BigDecimal("90");
+
     private final ServiceOrderMapper serviceOrderMapper;
     private final OrderDispatchMapper orderDispatchMapper;
     private final ServiceExecutionRecordMapper executionRecordMapper;
     private final ServiceStaffMapper serviceStaffMapper;
     private final SysUserMapper sysUserMapper;
+    private final FileStorageService fileStorageService;
 
     @Transactional(rollbackFor = Exception.class)
-    public ExecutionRecordVO checkIn(Long orderId, LoginUser loginUser) {
+    public ExecutionRecordVO checkIn(Long orderId, CheckInRequest request, LoginUser loginUser) {
         ServiceOrder order = serviceOrderMapper.selectById(orderId);
         if (order == null) {
             throw new BusinessException(ResultCode.NOT_FOUND, "服务订单不存在");
@@ -73,11 +82,21 @@ public class ExecutionRecordService {
 
         checkExecutorPermission(order, acceptedDispatch.getStaffId(), loginUser);
 
+        // 校验服务签到凭证：照片必填，经纬度可选但须在合法范围内（不做地理围栏比对）
+        if (request == null || !StringUtils.hasText(request.getCheckInPhotoKey())) {
+            throw new BusinessException(ResultCode.BAD_REQUEST, "请上传签到照片");
+        }
+        String normalizedPhotoKey = fileStorageService.requireExistingFileKey(request.getCheckInPhotoKey());
+        validateCoordinates(request.getLng(), request.getLat());
+
         LocalDateTime now = LocalDateTime.now();
         ServiceExecutionRecord record = new ServiceExecutionRecord();
         record.setOrderId(orderId);
         record.setStaffId(acceptedDispatch.getStaffId());
         record.setCheckInTime(now);
+        record.setCheckInPhotoUrl(FileStorageService.FILE_URL_PREFIX + normalizedPhotoKey);
+        record.setCheckInLng(request.getLng());
+        record.setCheckInLat(request.getLat());
         record.setExecStatus("IN_PROGRESS");
 
         try {
@@ -225,9 +244,25 @@ public class ExecutionRecordService {
         vo.setConfirmedByUserId(record.getConfirmedByUserId());
         vo.setConfirmedByName(confirmedByName);
         vo.setConfirmedAt(record.getConfirmedAt());
+        vo.setCheckInPhotoUrl(record.getCheckInPhotoUrl());
+        if (StringUtils.hasText(record.getCheckInPhotoUrl())
+                && record.getCheckInPhotoUrl().startsWith(FileStorageService.FILE_URL_PREFIX)) {
+            vo.setCheckInPhotoKey(record.getCheckInPhotoUrl().substring(FileStorageService.FILE_URL_PREFIX.length()));
+        }
+        vo.setCheckInLng(record.getCheckInLng());
+        vo.setCheckInLat(record.getCheckInLat());
         vo.setCreateTime(record.getCreateTime());
         vo.setUpdateTime(record.getUpdateTime());
         return vo;
+    }
+
+    private void validateCoordinates(BigDecimal lng, BigDecimal lat) {
+        if (lng != null && (lng.compareTo(LNG_MIN) < 0 || lng.compareTo(LNG_MAX) > 0)) {
+            throw new BusinessException(ResultCode.BAD_REQUEST, "签到经度超出合法范围（-180 至 180）");
+        }
+        if (lat != null && (lat.compareTo(LAT_MIN) < 0 || lat.compareTo(LAT_MAX) > 0)) {
+            throw new BusinessException(ResultCode.BAD_REQUEST, "签到纬度超出合法范围（-90 至 90）");
+        }
     }
 
     private boolean isAdmin(LoginUser loginUser) {

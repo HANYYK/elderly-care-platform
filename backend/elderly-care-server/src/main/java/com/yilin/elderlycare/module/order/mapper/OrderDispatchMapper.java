@@ -3,10 +3,30 @@ package com.yilin.elderlycare.module.order.mapper;
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.yilin.elderlycare.module.order.entity.OrderDispatch;
 import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Update;
+
+import java.time.LocalDateTime;
 
 /**
  * 服务订单派单记录 Mapper
  */
 @Mapper
 public interface OrderDispatchMapper extends BaseMapper<OrderDispatch> {
+
+    /**
+     * 派单超时原子条件回退（仅当仍为 PENDING_ACCEPT 时置为 REASSIGNED，保障定时任务幂等与并发安全）
+     */
+    @Update("""
+            UPDATE order_dispatch
+            SET dispatch_status = 'REASSIGNED',
+                responded_at = #{respondedAt},
+                reject_reason = '派单超时未响应',
+                update_time = NOW()
+            WHERE id = #{dispatchId}
+              AND dispatch_status = 'PENDING_ACCEPT'
+              AND deleted = 0
+            """)
+    int markDispatchTimeoutReassigned(@Param("dispatchId") Long dispatchId,
+                                      @Param("respondedAt") LocalDateTime respondedAt);
 }

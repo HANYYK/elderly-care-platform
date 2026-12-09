@@ -2,6 +2,7 @@ package com.yilin.elderlycare.module.order.dto;
 
 import lombok.Data;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 /**
@@ -23,6 +24,10 @@ public class ExecutionRecordVO {
     private Long confirmedByUserId;
     private String confirmedByName;
     private LocalDateTime confirmedAt;
+    private String checkInPhotoUrl;
+    private String checkInPhotoKey;
+    private BigDecimal checkInLng;
+    private BigDecimal checkInLat;
     private LocalDateTime createTime;
     private LocalDateTime updateTime;
 }

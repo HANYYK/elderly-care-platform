@@ -1,19 +1,22 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { showConfirmDialog, showFailToast, showSuccessToast } from 'vant';
+import { showConfirmDialog, showFailToast, showImagePreview, showSuccessToast } from 'vant';
 import {
   OrderStatusLabelMap,
   ServiceCategoryLabelMap,
   ShiftSlotLabelMap,
   type EvaluationVO,
+  type ExecutionRecordVO,
   type OrderDetailVO,
 } from '@shared/index';
+import { fetchAuthorizedFileBlobUrl } from '@/api/file';
 import {
   cancelOrderApi,
   confirmOrderApi,
   getOrderDetailApi,
   getOrderEvaluationApi,
+  getOrderExecutionApi,
   submitEvaluationApi,
 } from '@/api/order';
 
@@ -22,6 +25,8 @@ const router = useRouter();
 
 const loading = ref(false);
 const detail = ref<OrderDetailVO | null>(null);
+const execution = ref<ExecutionRecordVO | null>(null);
+const checkInPhotoBlobUrl = ref('');
 const evaluation = ref<EvaluationVO | null>(null);
 const cancelDialogOpen = ref(false);
 const cancelSubmitting = ref(false);
@@ -45,16 +50,40 @@ const canCancel = computed(() => {
 const canConfirm = computed(() => detail.value?.orderStatus === 'PENDING_CONFIRM');
 const canEvaluate = computed(() => detail.value?.orderStatus === 'COMPLETED');
 
+function revokeCheckInPhoto() {
+  if (checkInPhotoBlobUrl.value) {
+    URL.revokeObjectURL(checkInPhotoBlobUrl.value);
+    checkInPhotoBlobUrl.value = '';
+  }
+}
+
+function previewCheckInPhoto() {
+  if (checkInPhotoBlobUrl.value) {
+    showImagePreview([checkInPhotoBlobUrl.value]);
+  }
+}
+
 async function fetchDetail() {
   if (!orderId.value) return;
   loading.value = true;
   try {
-    const [detailRes, evalRes] = await Promise.all([
+    const [detailRes, execRes, evalRes] = await Promise.all([
       getOrderDetailApi(orderId.value),
+      getOrderExecutionApi(orderId.value),
       getOrderEvaluationApi(orderId.value),
     ]);
     detail.value = detailRes.data;
+    execution.value = execRes.data;
     evaluation.value = evalRes.data;
+    revokeCheckInPhoto();
+    const photoRef = execRes.data?.checkInPhotoUrl || execRes.data?.checkInPhotoKey;
+    if (photoRef) {
+      try {
+        checkInPhotoBlobUrl.value = await fetchAuthorizedFileBlobUrl(photoRef);
+      } catch {
+        checkInPhotoBlobUrl.value = '';
+      }
+    }
   } finally {
     loading.value = false;
   }
@@ -118,6 +147,7 @@ async function submitCancel() {
 }
 
 onMounted(fetchDetail);
+onBeforeUnmount(revokeCheckInPhoto);
 </script>
 
 <template>
@@ -190,6 +220,34 @@ onMounted(fetchDetail);
           <div v-if="detail.cancelReason" class="kv-row">
             <span class="kv-key">取消原因</span>
             <span class="kv-val danger">{{ detail.cancelReason }}</span>
+          </div>
+        </section>
+
+        <section v-if="execution" class="elder-card info-card">
+          <h2 class="card-heading">上门服务签到凭证</h2>
+          <div class="kv-row">
+            <span class="kv-key">服务人员</span>
+            <span class="kv-val strong">{{ execution.staffName }}</span>
+          </div>
+          <div class="kv-row">
+            <span class="kv-key">签到时间</span>
+            <span class="kv-val">{{ execution.checkInTime || '-' }}</span>
+          </div>
+          <div v-if="execution.checkOutTime" class="kv-row">
+            <span class="kv-key">完工时间</span>
+            <span class="kv-val">{{ execution.checkOutTime }}</span>
+          </div>
+          <div v-if="checkInPhotoBlobUrl" class="proof-photo-box">
+            <van-image
+              :src="checkInPhotoBlobUrl"
+              width="132"
+              height="132"
+              fit="cover"
+              radius="10"
+              class="proof-photo-img"
+              @click="previewCheckInPhoto"
+            />
+            <span class="proof-photo-tip">点击照片查看大图</span>
           </div>
         </section>
 
@@ -471,5 +529,23 @@ onMounted(fetchDetail);
 .eval-meta {
   font-size: 0.85rem;
   color: var(--elder-text-muted);
+}
+
+.proof-photo-box {
+  margin-top: 0.4rem;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.3rem;
+}
+
+.proof-photo-img {
+  cursor: pointer;
+  border: 1px solid var(--elder-border);
+}
+
+.proof-photo-tip {
+  font-size: 0.85rem;
+  color: var(--elder-text-secondary);
 }
 </style>

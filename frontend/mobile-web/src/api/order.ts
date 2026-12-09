@@ -1,14 +1,18 @@
 import type {
+  CheckInRequest,
   ConfirmOrderRequest,
+  DispatchRejectRequest,
   ElderProfileVO,
   EvaluationCreateRequest,
   EvaluationVO,
+  ExecutionRecordVO,
   OrderCancelRequest,
   OrderCreateRequest,
   OrderDetailVO,
   OrderQueryParams,
   OrderVO,
   PageResult,
+  SubmitExecutionRequest,
 } from '@shared/index';
 import { http } from './http';
 
@@ -44,4 +48,24 @@ export function submitEvaluationApi(id: number, data: EvaluationCreateRequest) {
 
 export function getOrderEvaluationApi(id: number) {
   return http.get<EvaluationVO | null>(`/orders/${id}/evaluation`);
+}
+
+export function acceptDispatchApi(id: number) {
+  return http.post<void>(`/orders/${id}/dispatch/accept`);
+}
+
+export function rejectDispatchApi(id: number, data: DispatchRejectRequest) {
+  return http.post<void>(`/orders/${id}/dispatch/reject`, data);
+}
+
+export function checkInOrderApi(id: number, data: CheckInRequest) {
+  return http.post<ExecutionRecordVO>(`/orders/${id}/execution/check-in`, data);
+}
+
+export function submitOrderExecutionApi(id: number, data: SubmitExecutionRequest) {
+  return http.post<ExecutionRecordVO>(`/orders/${id}/execution/submit`, data);
+}
+
+export function getOrderExecutionApi(id: number) {
+  return http.get<ExecutionRecordVO | null>(`/orders/${id}/execution`);
 }

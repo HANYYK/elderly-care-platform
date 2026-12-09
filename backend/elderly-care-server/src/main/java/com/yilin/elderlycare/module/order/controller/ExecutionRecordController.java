@@ -38,7 +38,7 @@ public class ExecutionRecordController {
     public Result<ExecutionRecordVO> checkIn(@PathVariable Long orderId,
                                              @Valid @RequestBody(required = false) CheckInRequest request,
                                              @AuthenticationPrincipal LoginUser loginUser) {
-        return Result.success("上门签到成功", executionRecordService.checkIn(orderId, loginUser));
+        return Result.success("上门签到成功", executionRecordService.checkIn(orderId, request, loginUser));
     }
 
     @Operation(summary = "服务人员提交完工总结")

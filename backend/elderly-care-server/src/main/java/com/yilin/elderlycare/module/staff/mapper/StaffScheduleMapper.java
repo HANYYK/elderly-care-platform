@@ -101,4 +101,23 @@ public interface StaffScheduleMapper extends BaseMapper<StaffSchedule> {
               AND booked_orders > 0
             """)
     int decrementBookedOrdersAtomically(@Param("scheduleId") Long scheduleId);
+
+    /**
+     * 按社区分批关闭过期且无占单的空闲排班（单次上限 limit 条，默认 500）
+     */
+    @Update("""
+            UPDATE staff_schedule
+            SET schedule_status = 'OFF',
+                version = version + 1,
+                update_time = NOW()
+            WHERE community_id = #{communityId}
+              AND work_date < #{today}
+              AND schedule_status = 'AVAILABLE'
+              AND booked_orders = 0
+              AND deleted = 0
+            LIMIT #{limit}
+            """)
+    int closeExpiredIdleSchedulesByCommunity(@Param("communityId") Long communityId,
+                                             @Param("today") LocalDate today,
+                                             @Param("limit") int limit);
 }

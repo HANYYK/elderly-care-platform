@@ -15,7 +15,7 @@ function handleBack() {
   if (window.history.length > 1) {
     router.back();
   } else {
-    router.replace('/home');
+    router.replace(authStore.defaultRoutePath);
   }
 }
 
@@ -54,7 +54,26 @@ function handleToggleText() {
       <router-view />
     </main>
 
-    <van-tabbar route fixed safe-area-inset-bottom active-color="#0f766e" inactive-color="#4b5563">
+    <van-tabbar
+      v-if="authStore.isStaff"
+      route
+      fixed
+      safe-area-inset-bottom
+      active-color="#0f766e"
+      inactive-color="#4b5563"
+    >
+      <van-tabbar-item replace to="/staff/tasks" icon="todo-list-o">待服务</van-tabbar-item>
+      <van-tabbar-item replace to="/staff/profile" icon="user-o">我的</van-tabbar-item>
+    </van-tabbar>
+
+    <van-tabbar
+      v-else
+      route
+      fixed
+      safe-area-inset-bottom
+      active-color="#0f766e"
+      inactive-color="#4b5563"
+    >
       <van-tabbar-item replace to="/home" icon="wap-home-o">首页</van-tabbar-item>
       <van-tabbar-item replace to="/services" icon="apps-o">服务分类</van-tabbar-item>
       <van-tabbar-item replace to="/orders" icon="orders-o">我的订单</van-tabbar-item>

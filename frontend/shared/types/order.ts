@@ -105,8 +105,23 @@ export interface ExecutionRecordVO {
   confirmedByUserId: number | null;
   confirmedByName: string | null;
   confirmedAt: string | null;
+  checkInPhotoUrl?: string | null;
+  checkInPhotoKey?: string | null;
+  checkInLng?: number | null;
+  checkInLat?: number | null;
   createTime?: string;
   updateTime?: string;
+}
+
+export interface FileUploadVO {
+  fileKey: string;
+}
+
+export interface CheckInRequest {
+  checkInPhotoKey: string;
+  lng?: number;
+  lat?: number;
+  remark?: string;
 }
 
 export interface SubmitExecutionRequest {
@@ -159,6 +174,7 @@ export interface OrderQueryParams {
   dateFrom?: string;
   dateTo?: string;
   communityId?: number;
+  assignedToMe?: boolean;
 }
 
 export interface OrderCancelRequest {

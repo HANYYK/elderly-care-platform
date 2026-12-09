@@ -81,4 +81,7 @@ export const http = {
   delete<T>(url: string, config?: AxiosRequestConfig): Promise<Result<T>> {
     return service.delete(url, config);
   },
+  getBlob(url: string, config?: AxiosRequestConfig): Promise<Blob> {
+    return service.get(url, { ...config, responseType: 'blob' }) as unknown as Promise<Blob>;
+  },
 };

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { showSuccessToast } from 'vant';
+import { showFailToast, showSuccessToast } from 'vant';
 import { useMobileAuthStore } from '@/stores/auth';
 
 const route = useRoute();
@@ -31,9 +31,21 @@ async function handleSubmit() {
       username: form.username.trim(),
       password: form.password,
     });
+    if (authStore.isAdmin) {
+      await authStore.logout();
+      errorHint.value = '请使用管理后台';
+      showFailToast('请使用管理后台');
+      return;
+    }
     showSuccessToast('登录成功');
-    const redirect = (route.query.redirect as string) || '/home';
-    await router.replace(redirect);
+    const redirect = (route.query.redirect as string) || '';
+    if (authStore.isStaff) {
+      await router.replace(redirect.startsWith('/staff') ? redirect : '/staff/tasks');
+    } else {
+      await router.replace(
+        redirect && !redirect.startsWith('/staff') && redirect !== '/login' ? redirect : '/home',
+      );
+    }
   } catch (err) {
     errorHint.value = err instanceof Error ? err.message : '登录失败，请核对账号和密码';
   } finally {

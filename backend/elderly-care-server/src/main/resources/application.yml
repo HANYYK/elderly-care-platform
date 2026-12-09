@@ -9,6 +9,10 @@ spring:
   jackson:
     date-format: yyyy-MM-dd HH:mm:ss
     time-zone: Asia/Shanghai
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 6MB
 
 mybatis-plus:
   mapper-locations: classpath*:/mapper/**/*.xml
@@ -47,3 +51,14 @@ app:
     expiration-seconds: ${JWT_EXPIRATION_SECONDS:7200}
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174}
+  upload:
+    # 生产环境请通过 APP_UPLOAD_DIR 环境变量指定持久化挂载目录
+    dir: ${APP_UPLOAD_DIR:./uploads}
+  schedule:
+    enabled: ${APP_SCHEDULE_ENABLED:true}
+    review-timeout-hours: ${APP_SCHEDULE_REVIEW_TIMEOUT_HOURS:24}
+    dispatch-timeout-hours: ${APP_SCHEDULE_DISPATCH_TIMEOUT_HOURS:2}
+    # 每 10 分钟扫描一次超时待审核与超时待接单；每天 02:00 清理过期空闲排班
+    review-timeout-cron: ${APP_SCHEDULE_REVIEW_TIMEOUT_CRON:0 */10 * * * ?}
+    dispatch-timeout-cron: ${APP_SCHEDULE_DISPATCH_TIMEOUT_CRON:0 */10 * * * ?}
+    expired-schedule-cron: ${APP_SCHEDULE_EXPIRED_SCHEDULE_CRON:0 0 2 * * ?}

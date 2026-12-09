@@ -1,22 +1,36 @@
 package com.yilin.elderlycare;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.yilin.elderlycare.module.file.service.FileStorageService;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.transaction.annotation.Transactional;
 
+import javax.imageio.ImageIO;
+import java.awt.Color;
+import java.awt.Graphics2D;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.greaterThanOrEqualTo;
 import static org.hamcrest.Matchers.notNullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -33,6 +47,22 @@ class ExecutionIntegrationTest {
 
     @Autowired
     private ObjectMapper objectMapper;
+
+    @Autowired
+    private FileStorageService fileStorageService;
+
+    private final List<Path> uploadedTempFiles = new ArrayList<>();
+
+    @AfterEach
+    void cleanupUploadedTempFiles() {
+        for (Path p : uploadedTempFiles) {
+            try {
+                Files.deleteIfExists(p);
+            } catch (Exception ignored) {
+            }
+        }
+        uploadedTempFiles.clear();
+    }
 
     @Test
     @Transactional
@@ -60,9 +90,12 @@ class ExecutionIntegrationTest {
                         .header("Authorization", "Bearer " + worker01Token))
                 .andExpect(status().isForbidden());
 
-        // worker02 签到成功 → 执行记录 IN_PROGRESS，订单 IN_SERVICE
+        // worker02 上传签到凭证照片并签到成功 → 执行记录 IN_PROGRESS，订单 IN_SERVICE
+        String photoKey = uploadTestPhoto(worker02Token);
         mockMvc.perform(post("/api/v1/orders/3/execution/check-in")
-                        .header("Authorization", "Bearer " + worker02Token))
+                        .header("Authorization", "Bearer " + worker02Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("checkInPhotoKey", photoKey))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.execStatus").value("IN_PROGRESS"))
                 .andExpect(jsonPath("$.data.checkInTime", notNullValue()));
@@ -125,5 +158,27 @@ class ExecutionIntegrationTest {
                 .andReturn();
         return objectMapper.readTree(result.getResponse().getContentAsString())
                 .path("data").path("token").asText();
+    }
+
+    private String uploadTestPhoto(String token) throws Exception {
+        BufferedImage img = new BufferedImage(8, 8, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = img.createGraphics();
+        g.setColor(Color.DARK_GRAY);
+        g.fillRect(0, 0, 8, 8);
+        g.dispose();
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        ImageIO.write(img, "png", baos);
+        MvcResult uploadRes = mockMvc.perform(multipart("/api/v1/files/upload")
+                        .file(new MockMultipartFile("file", "checkin.png", "image/png", baos.toByteArray()))
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andReturn();
+        String key = objectMapper.readTree(uploadRes.getResponse().getContentAsString(StandardCharsets.UTF_8))
+                .path("data").path("fileKey").asText();
+        Path stored = fileStorageService.locateStoredFile(key);
+        if (stored != null) {
+            uploadedTempFiles.add(stored);
+        }
+        return key;
     }
 }

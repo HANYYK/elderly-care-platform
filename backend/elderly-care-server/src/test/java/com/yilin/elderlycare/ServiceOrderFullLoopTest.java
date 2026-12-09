@@ -2,8 +2,10 @@ package com.yilin.elderlycare;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.yilin.elderlycare.module.file.service.FileStorageService;
 import com.yilin.elderlycare.module.system.entity.SysUser;
 import com.yilin.elderlycare.module.system.mapper.SysUserMapper;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -11,12 +13,22 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.transaction.annotation.Transactional;
 
+import javax.imageio.ImageIO;
+import java.awt.Color;
+import java.awt.Graphics2D;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -30,6 +42,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -56,6 +69,22 @@ class ServiceOrderFullLoopTest {
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private FileStorageService fileStorageService;
+
+    private final List<Path> uploadedTempFiles = new ArrayList<>();
+
+    @AfterEach
+    void cleanupUploadedTempFiles() {
+        for (Path p : uploadedTempFiles) {
+            try {
+                Files.deleteIfExists(p);
+            } catch (Exception ignored) {
+            }
+        }
+        uploadedTempFiles.clear();
+    }
 
     @Test
     @Transactional
@@ -230,9 +259,12 @@ class ServiceOrderFullLoopTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.orderStatus").value("ACCEPTED"));
 
-        // 7. 签到 → 断言 IN_SERVICE
+        // 7. 上传签到照片凭证并签到 → 断言 IN_SERVICE
+        String photoKey = uploadTestPhoto(workerE2eToken);
         mockMvc.perform(post("/api/v1/orders/" + orderId + "/execution/check-in")
-                        .header("Authorization", "Bearer " + workerE2eToken))
+                        .header("Authorization", "Bearer " + workerE2eToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("checkInPhotoKey", photoKey))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.execStatus").value("IN_PROGRESS"));
 
@@ -433,5 +465,27 @@ class ServiceOrderFullLoopTest {
                 .andReturn();
         return objectMapper.readTree(result.getResponse().getContentAsString())
                 .path("data").path("token").asText();
+    }
+
+    private String uploadTestPhoto(String token) throws Exception {
+        BufferedImage img = new BufferedImage(8, 8, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = img.createGraphics();
+        g.setColor(new Color(15, 118, 110));
+        g.fillRect(0, 0, 8, 8);
+        g.dispose();
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        ImageIO.write(img, "png", baos);
+        MvcResult uploadRes = mockMvc.perform(multipart("/api/v1/files/upload")
+                        .file(new MockMultipartFile("file", "loop-checkin.png", "image/png", baos.toByteArray()))
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andReturn();
+        String key = objectMapper.readTree(uploadRes.getResponse().getContentAsString(StandardCharsets.UTF_8))
+                .path("data").path("fileKey").asText();
+        Path stored = fileStorageService.locateStoredFile(key);
+        if (stored != null) {
+            uploadedTempFiles.add(stored);
+        }
+        return key;
     }
 }
