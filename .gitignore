@@ -23,3 +23,7 @@ Thumbs.db
 .env
 deploy/.env
 *.pid
+
+# 工具工程独立依赖
+tools/screenshot/node_modules/
+tools/diagram/node_modules/
