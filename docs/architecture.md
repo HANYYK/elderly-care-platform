@@ -38,7 +38,7 @@ flowchart TD
         AOP_EX["@OperationLog AOP 审计日志\nGlobalExceptionHandler 全局统一异常"]
     end
 
-    subgraph BizModules["后端业务模块层 (com.yilin.elderlycare.module.*，共7个已实现包)"]
+    subgraph BizModules["后端业务模块层 (com.yilin.elderlycare.module.*，共8个已实现包)"]
         M_AUTH["auth\n登录/登出/个人资料"]
         M_SYS["system\n用户/角色/权限/社区/系统与业务看板/站内通知"]
         M_ELDER["elder\n老人档案/家属关系/需求辅助评估"]
@@ -131,7 +131,7 @@ flowchart LR
 
 ### 2.2 13 个核心业务模块与工程映射矩阵（按仓库真实实现状态）
 
-当前仓库 `com.yilin.elderlycare.module` 下真实存在 **7 个业务包**：`auth`、`system`、`serviceitem`、`elder`、`staff`、`order`、`emergency`（**不存在独立 `analytics` 包**，运营看板统计已归入 `module.system`）。
+当前仓库 `com.yilin.elderlycare.module` 下真实存在 **8 个业务包**：`auth`、`system`、`serviceitem`、`elder`、`staff`、`order`、`emergency`、`file`（**不存在独立 `analytics` 包**，运营看板统计已归入 `module.system`；服务凭证的文件上传与鉴权读取归入 `module.file`）。
 
 | 序号 | 核心业务模块 | 已实现（对应包与核心表） | 规划中 / 尚未实现 |
 | --- | --- | --- | --- |
@@ -144,10 +144,10 @@ flowchart LR
 | 7 | **服务预约** | `module.order`（`OrderController`，表 `service_order`） | 无（本人/已绑定家属预约、取消已闭环） |
 | 8 | **订单审核** | `module.order`（`OrderController`，表 `service_order`） | 无（通过/驳回流转已闭环） |
 | 9 | **辅助派单** | `module.order`（`OrderController`，表 `order_dispatch`/`staff_schedule`） | 无（两阶段约束筛选+排序推荐、派单/接单/拒单/改派已闭环） |
-| 10 | **服务记录** | `module.order`（`ExecutionRecordController`、`OrderController`，表 `service_execution_record`） | 现场拍照上传/电子签名（当前为文字执行总结与签到/完工/确认闭环） |
+| 10 | **服务记录** | `module.order`（`ExecutionRecordController`、`OrderController`，表 `service_execution_record`）+ `module.file`（`FileController`，签到照片存取） | 电子签名（当前为现场拍照 + 经纬度签到 + 文字执行总结 + 签到/完工/确认闭环） |
 | 11 | **服务评价** | `module.order`（`OrderController`，表 `service_evaluation`） | 无（多维评分、终态 `EVALUATED` 及重算人员 `avg_rating` 已闭环） |
 | 12 | **紧急事件处理** | `module.emergency`（`EmergencyEventController`，表 `emergency_event`）+ `module.system`（`SysNotificationController`，表 `sys_notification`） | 同步通知老人已绑定家属（当前上报后批量通知本社区全部在用 STAFF） |
-| 13 | **数据统计与系统支撑** | `module.auth`（登录/登出/me）+ `module.system`（用户/角色/权限/社区、`/dashboard/overview`、`/dashboard/business` ECharts 运营看板与站内通知中心） | 独立 `/api/v1/analytics/**` 报表导出接口、`/api/v1/system/logs` 审计日志查询页面（后端已通过 AOP 写入 `sys_operation_log`） |
+| 13 | **数据统计与系统支撑** | `module.auth`（登录/登出/me/改密/资料）+ `module.system`（用户/角色/权限/社区、`/dashboard/overview`、`/dashboard/business` ECharts 运营看板、站内通知中心、`/system/logs` 审计日志查询）+ `module.order`（订单超时兜底任务） | 独立 `/api/v1/analytics/**` 报表导出接口 |
 
 ---
 

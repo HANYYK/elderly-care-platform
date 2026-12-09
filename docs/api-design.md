@@ -27,15 +27,17 @@
 
 ---
 
-## 2. 已实现全量接口清单（17 个 Controller，79 个端点）
+## 2. 已实现全量接口清单（19 个 Controller，86 个端点）
 
-### 2.1 认证模块（`AuthController`，3 个）
+### 2.1 认证模块（`AuthController`，5 个）
 
 | 方法 | 路径 | 权限码 | 说明 | 状态 |
 | --- | --- | --- | --- | --- |
 | `POST` | `/api/v1/auth/login` | 公开 | 用户名密码登录，校验状态并签发 JWT | 已实现 |
 | `POST` | `/api/v1/auth/logout` | 已登录 | 吊销当前 JWT（写入内存黑名单）并记录退出日志 | 已实现 |
 | `GET` | `/api/v1/auth/me` | 已登录 | 获取当前用户资料、所属社区、角色与权限编码集合 | 已实现 |
+| `POST` | `/api/v1/auth/password` | 已登录 | 修改本人密码：校验旧密码、强度（8–32 位含字母与数字）、不得与旧密码或初始口令相同，成功后吊销当前 JWT | 已实现 |
+| `PUT` | `/api/v1/auth/profile` | 已登录 | 修改本人姓名与手机号（用户名、角色、所属社区不可改；入参中出现也忽略） | 已实现 |
 
 ### 2.2 系统健康与运营看板（`SystemDashboardController`，3 个）
 
@@ -82,7 +84,7 @@
 | `PUT` | `/api/v1/notifications/{id}/read` | `notification:view` | 标记本人单条通知为已读（幂等，跨用户操作返回 403） | 已实现 |
 | `PUT` | `/api/v1/notifications/read-all` | `notification:view` | 一键标记当前用户全部未读通知为已读 | 已实现 |
 
-### 2.7 老人档案（`ElderProfileController`，5 个）
+### 2.7 老人档案（`ElderProfileController`，6 个）
 
 | 方法 | 路径 | 权限码 | 说明 | 状态 |
 | --- | --- | --- | --- | --- |
@@ -91,6 +93,7 @@
 | `POST` | `/api/v1/elders` | `elder:profile:write` | 新增老人档案（自动生成编号与证件号脱敏校验） | 已实现 |
 | `PUT` | `/api/v1/elders/{id}` | `elder:profile:write` | 修改老人档案（STAFF 限本社区） | 已实现 |
 | `DELETE` | `/api/v1/elders/{id}` | `elder:profile:write` | 逻辑删除老人档案 | 已实现 |
+| `GET` | `/api/v1/elders/export` | `elder:profile:list` | 导出老人档案 CSV（UTF-8 BOM 便于 Excel 打开；复用四角色数据范围；手机号仅输出后四位） | 已实现 |
 
 ### 2.8 家属关系绑定与审核（`FamilyRelationController`，5 个）
 
@@ -143,7 +146,7 @@
 | `DELETE` | `/api/v1/staff/schedules/{id}` | `staff:schedule:write` | 删除无人预约的排班记录 | 已实现 |
 | `POST` | `/api/v1/staff/schedules/batch` | `staff:schedule:write` | 批量生成多日多班次排班 | 已实现 |
 
-### 2.12 服务订单、推荐派单、执行与评价闭环（`OrderController` & `ExecutionRecordController`，15 个）
+### 2.12 服务订单、推荐派单、执行与评价闭环（`OrderController` & `ExecutionRecordController`，16 个）
 
 | 方法 | 路径 | 权限码 | 说明 | 状态 |
 | --- | --- | --- | --- | --- |
@@ -162,6 +165,7 @@
 | `POST` | `/api/v1/orders/{id}/confirm` | `order:confirm` 或 `ROLE_STAFF` | 老人/家属/社区确认服务完工（`PENDING_CONFIRM` → `COMPLETED`） | 已实现 |
 | `POST` | `/api/v1/orders/{id}/evaluation` | `order:evaluate` | 提交多维服务评价（`COMPLETED` → `EVALUATED` 并重算人员 `avg_rating`） | 已实现 |
 | `GET` | `/api/v1/orders/{id}/evaluation` | `order:view` | 查询订单服务评价详情 | 已实现 |
+| `GET` | `/api/v1/orders/export` | `order:view` | 导出订单 CSV（复用四角色数据范围过滤，文件名带日期） | 已实现 |
 
 ### 2.13 紧急事件上报与处置（`EmergencyEventController`，5 个）
 
@@ -175,11 +179,25 @@
 
 > 审计要求：紧急事件不提供 `DELETE` 接口，发送 `DELETE /api/v1/emergencies/{id}` 返回 `405 Method Not Allowed`。
 
+### 2.14 服务凭证文件存取（`FileController`，2 个）
+
+| 方法 | 路径 | 权限码 | 说明 | 状态 |
+| --- | --- | --- | --- | --- |
+| `POST` | `/api/v1/files/upload` | 已登录 | 上传签到照片：扩展名与 `ImageIO` 真实解码格式双白名单（jpg/jpeg/png/webp，禁止 svg）、5MB 上限、服务端 UUID 重命名（不使用客户端文件名）、落盘路径归一化校验；仅返回不可枚举的 `fileKey` | 已实现 |
+| `GET` | `/api/v1/files/{fileKey}` | 已登录 | 读取服务凭证照片：按 `fileKey` 反查执行记录与订单，ADMIN 放行 / 同社区 STAFF / 老人本人 / 已绑定家属方可访问；尚未绑定订单的照片仅原上传者可见 | 已实现 |
+
+### 2.15 操作审计日志（`SysOperationLogController`，1 个）
+
+| 方法 | 路径 | 权限码 | 说明 | 状态 |
+| --- | --- | --- | --- | --- |
+| `GET` | `/api/v1/system/logs` | `system:log:list` | 分页查询操作审计日志（支持模块、操作、操作人、日期区间筛选，仅 ADMIN）；日志只读，不提供任何增删改接口 | 已实现 |
+
 ---
 
 ## 3. 尚未实现的规划预留接口
 
 | 规划路径 | 对应权限码 | 状态 | 说明 |
 | --- | --- | --- | --- |
-| `/api/v1/system/logs/**` | `system:log:list` | 未实现 | 后端 AOP 已持续写入 `sys_operation_log` 且在 `/dashboard/overview` 展示最近日志，独立分页检索接口未实现 |
 | `/api/v1/analytics/**` | `analytics:view` | 未实现 | 当前多维统计已通过 `/api/v1/dashboard/business` 实现，独立报表导出与自定义时间区间接口未实现 |
+
+> 说明：原规划中的 `/api/v1/system/logs/**` 已于任务 17 落地实现，见 2.15 节，故从预留清单移除。
