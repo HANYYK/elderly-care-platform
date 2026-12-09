@@ -1388,6 +1388,77 @@ handler_user_id, handled_at, handle_result, resolved_at
 
 ---
 
+## 权限收口任务（30）：区分社工与上门服务人员
+
+> 这是补设计缺陷，不是加功能。改动小，但必须在做之前确认现有 65 个用例全绿，做完再跑一次对比。
+
+```text
+【先粘贴任务 0 的全部约束】
+
+【背景，先理解再动手】
+系统只有 4 个角色（ADMIN/STAFF/ELDER/FAMILY），其中 STAFF 同时承担两种职责：
+- 社区社工：建档、审核、派单、排班、应急受理
+- 上门护理员：接单、签到、执行记录、完工
+
+后果：护理员账号（种子数据 worker01/user_id=7、worker02/user_id=8，均已在 service_staff 表建档）登录管理端后，可以审核订单、派单、修改老人档案——这些本应只有社工能做。
+
+本任务用"接口级身份校验"收口，**不新增角色、不改权限表、不动前端路由**。
+
+【现状确认，动手前必须逐项核对】
+1. service_staff 表：id=1 对应用户 7（赵春梅）、id=2 对应用户 8（孙建华）、id=3 的 user_id 为 NULL（社工代建档案，不关联账号）
+2. staff01（user_id=2）、staff02（user_id=3）**没有** service_staff 档案 → 他们是纯社工，校验不能误伤
+3. admin 没有档案 → 管理员必须直接放行
+
+【实现：新增一个公共校验组件】
+在 com.yilin.elderlycare.common.security 下新建 StaffIdentityGuard：
+
+- 注入 ServiceStaffMapper
+- 方法 void assertSchedulerOnly(LoginUser loginUser)：
+  · loginUser 为 null → 抛 BusinessException(UNAUTHORIZED)
+  · 若角色包含 ADMIN → 直接 return（管理员放行）
+  · 查询 service_staff 表中 user_id = loginUser.getUserId() 的记录数（MyBatis-Plus 会自动带 deleted=0，不要手写该条件）
+  · 记录数 > 0 → 抛 BusinessException(FORBIDDEN, "当前账号为上门服务人员，无权执行调度类操作，请联系社区管理员")
+- 加一个开关字段 app.security.segregate-worker-permissions，默认 true；为 false 时方法直接 return（便于线上出问题快速回退）。用 @Value 或独立的 @ConfigurationProperties 读取，不要硬编码
+
+【接入点：只加这三处，不要扩散】
+1. OrderReviewService 的审核方法（PUT /api/v1/orders/{id}/review）入口第一行
+2. DispatchService 的派单方法（POST /api/v1/orders/{id}/dispatch，含改派逻辑）入口第一行
+3. ElderProfileService 的新增与修改方法（POST /api/v1/elders、PUT /api/v1/elders/{id}）入口第一行
+
+【明确不要加的地方】
+- 接单 accept / 拒单 reject / 签到 check-in / 完工 submit：这些正是护理员该做的，加了就废了业务
+- 订单与执行记录的查询接口：护理员要能查自己的单
+- 排班、服务项目、应急受理：本次不处理，避免改动面过大（可在 README 或 docs 里注明为已知范围限制）
+
+【测试】新建 WorkerPermissionSegregationTest
+正向（必须拦住）：
+- worker01 调审核 → 403，message 包含"服务人员"
+- worker01 调派单 → 403
+- worker01 调 POST /elders → 403
+反向（绝对不能误伤）：
+- staff01 调审核同一订单 → 200
+- staff01 调派单 → 200
+- staff01 调 POST /elders → 200
+- admin 调上述任一接口 → 200
+- worker01 对自己被指派的订单调 accept / check-in → 仍然 200（执行权限不受影响）
+开关：
+- 把 app.security.segregate-worker-permissions 置 false 后，worker01 调审核 → 200（验证回退开关有效）
+测试类加 @Transactional 回滚，不污染种子数据。
+
+【回归要求】
+- 跑完整 mvn test，确认 65 个原有用例仍全绿。重点检查 ServiceOrderFullLoopTest：其中 staff01 负责审核与派单（无档案，应通过），测试内建的 worker_e2e 只做接单/签到/完工（有档案，但不应被影响）
+- 如果原有用例因本次改动变红，先如实报告是哪一条、原因是什么，不要改测试断言迁就代码
+
+【文档同步】
+- docs/api-design.md：在 2.12 的审核与派单两行、2.7 的新增修改两行，说明后加"上门服务人员账号调用返回 403"
+- docs/architecture.md：权限章节补一句"STAFF 角色内部按是否存在服务人员档案细分调度权限与执行权限"
+- 在 docs/todo-checklist.md 记一条：本次未覆盖排班/服务项目/应急受理的同类校验，属于已知范围限制
+
+禁止：新增角色、改 sys_role/sys_role_permission 数据、改前端路由与菜单、把校验加在接单与签到接口上。
+```
+
+---
+
 ## 执行顺序与验收节奏
 
 | 顺序 | 任务 | 产出验收 | 建议 |
@@ -1412,6 +1483,7 @@ handler_user_id, handled_at, handle_result, resolved_at
 | 27 | 服务人员移动端 | 4 页面 + 角色准入 | 补真实缺口，**演示效果最好** |
 | 28 | 服务凭证 | 上传 + 拍照签到 + 安全测试 | 依赖 27 |
 | 29 | 超时定时任务 | 3 个任务 + 幂等测试 | 可独立做 |
+| 30 | 权限收口 | 3 处接口校验 + 正反向测试 | 补设计缺陷，**改动小收益实** |
 
 > 任务 1–16 是主线。**任务 17–24 是补充包**（审计日志、改密、并发一致性、消融极端场景、论文图表、覆盖率、数据导出、容器化），主线跑完再按性价比选修，不必全做。
 > 补充包里 **任务 20 必须在任务 21 之前做**（先重跑消融得到新 CSV，再出图）。
