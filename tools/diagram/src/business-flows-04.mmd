@@ -1,0 +1,12 @@
+flowchart TD
+    A["社区工作人员在管理端建立老人档案\nelder_profile (community_id, living_status, care_level)"] --> B{"是否关联老人账号?"}
+    B -->|"绑定 sys_user(ELDER)"| C["老人可登录移动端查看档案与自助下单"]
+    B -->|"暂不绑定账号"| D["由社区或已绑定家属代为管理预约"]
+
+    E["家属用户登录移动端\n发起关联老人绑定申请\n写 family_relation(bind_status='PENDING')"] --> F["社区工作人员审核\n核验亲属关系与联系方式"]
+    F -->|"审核驳回"| G["bind_status -> REJECTED\n站内通知家属核实后重提"]
+    F -->|"审核通过"| H["bind_status -> APPROVED\n解锁代约服务 / 监督记录 / 紧急通知接收"]
+
+    A --> I["社区工作人员发起养老需求辅助评估\n录入 adl_score + living_risk_score + social_support_score"]
+    I --> J["规则引擎计算建议分级 suggested_level\nLEVEL_1_LIGHT / LEVEL_2_MEDIUM / LEVEL_3_INTENSIVE\n生成 recommended_services"]
+    J --> K["保存 need_assessment 记录\n同步更新 elder_profile.care_level 参考等级\n(页面明确标注: 仅作社区服务参考, 非医学诊断)"]

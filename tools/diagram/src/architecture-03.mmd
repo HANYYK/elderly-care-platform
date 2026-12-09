@@ -1,0 +1,11 @@
+flowchart LR
+    USER["sys_user\n(id, community_id, user_type, status)"] --> UR["sys_user_role"] --> ROLE["sys_role\n(role_code, data_scope)"]
+    ROLE --> RP["sys_role_permission"] --> PERM["sys_permission\n(perm_code, perm_type: MENU/BUTTON/API, route_path)"]
+
+    PERM --> FUNC_CHECK["第一层：功能权限校验\n前端路由/按钮控制 + 后端 @PreAuthorize"]
+    ROLE --> SCOPE_CHECK["第二层：数据范围隔离 Data Scope"]
+
+    SCOPE_CHECK -->|"ADMIN -> ALL"| S_ALL["全平台所有社区数据"]
+    SCOPE_CHECK -->|"STAFF -> COMMUNITY"| S_COMM["仅限 community_id 等于当前用户社区的数据"]
+    SCOPE_CHECK -->|"ELDER -> SELF"| S_SELF["仅限 elder_profile.user_id = 当前用户的数据"]
+    SCOPE_CHECK -->|"FAMILY -> FAMILY_ELDER"| S_FAM["仅限 family_relation 中 bind_status='APPROVED' 的老人数据"]

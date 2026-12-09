@@ -1,0 +1,42 @@
+flowchart TD
+    subgraph ClientSide["需求侧: 老年用户 / 家属用户 (mobile-web)"]
+        U1["1. 浏览已上架服务项目\n校验老人档案与社区可约情况"]
+        U2["2. 选择服务对象/日期/班次提交预约\n生成 service_order(PENDING_REVIEW)"]
+        U3{"等待审核或派单期间\n是否主动取消?"}
+        U4["查看驳回原因 / 取消确认"]
+        U5["查看已派单人员与上门进度"]
+        U6["9. 查看执行总结并确认服务完工\norder_status -> COMPLETED"]
+        U7["10. 提交多维评分与评语\norder_status -> EVALUATED"]
+    end
+
+    subgraph StaffAdmin["管理调度侧: 社区工作人员 / 管理员 (admin-web)"]
+        S1["3. 审核待审订单\n校验服务合理性与社区归属"]
+        S2["填写驳回原因\norder_status -> REVIEW_REJECTED"]
+        S3["4. 审核通过\norder_status -> PENDING_DISPATCH"]
+        S4["5. 拉取辅助派单推荐列表\n按技能+排班+同社区+评分计算 recommend_score"]
+        S5["6. 确认派单或改派\n写入 order_dispatch(PENDING_ACCEPT)\n锁定排班 booked_orders + 1"]
+    end
+
+    subgraph ExecSide["服务执行侧: 服务人员 (STAFF 执行岗)"]
+        E1{"7. 响应派单任务\n接单或拒单?"}
+        E2["填写拒单原因\ndispatch_status -> REJECTED\n释放排班 booked_orders - 1"]
+        E3["确认接单\norder_status -> ACCEPTED"]
+        E4["8a. 上门签到开始服务\norder_status -> IN_SERVICE\n写 service_execution_record(IN_PROGRESS)"]
+        E5["8b. 填写过程总结与异常备注并签退\norder_status -> PENDING_CONFIRM\nexec_status -> SUBMITTED"]
+    end
+
+    subgraph SystemFeedback["系统自动联动与数据反哺"]
+        N1["写入 sys_notification 站内通知\n(审核/派单/签到/完工提醒)"]
+        F1["重算 service_staff.avg_rating\n并归档至数据统计看板"]
+    end
+
+    U1 --> U2 --> U3
+    U3 -->|"主动取消"| U4
+    U3 -->|"提交审核"| S1
+    S1 -->|"驳回"| S2 --> N1 --> U4
+    S1 -->|"通过"| S3 --> S4 --> S5 --> N1
+    S5 --> E1
+    E1 -->|"拒单"| E2 --> S4
+    E1 -->|"接单"| E3 --> N1 --> U5
+    E3 --> E4 --> N1
+    E4 --> E5 --> N1 --> U6 --> U7 --> F1

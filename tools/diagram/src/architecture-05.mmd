@@ -1,0 +1,24 @@
+flowchart TD
+    subgraph SharedPkg["frontend/shared 共享层"]
+        TYPES["API DTO/VO 类型定义"]
+        ENUMS["OrderStatus / EventStatus / RoleCode 枚举与中文标签"]
+        UTILS["时间格式化 / 脱敏显示工具"]
+    end
+
+    subgraph AdminWeb["Web 管理后台 admin-web (端口 5173)"]
+        A_LOGIN["登录页"] --> A_GUARD{"Router BeforeEach 守卫\n校验 Token 与角色"}
+        A_GUARD -->|"ELDER / FAMILY"| A_DENY["拦截并提示: 请使用移动用户端登录"]
+        A_GUARD -->|"ADMIN / STAFF"| A_MENU["拉取 /auth/me 权限码\n动态注册管理路由与侧边栏菜单"]
+        A_MENU --> A_VIEWS["运营看板(ECharts) / 老人与评估 / 服务与排班\n订单审核与辅助派单 / 应急处置 / 系统RBAC"]
+        A_VIEWS --> A_BTN["v-permission 指令控制按钮显隐"]
+    end
+
+    subgraph MobileWeb["移动用户端 mobile-web (端口 5174)"]
+        M_LOGIN["适老化登录页"] --> M_GUARD{"Router BeforeEach 守卫\n校验 Token 与角色"}
+        M_GUARD -->|"ELDER"| M_ELDER["老人首页: 一键紧急求助 / 快捷预约 / 我的订单 / 我的档案"]
+        M_GUARD -->|"FAMILY"| M_FAMILY["家属首页: 绑定老人管理 / 代约服务 / 监督进度 / 应急通知"]
+        M_GUARD -->|"STAFF (执行岗)"| M_STAFF["外勤执行视图: 待接单任务 / 上门签到签退 / 执行记录提交"]
+    end
+
+    AdminWeb -.-> SharedPkg
+    MobileWeb -.-> SharedPkg

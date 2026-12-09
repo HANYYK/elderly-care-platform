@@ -1,0 +1,20 @@
+stateDiagram-v2
+    [*] --> PENDING_REVIEW : 老人/家属提交服务预约
+    PENDING_REVIEW --> REVIEW_REJECTED : 社区工作人员审核驳回
+    PENDING_REVIEW --> PENDING_DISPATCH : 社区工作人员审核通过
+    PENDING_REVIEW --> CANCELLED : 下单人或工作人员取消
+
+    PENDING_DISPATCH --> DISPATCHED : 结合推荐分确认派单(锁定排班)
+    PENDING_DISPATCH --> CANCELLED : 派单前取消
+
+    DISPATCHED --> ACCEPTED : 服务人员确认接单
+    DISPATCHED --> PENDING_DISPATCH : 服务人员拒单或管理员改派(释放排班)
+
+    ACCEPTED --> IN_SERVICE : 服务人员上门签到开始服务
+    IN_SERVICE --> PENDING_CONFIRM : 填写服务过程记录并提交完工
+    PENDING_CONFIRM --> COMPLETED : 老人或家属确认验收完成
+    COMPLETED --> EVALUATED : 提交多维满意度评价(更新人员评分)
+
+    REVIEW_REJECTED --> [*]
+    CANCELLED --> [*]
+    EVALUATED --> [*]

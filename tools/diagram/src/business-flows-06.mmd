@@ -1,0 +1,9 @@
+flowchart TD
+    E_SUB["老人或已绑定家属在移动端一键紧急求助\n选择类型 FALL/DISCOMFORT/DEVICE_ALERT/OTHER\n填写位置与说明"] --> E_CREATE["生成 emergency_event\n初始状态 event_status = REPORTED"]
+    E_CREATE --> E_PUSH["推送高优站内通知 sys_notification(EMERGENCY)\n触达所属社区值班工作人员 + 该老人已绑定家属"]
+    E_PUSH --> E_HANDLE["社区工作人员在管理端受理事件\n指派现场核查人员\nevent_status -> DISPATCHED"]
+    E_HANDLE --> E_PROC["登记现场处置情况\nevent_status -> PROCESSING"]
+    E_PROC --> E_RES{"现场核查结果"}
+    E_RES -->|"确认发生并处理完毕"| E_DONE["填写 handle_result 与 resolved_at\nevent_status -> RESOLVED"]
+    E_RES -->|"误触或测试误报"| E_FALSE["填写核实说明并关闭\nevent_status -> FALSE_ALARM"]
+    E_DONE & E_FALSE --> E_NOTIFY["发送结案回执通知给上报人及绑定家属\n并纳入社区应急处置统计"]

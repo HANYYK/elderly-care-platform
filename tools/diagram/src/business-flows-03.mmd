@@ -1,0 +1,45 @@
+sequenceDiagram
+    actor Req as "老人 / 家属"
+    actor StaffAdmin as "社区工作人员"
+    actor Worker as "服务人员(执行岗)"
+    participant OrderSvc as "OrderService (后端事务)"
+    participant DB as "MySQL 8.0"
+    participant Notify as "NotificationService"
+
+    Req->>OrderSvc: POST /api/v1/orders (提交预约)
+    OrderSvc->>DB: 校验 elder_profile + family_relation + service_item\n插入 service_order(PENDING_REVIEW)
+    OrderSvc->>Notify: 通知本社区工作人员有新预约待审
+    OrderSvc-->>Req: 返回订单号 ORD...
+
+    StaffAdmin->>OrderSvc: POST /api/v1/orders/{id}/review (审核通过)
+    OrderSvc->>DB: 乐观锁更新 order_status = PENDING_DISPATCH
+    OrderSvc->>Notify: 通知下单人“预约已审核通过，等待派单”
+
+    StaffAdmin->>OrderSvc: GET /api/v1/orders/{id}/recommend-staff
+    OrderSvc->>DB: 查询技能匹配 + 当日班次空闲 + 同社区人员并评分
+    OrderSvc-->>StaffAdmin: 返回候选人员及 recommend_score 降序列表
+
+    StaffAdmin->>OrderSvc: POST /api/v1/orders/{id}/dispatch (确认派单)
+    OrderSvc->>DB: 事务: 校验并占 staff_schedule(booked_orders + 1)\n插入 order_dispatch(PENDING_ACCEPT) + 更新订单 DISPATCHED
+    OrderSvc->>Notify: 通知服务人员接单、通知老人/家属已派单
+
+    alt 服务人员拒单
+        Worker->>OrderSvc: POST /api/v1/orders/{id}/reject (拒单原因)
+        OrderSvc->>DB: 事务: 派单置 REJECTED + 释放排班(booked_orders - 1)\n订单回退 PENDING_DISPATCH
+        OrderSvc->>Notify: 提醒社区工作人员重新派单
+    else 服务人员接单并完成服务
+        Worker->>OrderSvc: POST /api/v1/orders/{id}/accept
+        OrderSvc->>DB: 派单置 ACCEPTED + 订单置 ACCEPTED
+        Worker->>OrderSvc: POST /api/v1/orders/{id}/check-in
+        OrderSvc->>DB: 插入 service_execution_record(IN_PROGRESS) + 订单 IN_SERVICE
+        Worker->>OrderSvc: POST /api/v1/orders/{id}/submit-completion
+        OrderSvc->>DB: 更新 exec_status = SUBMITTED + 订单 PENDING_CONFIRM
+        OrderSvc->>Notify: 提醒老人与家属确认服务完工
+
+        Req->>OrderSvc: POST /api/v1/orders/{id}/confirm
+        OrderSvc->>DB: 更新 exec_status = CONFIRMED + 订单 COMPLETED
+
+        Req->>OrderSvc: POST /api/v1/orders/{id}/evaluate
+        OrderSvc->>DB: 插入 service_evaluation + 订单 EVALUATED\n重算 service_staff.avg_rating
+        OrderSvc-->>Req: 服务闭环圆满完成
+    end

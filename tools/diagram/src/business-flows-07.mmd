@@ -1,0 +1,8 @@
+flowchart LR
+    SRC1["elder_profile / need_assessment\n老人规模与照护分级分布"] --> AGG
+    SRC2["service_order / service_item\n订单状态分布 / 服务分类占比 / 近30天趋势"] --> AGG
+    SRC3["service_staff / staff_schedule\n人员排班饱和度与接单工作负荷"] --> AGG
+    SRC4["service_evaluation\n满意度平均分与服务人员口碑排行"] --> AGG
+    SRC5["emergency_event\n紧急事件上报量与处置结案率"] --> AGG
+
+    AGG["后端聚合统计引擎\n(按用户 Data Scope: ALL 全平台 / COMMUNITY 本社区过滤)"] --> BI["admin-web ECharts 可视化看板\n核心指标卡 / 趋势折线图 / 占比饼图 / 负荷柱状图"]

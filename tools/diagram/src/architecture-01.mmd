@@ -1,0 +1,43 @@
+flowchart TD
+    subgraph Clients["多端接入层 (Frontend)"]
+        ADMIN_WEB["Web 管理后台 admin-web\nVue 3 + TypeScript + Vite\nElement Plus + ECharts"]
+        MOBILE_WEB["移动用户端 mobile-web\nVue 3 + TypeScript + Vite\nVant 4 (适老化大字号 UI)"]
+        SHARED["frontend/shared\n共享 TS 类型 / 状态枚举 / 工具函数"]
+        ADMIN_WEB -.-> SHARED
+        MOBILE_WEB -.-> SHARED
+    end
+
+    subgraph Proxy["反向代理与网关层"]
+        NGINX["Nginx\n管理端/移动端静态托管 / SPA History 回退\n/api/* 反向代理与跨域统一入口"]
+    end
+
+    subgraph SecurityLayer["后端安全与横切层 (elderly-care-server)"]
+        SEC_CHAIN["Spring Security + JwtAuthenticationFilter\nToken 验签 / 登出黑名单校验 / @PreAuthorize"]
+        DATASCOPE["Data Scope 权限拦截\nALL / COMMUNITY / SELF / FAMILY_ELDER"]
+        AOP_EX["@OperationLog AOP 审计日志\nGlobalExceptionHandler 全局统一异常"]
+    end
+
+    subgraph BizModules["后端业务模块层 (com.yilin.elderlycare.module.*，共7个已实现包)"]
+        M_AUTH["auth\n登录/登出/个人资料"]
+        M_SYS["system\n用户/角色/权限/社区/系统与业务看板/站内通知"]
+        M_ELDER["elder\n老人档案/家属关系/需求辅助评估"]
+        M_ITEM["serviceitem\n服务项目目录"]
+        M_STAFF["staff\n服务人员/技能字典/排班管理"]
+        M_ORDER["order\n预约/审核/辅助派单/执行记录/评价"]
+        M_EMG["emergency\n紧急事件上报与社区人工处置"]
+    end
+
+    subgraph DataLayer["持久层与存储层"]
+        MP["MyBatis-Plus 3.5.9 + 注解聚合 SQL\n乐观锁(@Version) / 逻辑删除 / 分页插件"]
+        MYSQL[("MySQL 8.0\nelderly_care_db (21张核心表)")]
+        BLACKLIST["TokenBlacklistService\n一级并发内存实现 / 预留 Redis 扩展口"]
+    end
+
+    ADMIN_WEB --> NGINX
+    MOBILE_WEB --> NGINX
+    NGINX -->|"/api/v1/*"| SEC_CHAIN
+    SEC_CHAIN --> DATASCOPE --> AOP_EX
+    AOP_EX --> M_AUTH & M_SYS & M_ELDER & M_ITEM & M_STAFF & M_ORDER & M_EMG
+    M_AUTH & M_SYS & M_ELDER & M_ITEM & M_STAFF & M_ORDER & M_EMG --> MP
+    MP --> MYSQL
+    SEC_CHAIN --> BLACKLIST

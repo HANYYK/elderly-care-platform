@@ -1,0 +1,54 @@
+flowchart LR
+    subgraph Foundation["基础权限与社区域"]
+        AUTH_RBAC["认证与 RBAC 权限\nsys_user / sys_role / sys_permission"]
+        COMM["社区基础信息\ncommunity_info"]
+    end
+
+    subgraph DemandSide["需求侧 (老人与家属域)"]
+        ELDER["1. 老人档案\nelder_profile"]
+        FAMILY["2. 家属关系\nfamily_relation"]
+        ASSESS["3. 养老需求评估\nneed_assessment"]
+    end
+
+    subgraph SupplySide["供给侧 (服务与人员域)"]
+        ITEM["4. 服务项目\nservice_item"]
+        STAFF["5. 服务人员与技能\nservice_staff / service_skill"]
+        SCHED["6. 人员排班\nstaff_schedule"]
+    end
+
+    subgraph Fulfillment["核心履约闭环 (订单域)"]
+        ORDER["7. 服务预约\nservice_order"]
+        REVIEW["8. 订单审核\nservice_order"]
+        DISPATCH["9. 辅助派单\norder_dispatch"]
+        EXEC["10. 服务记录\nservice_execution_record"]
+        EVAL["11. 服务评价\nservice_evaluation"]
+    end
+
+    subgraph SafetyAndBI["应急处置与分析域"]
+        EMG["12. 紧急事件处理\nemergency_event"]
+        NOTIFY["站内通知中心\nsys_notification"]
+        STATS["13. 数据统计\n运营看板与多维报表"]
+    end
+
+    AUTH_RBAC --> COMM
+    COMM --> ELDER & STAFF & ITEM & SCHED & ORDER & EMG
+    AUTH_RBAC --> ELDER & FAMILY & STAFF
+
+    ELDER --> FAMILY
+    ELDER --> ASSESS
+    ASSESS -.->|"建议照护等级与服务参考"| ELDER
+
+    ITEM -->|"required_skill_code"| STAFF
+    STAFF --> SCHED
+
+    ELDER & FAMILY & ITEM --> ORDER
+    ORDER --> REVIEW
+    REVIEW -->|"审核通过"| DISPATCH
+    STAFF & SCHED -->|"技能+排班+同社区推荐"| DISPATCH
+    DISPATCH -->|"占排班 / 接单"| EXEC
+    EXEC -->|"确认完工"| EVAL
+    EVAL -.->|"重算综合评分 avg_rating"| STAFF
+
+    ELDER & FAMILY --> EMG
+    ORDER & DISPATCH & EXEC & EMG --> NOTIFY
+    ELDER & ITEM & STAFF & ORDER & EVAL & EMG --> STATS

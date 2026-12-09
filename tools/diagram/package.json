@@ -1,0 +1,13 @@
+{
+  "name": "yilin-diagram-tools",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Standalone Mermaid-to-PNG batch renderer for thesis diagrams",
+  "scripts": {
+    "render": "node extract.mjs"
+  },
+  "devDependencies": {
+    "@mermaid-js/mermaid-cli": "^11.4.2"
+  }
+}

@@ -1,0 +1,6 @@
+flowchart LR
+    SK["1. 维护服务技能字典\nservice_skill (skill_code, skill_name)"] --> ITEM["2. 维护社区服务项目\nservice_item (category, price, duration_minutes, required_skill_code)"]
+    SK --> STAFF["3. 维护服务人员与技能资质\nservice_staff + staff_skill_rel (cert_level)"]
+    STAFF --> SCHED["4. 编排服务人员日/班次排班\nstaff_schedule (work_date, shift_slot: MORNING/AFTERNOON/EVENING, max_orders)"]
+    ITEM -->|"上架状态 status=1"| MARKET["移动端可预约服务目录"]
+    SCHED -->|"status=AVAILABLE & booked < max"| DISPATCH_POOL["辅助派单可用运力池"]

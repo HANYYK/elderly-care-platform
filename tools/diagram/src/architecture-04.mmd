@@ -1,0 +1,33 @@
+sequenceDiagram
+    actor User as 用户 (管理端 / 移动端)
+    participant FE as 前端工程 (Vue 3 + Axios + Pinia)
+    participant Filter as JwtAuthenticationFilter
+    participant Auth as AuthController / Security
+    participant Guard as "@PreAuthorize + DataScope"
+    participant AOP as "@OperationLog 切面"
+    participant DB as MySQL 8.0
+
+    User->>FE: 提交用户名密码登录
+    FE->>Auth: POST /api/v1/auth/login
+    Auth->>DB: 查询 sys_user + 校验 BCrypt 密码 + 查询角色权限
+    DB-->>Auth: 返回用户信息、角色编码与 perm_code 集合
+    Auth-->>FE: 200 返回 JWT(含 jti) + UserProfileResponse
+    FE->>FE: 分端存储 Token (admin-web / mobile-web 独立 Key)\n校验端准入规则并加载动态路由
+
+    User->>FE: 触发业务请求 (如审核/派单/预约)
+    FE->>Filter: HTTP Header 携带 Authorization: Bearer <token>
+    Filter->>Filter: 校验 JWT 签名/过期时间 + 查询 TokenBlacklistService
+    alt Token 无效或已登出
+        Filter-->>FE: HTTP 401 {"code": 401, "message": "登录状态已失效"}
+        FE->>FE: 清理本地会话并跳转对应端登录页
+    else Token 有效
+        Filter->>Guard: 注入 LoginUser 上下文并进入 Controller
+        Guard->>Guard: 校验 @PreAuthorize 权限码与 Data Scope 归属
+        alt 越权访问
+            Guard-->>FE: HTTP 403 {"code": 403, "message": "无权限执行该操作"}
+        else 鉴权通过
+            Guard->>AOP: 执行 Service 事务 (含 @Version 乐观锁校验)
+            AOP->>DB: 执行业务 SQL 并异步/同库写入 sys_operation_log
+            DB-->>FE: 200 Result<T> 或 409 状态/并发冲突提示
+        end
+    end
