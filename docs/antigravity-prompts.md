@@ -1198,6 +1198,196 @@ handler_user_id, handled_at, handle_result, resolved_at
 
 ---
 
+## 业务补全任务（27–29）：三端协同与服务留痕
+
+> 这三项补的是**真实业务缺口**，不是凑功能数量。做完就冻结，不要再往上加。
+> **顺序不能乱**：27 → 28 → 29。28 要用 27 建立的页面，29 独立但最后做。
+
+| 编号 | 任务 | 补的缺口 | 成本 |
+|---|---|---|---|
+| 27 | 服务人员移动端 | 护理员上门只能开电脑签到的假场景 | 1 天 |
+| 28 | 服务凭证（拍照 + 定位） | 服务过程没有客观证据 | 半天 |
+| 29 | 订单超时自动处理 | 无定时任务，异常路径全靠人工盯 | 半天 |
+
+---
+
+## 任务 27：服务人员移动端（第三端）
+
+```text
+【先粘贴任务 0 的全部约束】
+
+背景：当前 mobile-web 只有老人/家属视角的 10 个页面，服务人员的签到与执行记录做在 admin-web 的 MyTasksView 里（电脑端）。真实场景中护理员在老人家门口只有手机，这个流程不成立。本任务补上服务人员视角，不改管理端已有页面。
+
+【先确认现状再动手】
+1. 读 frontend/mobile-web/src/stores/auth.ts 与 router/index.ts，确认当前**没有角色准入校验**（任何角色都能登录移动端）
+2. 读 admin-web/src/views/order/MyTasksView.vue，了解现有签到/完工调用的是哪几个接口，复用同一套后端接口，不要新造业务接口
+3. 读 shared/constants/enums.ts 里的角色与状态枚举，直接复用
+
+【角色准入，这是本任务的安全底线】
+1. 在 mobile 的 auth store 里新增 STAFF 支持：登录后按角色分流
+   - ADMIN、STAFF → /staff/tasks
+   - ELDER、FAMILY → /home
+   - ADMIN 不进入移动端业务页（管理端才是它的入口），登录后提示"请使用管理后台"
+2. 路由 meta 增加 roles 字段，守卫里做双向拦截：
+   - STAFF 访问 /home、/booking、/orders、/services、/family → 重定向到 /staff/tasks
+   - ELDER、FAMILY 访问 /staff/** → 重定向到 /home
+   - 未登录 → /login
+3. **前端分流只是体验，后端权限才是权威**。所有接口仍由后端 @PreAuthorize 校验，不要因为前端做了拦截就放宽后端
+
+【新增页面（4 个）】
+1. views/staff/StaffTasksView.vue —— 我的待服务
+   - 顶部三个 tab：待接单（DISPATCHED）、服务中（IN_SERVICE）、待确认（PENDING_CONFIRM）
+   - 卡片显示：订单号、老人姓名、服务项目、预约日期与时段、地址、电话
+   - 操作按钮：接单 / 拒单（填原因）/ 签到 / 完工提交
+   - 空态用 van-empty，文案"今日暂无待服务订单"
+2. views/staff/StaffTaskDetailView.vue —— 任务详情
+   - 老人信息、服务地址（电话可点击拨号 van-icon phone-o + tel: 链接）
+   - 执行记录时间线：签到时间、完工时间、服务时长
+3. views/staff/StaffProfileView.vue —— 服务人员个人页
+   - 姓名、工号、岗位、评分、本月完成单量
+   - 退出登录
+4. 复用现有 LoginView，不要新建登录页
+
+【路由】
+在 MobileLayout 下新增：
+- /staff/tasks（列表）、/staff/tasks/:id（详情）、/staff/profile
+- 底部导航对 STAFF 角色显示三项：待服务 / 我的
+- 老人/家属角色的底部导航保持原样，不要改
+
+【接口复用，不要新造】
+- 待接单列表：现有订单列表接口 + orderStatus=DISPATCHED 筛选
+- 接单 / 拒单：POST /api/v1/orders/{id}/dispatch/accept 与 /reject
+- 签到 / 完工：POST /api/v1/orders/{id}/execution/check-in 与 /submit
+- 若现有列表接口对 STAFF 只返回本社区全部订单、无法筛「派给我的」，则在**前端按当前登录人过滤**不够安全，应在后端列表查询里增加可选参数 assignedToMe=true，仅对 STAFF 生效，按 order_dispatch 中 staff_id 对应本人过滤
+
+【测试】
+新增 StaffMobileIntegrationTest（后端角度验证接口契约，不测前端）：
+- staff01 查询 assignedToMe=true 只返回派给自己的人员订单
+- staff02 调用 staff01 订单的 accept → 403
+- elder01 调用 accept → 403
+- 前后端都通过 typecheck / build
+
+完成标准：mvn test 全绿；两个前端 typecheck 与 build 通过；用 staff01 登录移动端能进 /staff/tasks，用 elder01 登录进不了。
+禁止：改动 admin-web 已有机能；新增业务接口重复实现签到逻辑；在 localStorage 里存角色做前端判断（角色以 /auth/me 返回为准）。
+```
+
+---
+
+## 任务 28：服务凭证（签到拍照 + 定位）
+
+```text
+【先粘贴任务 0 的全部约束】
+
+背景：当前系统没有任何文件上传能力（全库无 MultipartFile）。服务签到时只有时间戳，出事时无法证明服务人员确实到过现场。本任务补上传能力与签到凭证。
+
+【数据库变更，必须走 migration】
+不要改 database/schema.sql 里已有 21 张表的定义，新建 database/migration/V3__add_execution_proof_columns.sql：
+- ALTER TABLE service_execution_record ADD COLUMN check_in_photo_url VARCHAR(500) NULL COMMENT '上门签到照片访问路径'
+- ALTER TABLE service_execution_record ADD COLUMN check_in_lng DECIMAL(10,7) NULL COMMENT '签到经度'
+- ALTER TABLE service_execution_record ADD COLUMN check_in_lat DECIMAL(10,7) NULL COMMENT '签到纬度'
+每列都要有 COMMENT 与默认值 NULL。同时在 database/migration/README.md 记录本次变更。
+
+【后端：上传接口】
+1. 配置类读取 app.upload.dir（application.yml 增加，默认 ./uploads，prod 用环境变量覆盖）
+2. POST /api/v1/files/upload，权限：已登录即可（签到场景由 STAFF 调用）
+3. **安全校验必须逐条实现，这是本任务的重点**：
+   - 双白名单：扩展名 ∈ {jpg, jpeg, png, webp} **且** 探测到的真实图片格式（用 ImageIO.read 读取，读不出即拒绝）也在允许集合内。不允许 svg
+   - 大小上限 5MB，同时配置 spring.servlet.multipart.max-file-size=5MB 兜底
+   - 文件名由服务端生成 UUID + 原扩展名，**绝不使用客户端传来的 filename**（防 ../ 路径穿越）
+   - 存储路径由服务端拼：{uploadDir}/{yyyyMMdd}/{uuid}.{ext}，构造前对最终路径做规范化并断言仍在 uploadDir 之下
+   - 返回 {fileKey}，不要返回服务器绝对路径
+4. GET /api/v1/files/{fileKey} 读取图片
+   - **不允许**用 addResourceHandlers 把上传目录裸暴露（否则任何人猜到路径即可看他人照片）
+   - 读取时校验：当前用户与该图片所属订单有权限关系（老人本人、已绑定家属、本社区 STAFF、ADMIN），否则 403
+   - fileKey 用 UUID，不可枚举
+
+【后端：签到接口扩展】
+在 POST /api/v1/orders/{id}/execution/check-in 的请求体增加可选字段：checkInPhotoKey、lng、lat
+- 照片为必填（服务凭证的意义就在此），缺失抛 BAD_REQUEST("请上传签到照片")
+- 经纬度可选；传入时校验范围（lng -180~180，lat -90~90），越界抛 BAD_REQUEST
+- 不实现地理围栏（老人档案没有坐标，无法比对），不要自造"距离校验"
+- 落库写入三个新字段
+
+【前端】
+1. mobile STAFF 签到页（任务 27 的 StaffTasksView 内）：
+   - van-uploader 调用摄像头（capture="environment"），最多 1 张
+   - 上传成功后拿到 fileKey 再调签到接口
+   - 用 navigator.geolocation 获取经纬度，5 秒超时或用户拒绝时**允许跳过定位但仍需照片**，并在界面提示"未获取定位"
+2. 服务详情与家属侧订单详情展示签到照片：用 van-image + 后端 /api/v1/files/{key} 地址
+
+【测试】
+新增 FileUploadSecurityTest：
+- 上传 .jpg 真图片 → 200，返回 fileKey
+- 上传 .txt 改名为 .jpg（内容非图片）→ 400
+- 上传 .svg → 400
+- 上传超过 5MB → 400
+- 文件名传 `../../evil.jpg` → 服务端生成的文件名不含路径成分，最终文件落在 uploadDir 内
+- 未登录访问 /api/v1/files/{key} → 401
+- elder02 访问不属于自己订单的照片 → 403
+- 签到不传照片 → 400
+
+完成标准：mvn test 全绿；typecheck/build 通过；真实上传一张照片后能在详情页看到。
+禁止：用公开免费图床或第三方存储；把绝对路径写进响应；允许 svg；用客户端文件名落盘。
+```
+
+---
+
+## 任务 29：订单超时自动处理（定时任务）
+
+```text
+【先粘贴任务 0 的全部约束】
+
+背景：当前全库没有任何 @Scheduled，所有异常路径都靠人工盯。真实系统必须有超时兜底。本任务只补定时任务，不改已有业务流程。
+
+【基础设施】
+1. 在启动类或独立配置类上加 @EnableScheduling
+2. 新增配置项（application.yml）：
+   app.schedule.enabled: true
+   app.schedule.review-timeout-hours: 24
+   app.schedule.dispatch-timeout-hours: 2
+3. 任务类用 @ConditionalOnProperty(prefix="app.schedule", name="enabled", havingValue="true")，便于测试与生产开关
+
+【三个任务，全部要求幂等】
+1. 审核超时提醒
+   - 扫描 order_status = PENDING_REVIEW 且 create_time 早于 now - 24h 的订单
+   - 动作：向该订单所属社区的 STAFF 写一条 sys_notification（notify_type='ORDER'，title="预约待审核超时提醒"），biz_id=订单 id
+   - **不自动改订单状态**，只提醒（自动驳回会误伤真实业务）
+   - 幂等：同一订单同一天只提醒一次，通过查询当日是否已存在同 biz_id + 同标题的通知来判断
+
+2. 派单超时回退（这个要真的改状态）
+   - 扫描 order_dispatch 中 dispatch_status = 'PENDING_ACCEPT' 且 dispatched_at 早于 now - 2h 的记录
+   - 动作（同一事务内）：
+     a. 该派单记录置 REASSIGNED，responded_at = now，reject_reason = '派单超时未响应'
+     b. 释放在占排班：booked_orders - 1，若原为 FULL 则恢复 AVAILABLE（用条件更新，不要先查后改）
+     c. 订单状态 DISPATCHED → PENDING_DISPATCH
+   - 幂等：用 UPDATE ... WHERE dispatch_status='PENDING_ACCEPT' 条件更新，影响行数为 0 则跳过
+   - 若订单已被人接单（状态已变），跳过并记日志，不要强行回退
+
+3. 过期排班关闭（可选，最后做）
+   - work_date < 今天 且 schedule_status = AVAILABLE 且 booked_orders = 0 → 置 OFF
+   - 只在本社区范围内批量更新，单次最多处理 500 条
+
+【实现要求】
+1. cron 用可读表达式，例如每天 02:00、每 10 分钟。写在配置里，不要硬编码
+2. **把业务逻辑抽成 public 方法**（如 reviewTimeoutScan()、dispatchTimeoutScan()），@Scheduled 方法只做调用与异常兜底。这样测试可以直接调方法，不用等真实时间
+3. 每个任务：开始与结束各打一条日志（处理条数、耗时），异常捕获后用 log.error 记录，**不要让一个任务抛异常导致后续任务不执行**
+4. 不要引入 Quartz、XXL-Job，用 Spring 自带 @Scheduled
+
+【测试】
+新增 ScheduledTaskIntegrationTest：
+- **不要 sleep 等待**，直接构造数据后调用 public 扫描方法
+- 造一条 create_time = now-25h 的 PENDING_REVIEW 订单 → 调用 reviewTimeoutScan() → 断言该社区 STAFF 收到 1 条通知；再调用一次 → 断言仍只有 1 条（幂等）
+- 造一条 dispatched_at = now-3h 的 PENDING_ACCEPT 派单（排班 booked=1, status=FULL）→ 调用 dispatchTimeoutScan() → 断言：派单变 REASSIGNED、排班 booked=0 且 AVAILABLE、订单回 PENDING_DISPATCH
+- 再调一次 dispatchTimeoutScan() → 断言无变化（幂等）
+- 订单已被接单（ACCEPTED）时不回退
+- 测试类加 @Transactional 回滚，避免污染种子数据
+
+完成标准：mvn test 全绿；手动调用扫描方法能观察到日志输出与状态变化。
+禁止：在定时任务里直接 new 线程或另起事务导致回滚失效；自动驳回/自动取消订单；引入额外调度框架。
+```
+
+---
+
 ## 执行顺序与验收节奏
 
 | 顺序 | 任务 | 产出验收 | 建议 |
@@ -1219,6 +1409,9 @@ handler_user_id, handled_at, handle_result, resolved_at
 | 14 | 需求评估 | 3 接口 + 1 页面 + 4 用例 | C 段，**第二技术点** |
 | 15 | 应急上报 | 5 接口 + 2 页面 + 4 用例 | C 段 |
 | 16 | 文档收尾 | 6 份文档 + 改动清单 | D 段，最后做 |
+| 27 | 服务人员移动端 | 4 页面 + 角色准入 | 补真实缺口，**演示效果最好** |
+| 28 | 服务凭证 | 上传 + 拍照签到 + 安全测试 | 依赖 27 |
+| 29 | 超时定时任务 | 3 个任务 + 幂等测试 | 可独立做 |
 
 > 任务 1–16 是主线。**任务 17–24 是补充包**（审计日志、改密、并发一致性、消融极端场景、论文图表、覆盖率、数据导出、容器化），主线跑完再按性价比选修，不必全做。
 > 补充包里 **任务 20 必须在任务 21 之前做**（先重跑消融得到新 CSV，再出图）。
