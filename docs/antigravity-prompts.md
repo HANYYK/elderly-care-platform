@@ -833,6 +833,371 @@ handler_user_id, handled_at, handle_result, resolved_at
 
 ---
 
+## 补充任务包（任务 17–26）：证据与工程加固
+
+> 这 10 项不属于业务主线，任务 1–16 完成后按性价比选做，不必全做。
+> 全部可交给 AI 执行，但 **25 与 26 会引入第三方工具**（Playwright / mermaid-cli），装完记得确认没有污染 `frontend/` 下的工程。
+
+| 编号 | 任务 | 成本 | 价值 | 谁做 |
+|---|---|---|---|---|
+| 17 | 审计日志查询 | 半天 | 答辩必问"操作怎么追溯" | AI |
+| 18 | 修改密码与个人资料 | 半天 | 真实系统底线功能 | AI |
+| 19 | 并发派单一致性测试 | 2 小时 | 技术亮点，成本极低 | AI |
+| 20 | 消融实验极端场景重跑 | 1 小时 | 让消融真正有差异 | AI |
+| 21 | 论文图表生成 | 半天 | 论文第 6 章要有图 | AI |
+| 22 | 测试覆盖率报告 | 1 小时 | 论文可写覆盖率数字 | AI |
+| 23 | 数据导出 CSV | 2 小时 | 社区真实刚需 | AI |
+| 24 | 容器化部署 | 半天 | 演示"可一键部署" | AI |
+| 25 | 系统截图 v1（29 张，脚本可重跑出 v2） | 半天 | 论文第 5 章必需 | AI（Playwright） |
+| 26 | mermaid 图转 PNG | 1 小时 | 论文里不能放源码 | AI（mermaid-cli） |
+
+---
+
+## 任务 17：审计日志查询
+
+```text
+【先粘贴任务 0 的全部约束】
+
+背景：sys_operation_log 表从第一阶段起就在写（OperationLogAspect 自动记录），但一直没有查询接口和页面，权限码 system:log:list 已存在于权限字典中但从未使用。本任务只补查询侧，不要改动写入逻辑。
+
+后端在 module/system 包内追加：
+- dto/OperationLogQueryRequest（pageNum, pageSize, module, action, username, dateFrom, dateTo, success?）
+- dto/OperationLogVO（id, module, action, username, realName, requestUri, requestMethod, ip, success, errorMsg, costMs, createTime）
+- service/OperationLogService
+- controller 内新增 GET /api/v1/system/logs，权限 system:log:list
+
+要求：
+1. 分页查询，按 create_time 倒序；支持 module 精确匹配、action/username 模糊、日期区间
+2. 先确认 sys_operation_log 现有字段，不要臆造字段名；若缺 IP/耗时字段，就在 VO 里留 null，不要为此改表
+3. 只有 ADMIN 可访问（system:log:list 目前只授予 ADMIN；如需 STAFF 也能看本社区操作，额外加 community_id 过滤，但先不加）
+4. 日志只读：不提供任何 PUT/DELETE 接口
+
+前端 admin-web：
+- api/log.ts
+- views/system/OperationLogView.vue：筛选栏（模块下拉、操作人、日期范围）+ 表格 + 分页 + 展开行看错误信息
+- 路由 /system/logs，meta.permission = 'system:log:list'，菜单名"操作日志"，放在系统管理下
+
+测试 OperationLogIntegrationTest：
+- admin 查询返回分页结果，total > 0（种子数据或前序操作已产生日志）
+- elder01 请求返回 403
+- 按 module 筛选后所有记录 module 字段一致
+- 日期区间外的记录不返回
+
+完成标准：mvn test 全绿；npm run typecheck && build 通过。
+```
+
+---
+
+## 任务 18：修改密码与个人资料
+
+```text
+【先粘贴任务 0 的全部约束】
+
+本任务只做"登录后的自助操作"，不涉及管理员改他人口令。
+
+后端在 module/auth 包内追加：
+1. POST /api/v1/auth/password 修改本人密码
+   - body：oldPassword, newPassword, confirmPassword
+   - 校验旧密码（passwordEncoder.matches），错误抛 BAD_REQUEST("原密码不正确")
+   - 新密码规则：长度 8-32，必须同时含字母和数字，不得与原密码相同，不得为 Yilin@2026（初始口令）
+   - 更新后吊销当前 JWT（写入黑名单）并返回提示"密码已修改，请重新登录"
+2. PUT /api/v1/auth/profile 修改本人资料
+   - 只允许改 realName、phone；username、userType、communityId、roles 一律不可改（入参出现也忽略）
+   - phone 校验 11 位
+3. 在 UserProfileResponse 中补 lastLoginTime 字段（用于前端展示）
+
+前端：
+- admin-web：views/system/ProfileView.vue（个人资料 + 改密两个 Tab），路由 /profile，菜单放用户下拉里不进侧边栏
+- mobile-web：在 ProfileView.vue 增加"修改密码"入口与弹窗，走 Vant 表单
+- 两端的密码表单都要二次输入确认，且前端做同样的强度校验（后端仍是唯一权威）
+
+测试 PasswordChangeIntegrationTest：
+- 旧密码错误返回 400
+- 新密码为纯数字返回 400
+- 新密码为 Yilin@2026 返回 400
+- 修改成功后旧 Token 访问 /auth/me 返回 401
+- 用新密码登录成功
+
+禁止：允许管理员通过该接口修改他人口令（这是另一个功能，不在本任务内）。
+```
+
+---
+
+## 任务 19：并发派单一致性测试（技术亮点）
+
+```text
+【先粘贴任务 0 的全部约束】
+
+本任务只新增测试，不改业务代码。目的是证明"排班容量不会超卖"这条并发安全性在实现上真的成立。
+
+新建 ConcurrencyDispatchIntegrationTest（@SpringBootTest + @AutoConfigureMockMvc）：
+1. 准备：通过 API 建一个服务人员、分配技能、生成一个 max_orders = 1 的班次；批量创建 10 个订单并全部审核通过到 PENDING_DISPATCH
+2. 用固定 10 个线程（ExecutorService）同时向同一个 scheduleId 发起 POST /orders/{id}/dispatch
+3. 断言（这几条是核心）：
+   - 成功后统计：恰好 1 个请求返回 200，其余 9 个返回 409 且提示含"已满"或"冲突"
+   - 直接查库：staff_schedule.booked_orders 恰好等于 1，不超过 max_orders
+   - order_dispatch 表中 dispatch_status = PENDING_ACCEPT 的记录恰好 1 条
+   - 只有 1 个订单变成 DISPATCHED，其余仍是 PENDING_DISPATCH
+4. 关键实现要求：
+   - **测试方法不能加 @Transactional**（否则多线程不在同一事务，测不出真实并发）；改为在方法末尾手动清理本次插入的数据（按 order_no 前缀或记录的 id 删除）
+   - MockMvc 在并发下可用，但要用独立的 ResultActions 收集，不要共享 MockMvc 状态
+   - 允许打印每个线程的返回码用于排错，但断言必须是严格相等，不要放宽成"至少 1 个成功"
+5. 如果测试失败（说明真的超卖了），**不要改断言让它变绿**，把失败信息完整报告出来，由人判断是修业务还是补约束
+
+完成后在 docs/testing-plan.md 增加一节"并发一致性测试"，写明：测试目的、并发数、断言结果、结论（条件更新 + 乐观锁是否有效）。
+```
+
+---
+
+## 任务 20：消融实验极端场景重跑
+
+```text
+【先粘贴任务 0 的全部约束】
+
+背景：现有 dispatch-comparison.csv 中 D 与 E 的 sameCommunityRate 是 1.0000 与 0.9980，差异极小，因为候选池充足（unassignedRate 仅 0.0030），"同社区硬约束"从来没成为瓶颈。本任务通过制造候选稀缺，让消融实验产生真实差异。
+
+在现有 DispatchAlgorithmComparisonTest 中增加一组场景参数，不要修改原有 60% 覆盖率的场景（保留作为对照）：
+1. 新增常量：SKILL_COVERAGE_SCARCE = 0.30（原 0.60）
+2. 用该覆盖率重跑 A/B/C/D/E 五策略，输出到 docs/data/dispatch-comparison-scarce.csv（列与原文件一致）
+3. 关键观察项：D 的 unassignedRate 应显著上升（因为技能匹配是硬过滤），E 是否能把无人可派率降回来；两者 sameCommunityRate 的差距是否拉开
+4. 保持固定随机种子，两次运行结果必须完全一致
+
+完成后：
+- 在 docs/testing-plan.md 的"2.3 D 与 E 差异分析"后追加"2.3.1 极端缺员场景对照"，用表格呈现 60% 与 30% 两种覆盖率下 D/E 的 unassignedRate 与 sameCommunityRate
+- 写结论时必须基于实际数字。如果 E 相对 D 的优势在稀缺场景下明显（例如 unassignedRate 从 0.15 降到 0.02），就如实写明"跨社区补位在缺员场景下有实质兜底价值，现网硬约束的代价是 X% 订单需人工改期"
+- 如果数字仍无显著差异，也要如实写"即使在 30% 覆盖率下社区约束仍非主要瓶颈"，不要为了对比好看而调参数
+
+禁止：修改业务代码；修改原 60% 场景的 CSV；伪造或手填数字。
+```
+
+---
+
+## 任务 21：论文图表生成
+
+```text
+【先粘贴任务 0 的全部约束】
+
+本任务不写业务代码、不改前端工程，只产出一个可以浏览器打开并导出 PNG 的图表页面。
+
+新建 docs/data/charts.html（单文件，零构建）：
+1. 用 CDN 引入 ECharts（https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js），**不要**接入项目前端工程
+2. 数据直接内联在 JS 里（从 CSV 复制），不要 fetch 本地文件（file:// 下会被 CORS 拦）
+3. 三张图，纵向排列，每张 800×500，白底，字号 14，适合直接截图放进论文：
+   - 图 1 算法五策略对比：分组柱状图，X 轴为 5 个策略，Y 轴为 skillMatchRate / loadStdDev / unassignedRate 三组（数值量级差异大时改用双 Y 轴或分组小图，自行判断并说明）
+   - 图 2 性能对照：折线图，X 轴为并发数（50/100/200），Y 轴为吞吐量，两条线分别是"开启 SQL 日志"与"关闭 SQL 日志"，数据取自 api-benchmark.csv 与 api-benchmark-nolog.csv 的 GET /api/v1/orders
+   - 图 3 性能对照（延迟）：折线图，同样两条件，Y 轴为 P95 延迟（ms）
+4. 每张图上方有一行标题和一行数据来源说明（例如"数据来源：docs/data/api-benchmark.csv"）
+5. 页面顶部写清楚：打开方式、截图建议尺寸、以及"本页仅用于生成论文插图"
+
+交付后如实报告：三张图分别在哪个位置、用的哪些数据列、有没有做过量级调整。
+禁止：为了让图好看而修改数据；引入 npm 依赖；改动前端工程。
+```
+
+---
+
+## 任务 22：测试覆盖率报告
+
+```text
+【先粘贴任务 0 的全部约束】
+
+只改 pom.xml 的构建插件，不改依赖版本、不改业务代码。
+
+1. 在 pom.xml 的 <build><plugins> 中加入 jacoco-maven-plugin（版本 0.8.12），绑定 prepare-agent 与 report（report 绑到 test 阶段后执行）
+2. 执行 mvn test 后生成 target/site/jacoco/index.html
+3. 读取报告，把以下数字写进 docs/testing-plan.md 新增的"3.x 测试覆盖率"一节：
+   - 总行覆盖率、分支覆盖率
+   - 按包统计：controller / service / mapper / common 各自的行覆盖率
+   - 覆盖率最低的 5 个类及原因（例如 DTO/VO 无逻辑、异常分支未覆盖）
+4. 如实记录数字，不要通过排除包（excludes）把 DTO/VO 剔除以抬高整体覆盖率；如果确实要排除，必须在文中说明排除了哪些包和为什么
+
+完成后报告：总行覆盖率、分支覆盖率、最低的 5 个类。
+```
+
+---
+
+## 任务 23：运营数据导出（CSV）
+
+```text
+【先粘贴任务 0 的全部约束】
+
+社区工作人员的真实需求：把名单和订单导出来做台账。用 CSV 实现，**不要引入 EasyExcel/POI 等任何依赖**。
+
+后端新增：
+1. GET /api/v1/elders/export 导出老人档案。权限 elder:profile:list
+2. GET /api/v1/orders/export 导出订单。权限 order:view
+3. 两者都要复用现有的社区数据范围过滤逻辑（STAFF 只导本社区，ADMIN 全部），不要另写一套过滤
+4. 实现要求：
+   - 响应 Content-Type: text/csv;charset=UTF-8，Content-Disposition: attachment; filename="elders_20261208.csv"（文件名带日期）
+   - 输出 UTF-8 BOM（\uFEFF）开头，否则 Excel 打开中文乱码
+   - 字段用双引号包裹，内部双引号转义为两个双引号；字段内含逗号或换行必须正确转义
+   - 用 StreamingResponseBody 或直接写 HttpServletResponse 的 OutputStream 流式输出，不要先把全部记录堆进内存 List
+   - 导出字段不含任何完整证件号，phone 只输出后四位
+
+前端 admin-web：
+- 老人档案页与订单列表页各加一个"导出 CSV"按钮，点击直接 window.open 或 axios blob 下载，带上当前筛选条件
+
+测试 ExportIntegrationTest：
+- 导出老人档案返回 200，Content-Type 含 text/csv，响应体以 BOM 开头
+- 用逗号/引号构造一条含特殊字符的数据，验证转义正确（CSV 解析后字段值不变）
+- staff02 导出看不到 staff01 社区的记录
+- 断言不含完整手机号（正则匹配 11 位纯数字不应出现）
+
+禁止：新增依赖；把全表 selectList 后一次性组装成巨大 String。
+```
+
+---
+
+## 任务 24：容器化部署
+
+```text
+【先粘贴任务 0 的全部约束】
+
+本任务只新增部署文件，不改任何业务代码与 application*.yml 的既有配置项（可新增环境变量占位）。
+
+新建：
+1. backend/elderly-care-server/Dockerfile —— 多阶段构建
+   - 构建阶段：maven:3.9-eclipse-temurin-17，先 COPY pom.xml 执行 dependency:go-offline 利用缓存，再 COPY src 打包
+   - 运行阶段：eclipse-temurin:17-jre-alpine，非 root 用户运行，时区 Asia/Shanghai，暴露 8080
+   - 启动参数带上 -Duser.timezone=Asia/Shanghai
+2. frontend/Dockerfile —— 构建两个前端
+   - 阶段一：node:20-alpine，分别 npm ci && npm run build（admin-web 与 mobile-web）
+   - 阶段二：nginx:1.27-alpine，把 admin-web/dist 放到 /usr/share/nginx/html/admin，mobile-web/dist 放到 /usr/share/nginx/html/m
+3. deploy/docker-compose.yml
+   - mysql:8.0：挂载 database/schema.sql 与 database/init-data.sql 到 /docker-entrypoint-initdb.d（注意只在该数据卷为空时执行），字符集 utf8mb4，healthcheck 用 mysqladmin ping
+   - backend：depends_on mysql（condition: service_healthy），环境变量 DB_HOST=mysql、SPRING_PROFILES_ACTIVE=prod、JWT_SECRET 从 .env 读取
+   - nginx：80 端口，代理 /api 到 backend:8080，静态资源指向两个前端 dist；加 /api 的 proxy_read_timeout
+   - 所有服务加 restart: unless-stopped，backend 加 healthcheck 打 /api/v1/health
+4. deploy/nginx/conf.d/default.conf
+   - / → admin 前端；/m → mobile 前端（history 模式需要 try_files $uri $uri/ /index.html）
+   - /api → proxy_pass http://backend:8080
+   - 前端 Vite 构建时 base 路径要与 /admin 或 /m 对应，若不改构建配置则直接挂在根路径并用不同端口，二选一，说明你的选择
+5. deploy/.env.example（JWT_SECRET、DB_PASSWORD、DB_NAME 占位，不含真实值）
+6. deploy/README.md：三条启动命令、如何重置数据库、如何看日志
+
+验收（必须实际执行，不能只写文件）：
+- docker compose up -d 后 docker compose ps 三个服务 healthy
+- curl http://localhost/api/v1/health 返回 UP
+- 浏览器打开首页能登录
+- 把执行过程中的实际命令输出（含任何报错与解决方式）写进 deploy/README.md 的"实际验证记录"一节
+
+禁止：把 .env 提交进仓库（确认 .gitignore 已包含 deploy/.env）；改 application-prod.yml 里已有的连接参数名；把 MySQL root 密码写成明文默认值。
+```
+
+---
+
+## 任务 25：系统截图（Playwright 自动化，第一批 v1）
+
+```text
+【先粘贴任务 0 的全部约束】
+
+本任务只产出截图，不改业务代码、不改前端样式。目标：产出能放进论文第 5 章的规范截图。
+
+【版本与批次，先读这段】
+这是**第一批（v1）**，不是最终版。因为截图之后还会继续加功能，部分页面会变。
+- 输出目录：docs/screenshots/v1-<今天日期，如 v1-20261209>/，用目录名区分批次，**不要覆盖已有目录**
+- 脚本必须支持通过环境变量 SHOT_VERSION 指定版本目录（默认 v1-<当天日期>），不要为每一版改代码
+- 本批目的：把**稳定页面**先固定下来，避免数据状态变化后无法复现
+- 稳定页面（本批之后基本不用重截）：01、03、04、05、06、07、08、10、11、12、13、14、15、16、17、18、19、22、23、24、25、26、27、29
+- 易变页面（功能冻结后必须重截）：**02 看板**（会加图）、**09 订单列表**（会加按钮/列）、**20 与 21 移动端首页**（会加入口，且这两张是适老化对比的核心证据）、**28 个人中心**
+
+【工具与位置】
+1. 在 tools/screenshot/ 下建**独立** npm 工程：package.json + capture.mjs，安装 playwright（npm i -D playwright && npx playwright install chromium）
+2. **不要把 playwright 装进 frontend/ 下任何工程**，不要改它们的 package.json 与 lock 文件
+3. 在 .gitignore 追加 tools/screenshot/node_modules/
+
+【前置准备（你自己做，不要问我）】
+1. 确认后端（8080，dev profile）、admin-web（5173）、mobile-web（5174）三个服务都在跑；启动不了就先如实报告，不要伪造截图
+2. 数据库先导入 database/demo-data.sql，让看板与列表有真实数据
+3. 截图完成后提醒用户：重新导入 database/init-data.sql 恢复测试基线
+
+【截图清单（逐项产出，缺一项要说明原因）】
+桌面端 1440x900，deviceScaleFactor = 2：
+01 login          登录页
+02 dashboard      运营看板（必须等 5 张图渲染完成，不要截到骨架屏）
+03 elder-list     老人档案列表
+04 elder-form     老人档案新增弹窗
+05 service-item   服务项目列表
+06 staff-list     服务人员列表
+07 staff-skill    技能分配弹窗
+08 schedule       排班管理
+09 order-list     订单列表（带状态筛选）
+10 order-detail   订单详情抽屉（含派单记录）
+11 order-review   审核弹窗
+12 dispatch-recommend  推荐派单抽屉（Top3 候选卡片 + 命中原因，**这是全套里最重要的一张**）
+13 my-tasks       待办服务页
+14 emergency-list 应急事件列表
+15 emergency-handle  应急处置弹窗
+16 sys-log        操作日志（若任务 17 未完成则跳过并说明）
+17 sys-role       角色权限管理
+18 sys-user       用户管理
+
+移动端 390x844，deviceScaleFactor = 3：
+19 m-login        移动端登录
+20 m-home-standard 首页（标准字号）
+21 m-home-large   首页（大字版，与 20 成对，用于适老化对比）
+22 m-services     服务分类
+23 m-booking      预约下单（含老人选择、时段快捷按钮）
+24 m-order-list   我的订单
+25 m-order-detail 订单详情
+26 m-evaluate     评价表单（van-rate 星星）
+27 m-emergency    紧急上报入口（首页大按钮，体现 88px 触控区）
+28 m-profile      个人中心
+29 m-notification 通知列表
+
+【技术要求】
+1. 角色与账号：管理端用 admin 与 staff01；移动端用 family01（下单/评价）与 elder01（首页/通知）
+2. 必须等数据加载完成再截：用 waitForSelector 等列表行或图表 canvas 出现，或等 loading/skeleton 元素消失；ECharts 需要额外等 800ms 渲染
+3. 文件名格式：docs/screenshots/{SHOT_VERSION}/02-dashboard.png（两位序号 + 短横线 + 英文短名），与上面清单一一对应
+4. 输出 docs/screenshots/{SHOT_VERSION}/INDEX.md，表格列为：文件名 / 页面名称 / 截图账号 / 建议放入论文第 5 章哪一节 / 本批是否可能过时（是/否）
+5. 在 INDEX.md 顶部记录：截图日期、批次号（v1）、`git rev-parse --short HEAD` 得到的提交号、后端与前端各自的运行端口、是否导入了 demo-data.sql
+6. 确认截图内不含真实个人信息（当前均为虚拟数据，扫一眼即可）
+
+【本批之后的安排，写进交付报告】
+- 功能冻结后会用**同一份 capture.mjs** 原样重跑，输出到 v2-<日期>/，所以脚本不要写死路径、不要把截图逻辑和具体页面版本绑死
+- 交付报告里必须列出：本批哪些页面在 v2 时**极可能失效**（对照上面"易变页面"清单逐条确认），以及判据（例如"订单列表当前无导出按钮，加导出后列宽会变"）
+
+【交付报告】
+实际产出张数、跳过项与原因、Playwright 安装或启动遇到的问题及解决方式、本批易失效页面清单。
+禁止：为了截图好看改前端 CSS；把 node_modules 提交进仓库；用占位图或旧图冒充；覆盖已有版本目录。
+```
+
+---
+
+## 任务 26：mermaid 图转 PNG
+
+```text
+【先粘贴任务 0 的全部约束】
+
+本任务只做图表转换，**不修改 docs 下任何 .md 原文**。
+
+【工具】
+1. 在 tools/diagram/ 下建独立 npm 工程，安装 @mermaid-js/mermaid-cli
+2. .gitignore 追加 tools/diagram/node_modules/
+
+【流程】
+1. 写 extract.mjs：扫描 docs/architecture.md、docs/business-flows.md、docs/database-design.md，提取所有 ```mermaid 代码块
+2. 同时记录每个代码块上方最近的一个二级或三级标题，生成映射表 tools/diagram/mapping.json（字段：源文件、块序号、原图所属章节标题、导出文件名）
+3. 先导出到 tools/diagram/src/*.mmd，再用 mmdc 批量转换：
+   - 白底（-b white）、宽度 1600、PNG、背景不透明
+   - 输出到 docs/diagrams/，文件名先用英文序号（architecture-01.png 等）
+4. 按映射表重命名为中文短名（如 01-系统总体分层架构图.png），命名不要超过 20 个汉字，避免命令行编码问题
+5. 输出 docs/diagrams/INDEX.md：文件名 / 来源文档与章节 / 图类型（分层图/时序图/流程图/状态机/ER 图）/ 建议插入论文哪一章哪一节
+6. INDEX.md 顶部记录：转换日期、`git rev-parse --short HEAD` 的提交号、三个源 md 文件各自的最后修改时间。文档后续改动后重跑本脚本即可覆盖更新，**不要手工修图**
+7. 脚本要可重复执行：重复跑不能产生重复文件或残留旧文件；重跑前先清空 docs/diagrams/ 下的 PNG（保留 INDEX.md）
+
+【已知坑，提前处理】
+1. Windows 下 mmdc 可能报 Chromium 找不到：用环境变量 PUPPETEER_EXECUTABLE_PATH 指向本机 Chrome/Edge，或在 tools/diagram/ 下加 puppeteer 配置文件；把最终解决方案写进 tools/diagram/README.md
+2. database-design.md 里的 ER 图（erDiagram，21 个实体）会很宽，转换时宽度调到 2400，否则文字会糊
+3. 若某个 mermaid 块语法有误导致转换失败，**不要改原 md**，单独列出失败清单（文件 + 块序号 + 报错摘要）让人判断
+
+【交付报告】
+成功转换张数、失败清单与原因、每张图建议插入的论文章节、转换时的提交号。
+说明：这批图对应的是当前文档版本；**如果后续改了 architecture.md 或 database-design.md，必须重跑本脚本重新出图**，不要让论文里的图和文档对不上。
+禁止：修改 docs 下 .md 原文；用在线转换服务（有网络与隐私风险）；把 node_modules 提交进仓库；手工修图而不更新源文件。
+```
+
+---
+
 ## 执行顺序与验收节奏
 
 | 顺序 | 任务 | 产出验收 | 建议 |
@@ -854,6 +1219,9 @@ handler_user_id, handled_at, handle_result, resolved_at
 | 14 | 需求评估 | 3 接口 + 1 页面 + 4 用例 | C 段，**第二技术点** |
 | 15 | 应急上报 | 5 接口 + 2 页面 + 4 用例 | C 段 |
 | 16 | 文档收尾 | 6 份文档 + 改动清单 | D 段，最后做 |
+
+> 任务 1–16 是主线。**任务 17–24 是补充包**（审计日志、改密、并发一致性、消融极端场景、论文图表、覆盖率、数据导出、容器化），主线跑完再按性价比选修，不必全做。
+> 补充包里 **任务 20 必须在任务 21 之前做**（先重跑消融得到新 CSV，再出图）。
 
 关于用例数：表里写的是提示词中的最低要求。当前仓库实际是 30 个用例，任务 5/6/7 的异常分支被压缩过（订单 3/6、派单 3/6、执行 1/4），补齐后大致到 40 个。
 
