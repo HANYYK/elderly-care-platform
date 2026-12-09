@@ -1,0 +1,603 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>论文插图生成页面 - 颐邻云社区养老服务管理系统</title>
+  <!-- 通过 CDN 引入 ECharts 5，不接入项目前端工程、不引入 npm 依赖 -->
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js"></script>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      padding: 28px 24px 56px;
+      background-color: #ffffff;
+      color: #1f2937;
+      font-family: "Microsoft YaHei", "PingFang SC", "Hiragino Sans GB", "Helvetica Neue", Arial, sans-serif;
+      font-size: 14px;
+      line-height: 1.65;
+    }
+    .page-container {
+      width: 860px;
+      margin: 0 auto;
+    }
+    /* 顶部使用说明横幅 */
+    .notice-banner {
+      background-color: #f8fafc;
+      border: 1px solid #cbd5e1;
+      border-left: 5px solid #2563eb;
+      border-radius: 6px;
+      padding: 16px 20px;
+      margin-bottom: 32px;
+    }
+    .notice-tag {
+      display: inline-block;
+      background-color: #dc2626;
+      color: #ffffff;
+      font-weight: 700;
+      font-size: 14px;
+      padding: 2px 10px;
+      border-radius: 4px;
+      margin-bottom: 8px;
+    }
+    .notice-banner h1 {
+      margin: 4px 0 10px;
+      font-size: 20px;
+      color: #0f172a;
+    }
+    .notice-banner ul {
+      margin: 0;
+      padding-left: 20px;
+    }
+    .notice-banner li {
+      margin-bottom: 4px;
+    }
+    .notice-banner code {
+      background-color: #e2e8f0;
+      padding: 1px 6px;
+      border-radius: 4px;
+      font-family: Consolas, Monaco, monospace;
+      font-size: 13px;
+    }
+    /* 单张图表区块（纵向排列） */
+    .chart-section {
+      margin-bottom: 48px;
+      padding-bottom: 24px;
+      border-bottom: 1px dashed #e2e8f0;
+    }
+    .chart-section:last-child {
+      border-bottom: none;
+      margin-bottom: 0;
+    }
+    .chart-header {
+      width: 800px;
+      margin-bottom: 10px;
+    }
+    .chart-title-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 4px;
+    }
+    .chart-title {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 700;
+      color: #0f172a;
+    }
+    .chart-source {
+      margin: 0;
+      font-size: 14px;
+      color: #475569;
+    }
+    .chart-note {
+      width: 800px;
+      margin: 8px 0 0;
+      padding: 8px 12px;
+      background-color: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 4px;
+      font-size: 14px;
+      color: #334155;
+    }
+    /* 场景切换控件（仅用于图 1 切换 60% 常规 / 30% 极端缺员数据） */
+    .scenario-toggle {
+      display: inline-flex;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      overflow: hidden;
+      background-color: #ffffff;
+    }
+    .scenario-btn {
+      border: none;
+      background-color: #ffffff;
+      color: #334155;
+      padding: 5px 12px;
+      font-size: 14px;
+      cursor: pointer;
+      transition: background-color 0.15s ease, color 0.15s ease;
+    }
+    .scenario-btn + .scenario-btn {
+      border-left: 1px solid #cbd5e1;
+    }
+    .scenario-btn.active {
+      background-color: #2563eb;
+      color: #ffffff;
+      font-weight: 600;
+    }
+    /* 图表容器严格固定为 800×500，白底 */
+    .chart-box {
+      width: 800px;
+      height: 500px;
+      background-color: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 4px;
+    }
+    .cdn-error {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      height: 100%;
+      padding: 24px;
+      color: #b91c1c;
+      text-align: center;
+      font-weight: 600;
+    }
+  </style>
+</head>
+<body>
+  <div class="page-container">
+    <!-- 顶部使用说明 -->
+    <div class="notice-banner">
+      <div class="notice-tag">本页仅用于生成论文插图</div>
+      <h1>颐邻云社区养老服务管理系统 — 实验与性能论文插图生成器</h1>
+      <ul>
+        <li><strong>打开方式</strong>：直接双击本文件（<code>docs/data/charts.html</code>）以 <code>file://</code> 协议在浏览器中打开（需联网加载 ECharts 5 CDN，所有实验数据已内联至页面脚本，无任何本地文件 <code>fetch()</code> 请求）。</li>
+        <li><strong>截图建议尺寸</strong>：每张图表容器严格固定为 <strong>800 × 500 px</strong>（白底、基础字号 14），可直接框选容器截图，或点击每张图右上角的<strong>“保存为图片”</strong>工具栏按钮导出纯白背景的高清 PNG（2 倍像素比）。</li>
+        <li><strong>图表用途</strong>：本页面仅用于毕业论文第 6 章（或第 5/6 章实验与性能分析）插图导出，不接入项目前后端工程。</li>
+      </ul>
+    </div>
+
+    <!-- 图 1：派单算法五策略多维指标对比 -->
+    <section class="chart-section" id="section-chart-1">
+      <div class="chart-header">
+        <div class="chart-title-row">
+          <h2 class="chart-title">图 1：派单算法五策略多维指标对比</h2>
+          <div class="scenario-toggle" role="group" aria-label="消融实验场景切换">
+            <button type="button" class="scenario-btn active" data-scenario="normal">60% 常规场景</button>
+            <button type="button" class="scenario-btn" data-scenario="scarce">30% 极端缺员场景</button>
+          </div>
+        </div>
+        <p class="chart-source" id="chart1-source">数据来源：docs/data/dispatch-comparison.csv（技能覆盖率 60% 常规场景）</p>
+      </div>
+      <div id="chart1" class="chart-box"></div>
+      <p class="chart-note">
+        <strong>双 Y 轴量纲调整说明</strong>：由于 <code>skillMatchRate</code>（技能匹配率）与 <code>unassignedRate</code>（无人可派率）取值范围为 <code>[0, 1]</code>，而 <code>loadStdDev</code>（人员累计接单负荷标准差）最高达 <code>17.7061</code>，两者量级相差超过 17 倍；若共用单 Y 轴会导致比例指标柱形高度被压缩至难以辨识。因此本图采用<strong>双 Y 轴</strong>：左 Y 轴固定为 <code>0 ~ 1</code>（对应技能匹配率、无人可派率），右 Y 轴固定为 <code>0 ~ 20</code>（对应负荷标准差），所有原始数值均未做缩放篡改。
+      </p>
+    </section>
+
+    <!-- 图 2：关键接口吞吐量对照 -->
+    <section class="chart-section" id="section-chart-2">
+      <div class="chart-header">
+        <div class="chart-title-row">
+          <h2 class="chart-title">图 2：关键接口吞吐量对照（开启 vs 关闭 SQL 日志）</h2>
+        </div>
+        <p class="chart-source">数据来源：docs/data/api-benchmark.csv（开启 StdOutImpl）与 docs/data/api-benchmark-nolog.csv（关闭 NoLoggingImpl），压测接口：GET /api/v1/orders</p>
+      </div>
+      <div id="chart2" class="chart-box"></div>
+    </section>
+
+    <!-- 图 3：关键接口 P95 延迟对照 -->
+    <section class="chart-section" id="section-chart-3">
+      <div class="chart-header">
+        <div class="chart-title-row">
+          <h2 class="chart-title">图 3：关键接口 P95 延迟对照（开启 vs 关闭 SQL 日志）</h2>
+        </div>
+        <p class="chart-source">数据来源：docs/data/api-benchmark.csv（开启 StdOutImpl）与 docs/data/api-benchmark-nolog.csv（关闭 NoLoggingImpl），压测接口：GET /api/v1/orders</p>
+      </div>
+      <div id="chart3" class="chart-box"></div>
+    </section>
+  </div>
+
+  <script>
+    (function () {
+      // =========================================================================
+      // 一、内联 CSV 实验数据（原样摘录自 docs/data/*.csv，严禁修改或插值）
+      // =========================================================================
+
+      // 1.1 算法五策略对比数据：60% 常规场景（docs/data/dispatch-comparison.csv）
+      var DISPATCH_NORMAL_DATA = [
+        { strategy: 'A_RANDOM', label: 'A_RANDOM\n(随机分配)', skillMatchRate: 0.6270, avgRating: 4.1378, loadStdDev: 3.8014, unassignedRate: 0.0000, avgIdleUtilization: 0.6614, sameCommunityRate: 0.3250 },
+        { strategy: 'B_RATING_FIRST', label: 'B_RATING_FIRST\n(评分优先)', skillMatchRate: 0.6400, avgRating: 4.3809, loadStdDev: 17.7061, unassignedRate: 0.0000, avgIdleUtilization: 0.6614, sameCommunityRate: 0.3610 },
+        { strategy: 'C_IDLE_FIRST', label: 'C_IDLE_FIRST\n(空闲优先)', skillMatchRate: 0.6260, avgRating: 4.1535, loadStdDev: 1.3563, unassignedRate: 0.0000, avgIdleUtilization: 0.6614, sameCommunityRate: 0.3410 },
+        { strategy: 'D_CURRENT_IMPL', label: 'D_CURRENT_IMPL\n(现网硬约束)', skillMatchRate: 1.0000, avgRating: 4.1855, loadStdDev: 2.9328, unassignedRate: 0.0030, avgIdleUtilization: 0.6594, sameCommunityRate: 1.0000 },
+        { strategy: 'E_ABLATION_SOFT_COMM', label: 'E_ABLATION_SOFT_COMM\n(消融软约束)', skillMatchRate: 1.0000, avgRating: 4.1866, loadStdDev: 3.0922, unassignedRate: 0.0000, avgIdleUtilization: 0.6614, sameCommunityRate: 0.9980 }
+      ];
+
+      // 1.2 算法五策略对比数据：30% 极端缺员场景（docs/data/dispatch-comparison-scarce.csv）
+      var DISPATCH_SCARCE_DATA = [
+        { strategy: 'A_RANDOM', label: 'A_RANDOM\n(随机分配)', skillMatchRate: 0.3020, avgRating: 4.1378, loadStdDev: 3.8014, unassignedRate: 0.0000, avgIdleUtilization: 0.6614, sameCommunityRate: 0.3250 },
+        { strategy: 'B_RATING_FIRST', label: 'B_RATING_FIRST\n(评分优先)', skillMatchRate: 0.3110, avgRating: 4.3809, loadStdDev: 17.7061, unassignedRate: 0.0000, avgIdleUtilization: 0.6614, sameCommunityRate: 0.3610 },
+        { strategy: 'C_IDLE_FIRST', label: 'C_IDLE_FIRST\n(空闲优先)', skillMatchRate: 0.2770, avgRating: 4.1535, loadStdDev: 1.3563, unassignedRate: 0.0000, avgIdleUtilization: 0.6614, sameCommunityRate: 0.3410 },
+        { strategy: 'D_CURRENT_IMPL', label: 'D_CURRENT_IMPL\n(现网硬约束)', skillMatchRate: 1.0000, avgRating: 4.2066, loadStdDev: 12.1613, unassignedRate: 0.0950, avgIdleUtilization: 0.5985, sameCommunityRate: 1.0000 },
+        { strategy: 'E_ABLATION_SOFT_COMM', label: 'E_ABLATION_SOFT_COMM\n(消融软约束)', skillMatchRate: 1.0000, avgRating: 4.1939, loadStdDev: 12.3029, unassignedRate: 0.0110, avgIdleUtilization: 0.6541, sameCommunityRate: 0.9029 }
+      ];
+
+      // 2. 关键接口性能基线：GET /api/v1/orders（docs/data/api-benchmark.csv vs api-benchmark-nolog.csv）
+      var CONCURRENCY_LEVELS = ['50', '100', '200'];
+
+      var ORDERS_BENCHMARK_LOG_ON = [
+        { concurrency: 50, throughputReqPerSec: 117.28, p95Ms: 547.09 },
+        { concurrency: 100, throughputReqPerSec: 123.59, p95Ms: 885.59 },
+        { concurrency: 200, throughputReqPerSec: 124.50, p95Ms: 1675.07 }
+      ];
+
+      var ORDERS_BENCHMARK_LOG_OFF = [
+        { concurrency: 50, throughputReqPerSec: 1086.49, p95Ms: 115.61 },
+        { concurrency: 100, throughputReqPerSec: 1440.20, p95Ms: 118.85 },
+        { concurrency: 200, throughputReqPerSec: 1846.62, p95Ms: 230.95 }
+      ];
+
+      // =========================================================================
+      // 二、检查 ECharts CDN 是否加载成功
+      // =========================================================================
+      if (typeof window.echarts === 'undefined') {
+        ['chart1', 'chart2', 'chart3'].forEach(function (id) {
+          var el = document.getElementById(id);
+          if (el) {
+            el.innerHTML = '<div class="cdn-error">ECharts CDN 加载失败，请确认当前网络可访问 https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js 后刷新页面。</div>';
+          }
+        });
+        return;
+      }
+
+      // =========================================================================
+      // 三、构建三张论文图表（均显式设置 backgroundColor: '#ffffff' 与字号 14）
+      // =========================================================================
+
+      var chart1 = window.echarts.init(document.getElementById('chart1'));
+      var chart2 = window.echarts.init(document.getElementById('chart2'));
+      var chart3 = window.echarts.init(document.getElementById('chart3'));
+
+      // 构造图 1 Option（支持切换常规/缺员场景）
+      function buildChart1Option(dataset, scenarioKey) {
+        var exportName = scenarioKey === 'scarce'
+          ? '图1_派单算法五策略多维指标对比_30缺员场景'
+          : '图1_派单算法五策略多维指标对比_60常规场景';
+
+        return {
+          backgroundColor: '#ffffff',
+          textStyle: {
+            fontSize: 14,
+            color: '#1f2937',
+            fontFamily: '"Microsoft YaHei", "PingFang SC", Arial, sans-serif'
+          },
+          color: ['#2563eb', '#dc2626', '#f59e0b'],
+          tooltip: {
+            trigger: 'axis',
+            axisPointer: { type: 'shadow' },
+            textStyle: { fontSize: 14 }
+          },
+          legend: {
+            top: 12,
+            left: 'center',
+            itemGap: 20,
+            textStyle: { fontSize: 14 },
+            data: ['技能匹配率 (skillMatchRate)', '无人可派率 (unassignedRate)', '负荷标准差 (loadStdDev)']
+          },
+          toolbox: {
+            right: 14,
+            top: 8,
+            feature: {
+              saveAsImage: {
+                title: '保存为图片',
+                name: exportName,
+                type: 'png',
+                pixelRatio: 2,
+                backgroundColor: '#ffffff'
+              }
+            }
+          },
+          grid: {
+            left: 66,
+            right: 66,
+            top: 68,
+            bottom: 72
+          },
+          xAxis: {
+            type: 'category',
+            data: dataset.map(function (item) { return item.label; }),
+            axisLabel: {
+              fontSize: 12,
+              interval: 0,
+              lineHeight: 16,
+              color: '#1f2937'
+            },
+            axisLine: { lineStyle: { color: '#64748b' } }
+          },
+          yAxis: [
+            {
+              type: 'value',
+              name: '比例指标 (0~1)',
+              nameTextStyle: { fontSize: 14, color: '#1f2937', padding: [0, 0, 4, 16] },
+              min: 0,
+              max: 1,
+              interval: 0.2,
+              axisLabel: {
+                fontSize: 14,
+                formatter: function (val) { return val.toFixed(1); }
+              },
+              splitLine: { lineStyle: { type: 'dashed', color: '#e2e8f0' } }
+            },
+            {
+              type: 'value',
+              name: '负荷标准差',
+              nameTextStyle: { fontSize: 14, color: '#1f2937', padding: [0, 12, 4, 0] },
+              min: 0,
+              max: 20,
+              interval: 4,
+              axisLabel: { fontSize: 14 },
+              splitLine: { show: false }
+            }
+          ],
+          series: [
+            {
+              name: '技能匹配率 (skillMatchRate)',
+              type: 'bar',
+              yAxisIndex: 0,
+              barMaxWidth: 26,
+              barGap: '15%',
+              data: dataset.map(function (item) { return item.skillMatchRate; }),
+              label: {
+                show: true,
+                position: 'top',
+                fontSize: 11,
+                color: '#1e3a8a',
+                formatter: function (p) { return Number(p.value).toFixed(2); }
+              }
+            },
+            {
+              name: '无人可派率 (unassignedRate)',
+              type: 'bar',
+              yAxisIndex: 0,
+              barMaxWidth: 26,
+              data: dataset.map(function (item) { return item.unassignedRate; }),
+              label: {
+                show: true,
+                position: 'top',
+                fontSize: 11,
+                color: '#991b1b',
+                formatter: function (p) { return Number(p.value).toFixed(3); }
+              }
+            },
+            {
+              name: '负荷标准差 (loadStdDev)',
+              type: 'bar',
+              yAxisIndex: 1,
+              barMaxWidth: 26,
+              data: dataset.map(function (item) { return item.loadStdDev; }),
+              label: {
+                show: true,
+                position: 'top',
+                fontSize: 11,
+                color: '#92400e',
+                formatter: function (p) { return Number(p.value).toFixed(2); }
+              }
+            }
+          ]
+        };
+      }
+
+      // 渲染图 1 初始状态（60% 常规场景）
+      chart1.setOption(buildChart1Option(DISPATCH_NORMAL_DATA, 'normal'));
+
+      // 绑定图 1 场景切换按钮
+      var scenarioBtns = document.querySelectorAll('.scenario-btn');
+      var chart1SourceEl = document.getElementById('chart1-source');
+      scenarioBtns.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var scenario = btn.getAttribute('data-scenario');
+          scenarioBtns.forEach(function (b) { b.classList.remove('active'); });
+          btn.classList.add('active');
+          if (scenario === 'scarce') {
+            chart1SourceEl.textContent = '数据来源：docs/data/dispatch-comparison-scarce.csv（技能覆盖率 30% 极端缺员场景）';
+            chart1.setOption(buildChart1Option(DISPATCH_SCARCE_DATA, 'scarce'), true);
+          } else {
+            chart1SourceEl.textContent = '数据来源：docs/data/dispatch-comparison.csv（技能覆盖率 60% 常规场景）';
+            chart1.setOption(buildChart1Option(DISPATCH_NORMAL_DATA, 'normal'), true);
+          }
+        });
+      });
+
+      // 图 2：关键接口吞吐量对照（开启 vs 关闭 SQL 日志）
+      chart2.setOption({
+        backgroundColor: '#ffffff',
+        textStyle: {
+          fontSize: 14,
+          color: '#1f2937',
+          fontFamily: '"Microsoft YaHei", "PingFang SC", Arial, sans-serif'
+        },
+        color: ['#dc2626', '#16a34a'],
+        tooltip: {
+          trigger: 'axis',
+          textStyle: { fontSize: 14 },
+          valueFormatter: function (val) { return Number(val).toFixed(2) + ' req/s'; }
+        },
+        legend: {
+          top: 12,
+          left: 'center',
+          itemGap: 28,
+          textStyle: { fontSize: 14 },
+          data: ['开启 SQL 日志 (StdOutImpl)', '关闭 SQL 日志 (NoLoggingImpl)']
+        },
+        toolbox: {
+          right: 14,
+          top: 8,
+          feature: {
+            saveAsImage: {
+              title: '保存为图片',
+              name: '图2_关键接口吞吐量对照',
+              type: 'png',
+              pixelRatio: 2,
+              backgroundColor: '#ffffff'
+            }
+          }
+        },
+        grid: {
+          left: 78,
+          right: 42,
+          top: 68,
+          bottom: 58
+        },
+        xAxis: {
+          type: 'category',
+          name: '并发线程数',
+          nameLocation: 'middle',
+          nameGap: 34,
+          nameTextStyle: { fontSize: 14, color: '#1f2937' },
+          data: CONCURRENCY_LEVELS,
+          axisLabel: { fontSize: 14, color: '#1f2937' },
+          axisLine: { lineStyle: { color: '#64748b' } }
+        },
+        yAxis: {
+          type: 'value',
+          name: '吞吐量 (req/s)',
+          nameTextStyle: { fontSize: 14, color: '#1f2937', padding: [0, 0, 4, 20] },
+          min: 0,
+          max: 2100,
+          axisLabel: { fontSize: 14 },
+          splitLine: { lineStyle: { type: 'dashed', color: '#e2e8f0' } }
+        },
+        series: [
+          {
+            name: '开启 SQL 日志 (StdOutImpl)',
+            type: 'line',
+            symbol: 'circle',
+            symbolSize: 9,
+            lineStyle: { width: 3 },
+            data: ORDERS_BENCHMARK_LOG_ON.map(function (item) { return item.throughputReqPerSec; }),
+            label: {
+              show: true,
+              position: 'top',
+              fontSize: 13,
+              color: '#991b1b',
+              formatter: function (p) { return Number(p.value).toFixed(2); }
+            }
+          },
+          {
+            name: '关闭 SQL 日志 (NoLoggingImpl)',
+            type: 'line',
+            symbol: 'diamond',
+            symbolSize: 10,
+            lineStyle: { width: 3 },
+            data: ORDERS_BENCHMARK_LOG_OFF.map(function (item) { return item.throughputReqPerSec; }),
+            label: {
+              show: true,
+              position: 'top',
+              fontSize: 13,
+              color: '#166534',
+              formatter: function (p) { return Number(p.value).toFixed(2); }
+            }
+          }
+        ]
+      });
+
+      // 图 3：关键接口 P95 延迟对照（开启 vs 关闭 SQL 日志）
+      chart3.setOption({
+        backgroundColor: '#ffffff',
+        textStyle: {
+          fontSize: 14,
+          color: '#1f2937',
+          fontFamily: '"Microsoft YaHei", "PingFang SC", Arial, sans-serif'
+        },
+        color: ['#dc2626', '#2563eb'],
+        tooltip: {
+          trigger: 'axis',
+          textStyle: { fontSize: 14 },
+          valueFormatter: function (val) { return Number(val).toFixed(2) + ' ms'; }
+        },
+        legend: {
+          top: 12,
+          left: 'center',
+          itemGap: 28,
+          textStyle: { fontSize: 14 },
+          data: ['开启 SQL 日志 (StdOutImpl)', '关闭 SQL 日志 (NoLoggingImpl)']
+        },
+        toolbox: {
+          right: 14,
+          top: 8,
+          feature: {
+            saveAsImage: {
+              title: '保存为图片',
+              name: '图3_关键接口P95延迟对照',
+              type: 'png',
+              pixelRatio: 2,
+              backgroundColor: '#ffffff'
+            }
+          }
+        },
+        grid: {
+          left: 78,
+          right: 42,
+          top: 68,
+          bottom: 58
+        },
+        xAxis: {
+          type: 'category',
+          name: '并发线程数',
+          nameLocation: 'middle',
+          nameGap: 34,
+          nameTextStyle: { fontSize: 14, color: '#1f2937' },
+          data: CONCURRENCY_LEVELS,
+          axisLabel: { fontSize: 14, color: '#1f2937' },
+          axisLine: { lineStyle: { color: '#64748b' } }
+        },
+        yAxis: {
+          type: 'value',
+          name: 'P95 延迟 (ms)',
+          nameTextStyle: { fontSize: 14, color: '#1f2937', padding: [0, 0, 4, 16] },
+          min: 0,
+          max: 2000,
+          axisLabel: { fontSize: 14 },
+          splitLine: { lineStyle: { type: 'dashed', color: '#e2e8f0' } }
+        },
+        series: [
+          {
+            name: '开启 SQL 日志 (StdOutImpl)',
+            type: 'line',
+            symbol: 'circle',
+            symbolSize: 9,
+            lineStyle: { width: 3 },
+            data: ORDERS_BENCHMARK_LOG_ON.map(function (item) { return item.p95Ms; }),
+            label: {
+              show: true,
+              position: 'top',
+              fontSize: 13,
+              color: '#991b1b',
+              formatter: function (p) { return Number(p.value).toFixed(2); }
+            }
+          },
+          {
+            name: '关闭 SQL 日志 (NoLoggingImpl)',
+            type: 'line',
+            symbol: 'diamond',
+            symbolSize: 10,
+            lineStyle: { width: 3 },
+            data: ORDERS_BENCHMARK_LOG_OFF.map(function (item) { return item.p95Ms; }),
+            label: {
+              show: true,
+              position: 'top',
+              fontSize: 13,
+              color: '#1e40af',
+              formatter: function (p) { return Number(p.value).toFixed(2); }
+            }
+          }
+        ]
+      });
+    })();
+  </script>
+</body>
+</html>

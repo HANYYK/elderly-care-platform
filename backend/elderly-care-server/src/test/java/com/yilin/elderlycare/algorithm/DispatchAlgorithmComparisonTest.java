@@ -50,6 +50,8 @@ public class DispatchAlgorithmComparisonTest {
     private static final int COMMUNITY_COUNT = 3;
     private static final int STAFF_PER_COMMUNITY = 12;
     private static final double SKILL_COVERAGE_PROB = 0.60;
+    /** 极端缺员消融对照场景：将服务人员单项技能覆盖概率从 60% 下调至 30% */
+    private static final double SKILL_COVERAGE_SCARCE = 0.30;
     private static final int SCHEDULE_DAYS = 7;
     private static final int SLOTS_PER_DAY = 3;
     private static final int MAX_ORDERS_PER_SLOT = 2;
@@ -71,21 +73,36 @@ public class DispatchAlgorithmComparisonTest {
 
     @Test
     void runComparisonExperiment() throws IOException {
-        ExperimentReport report = executeAndExport();
-        assertEquals(5, report.metrics().size());
-        assertTrue(Files.exists(report.csvPath()));
+        List<ExperimentReport> reports = executeAndExport();
+        assertEquals(2, reports.size());
+        for (ExperimentReport report : reports) {
+            assertEquals(5, report.metrics().size());
+            assertTrue(Files.exists(report.csvPath()));
+        }
     }
 
     /**
-     * 执行完整 5 策略对比仿真并输出 CSV 与控制台区分度分析报告
+     * 执行常规场景（60% 技能覆盖）与极端缺员场景（30% 技能覆盖）两套 5 策略对比仿真并输出 CSV 与控制台报告
      */
-    ExperimentReport executeAndExport() throws IOException {
+    List<ExperimentReport> executeAndExport() throws IOException {
         // 校验与任务9公共完成态口径一致的常量可用（避免独立 main 入口强依赖 JUnit 类）
         if (AnalyticsMetricsConstants.COMPLETED_ORDER_STATUSES.size() != 2) {
             throw new IllegalStateException("COMPLETED_ORDER_STATUSES 口径数量异常");
         }
 
-        SimulationDataset dataset = buildDataset();
+        ExperimentReport baselineReport = executeScenario(
+                SKILL_COVERAGE_PROB,
+                resolveCsvOutputPath("dispatch-comparison.csv")
+        );
+        ExperimentReport scarceReport = executeScenario(
+                SKILL_COVERAGE_SCARCE,
+                resolveCsvOutputPath("dispatch-comparison-scarce.csv")
+        );
+        return List.of(baselineReport, scarceReport);
+    }
+
+    private ExperimentReport executeScenario(double skillCoverageProb, Path outputCsv) throws IOException {
+        SimulationDataset dataset = buildDataset(skillCoverageProb);
         List<StrategySpec> strategies = List.of(
                 new StrategySpec("A_RANDOM", "A-随机分配", DispatchAlgorithmComparisonTest::selectRandom),
                 new StrategySpec("B_RATING_FIRST", "B-评分优先", DispatchAlgorithmComparisonTest::selectRatingFirst),
@@ -104,17 +121,16 @@ public class DispatchAlgorithmComparisonTest {
             results.add(metrics);
         }
 
-        Path csvPath = resolveCsvOutputPath();
-        writeCsv(csvPath, results);
-        printConsoleReport(csvPath, results);
+        writeCsv(outputCsv, results);
+        printConsoleReport(skillCoverageProb, outputCsv, results);
 
-        return new ExperimentReport(csvPath, results);
+        return new ExperimentReport(outputCsv, results);
     }
 
-    private SimulationDataset buildDataset() {
+    private SimulationDataset buildDataset(double skillCoverageProb) {
         Random rng = new Random(RANDOM_SEED);
 
-        // 1. 构造 3 个社区 × 12 名服务人员（共 36 人），技能独立按 60% 概率覆盖
+        // 1. 构造 3 个社区 × 12 名服务人员（共 36 人），技能独立按指定覆盖概率生成
         List<SimStaff> staffList = new ArrayList<>(COMMUNITY_COUNT * STAFF_PER_COMMUNITY);
         int staffId = 1;
         for (int comm = 1; comm <= COMMUNITY_COUNT; comm++) {
@@ -126,7 +142,7 @@ public class DispatchAlgorithmComparisonTest {
 
                 Set<String> skills = new LinkedHashSet<>();
                 for (String code : SKILL_CODES) {
-                    if (rng.nextDouble() < SKILL_COVERAGE_PROB) {
+                    if (rng.nextDouble() < skillCoverageProb) {
                         skills.add(code);
                     }
                 }
@@ -363,11 +379,11 @@ public class DispatchAlgorithmComparisonTest {
         return Math.sqrt(sqSum / values.length);
     }
 
-    private Path resolveCsvOutputPath() {
+    private Path resolveCsvOutputPath(String fileName) {
         Path current = Paths.get("").toAbsolutePath().normalize();
         for (int depth = 0; depth < 6 && current != null; depth++) {
             if (Files.isDirectory(current.resolve("docs"))) {
-                return current.resolve("docs").resolve("data").resolve("dispatch-comparison.csv");
+                return current.resolve("docs").resolve("data").resolve(fileName);
             }
             current = current.getParent();
         }
@@ -390,8 +406,10 @@ public class DispatchAlgorithmComparisonTest {
         Files.writeString(csvPath, sb.toString(), StandardCharsets.UTF_8);
     }
 
-    private void printConsoleReport(Path csvPath, List<StrategyMetrics> results) {
-        System.out.println("=== 派单算法对比实验结果 (seed=" + RANDOM_SEED + ") ===");
+    private void printConsoleReport(double skillCoverageProb, Path csvPath, List<StrategyMetrics> results) {
+        System.out.printf(Locale.ROOT,
+                "=== 派单算法对比实验结果 (seed=%d, skillCoverage=%.2f) ===%n",
+                RANDOM_SEED, skillCoverageProb);
         System.out.println("CSV 输出路径: " + csvPath);
         System.out.println("strategy | skillMatchRate | avgRating | loadStdDev | unassignedRate | avgIdleUtilization | sameCommunityRate | avgPoolSize | avgSpread");
         for (StrategyMetrics m : results) {
