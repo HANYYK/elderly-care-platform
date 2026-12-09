@@ -13,8 +13,22 @@ export interface UserProfile {
   communityId: number | null;
   communityName: string;
   userType: string;
+  lastLoginTime?: string | null;
   roles: string[];
   permissions: string[];
+}
+
+/** 修改当前用户登录密码请求体 */
+export interface ChangePasswordRequest {
+  oldPassword: string;
+  newPassword: string;
+  confirmPassword: string;
+}
+
+/** 修改当前用户个人资料请求体 */
+export interface UpdateProfileRequest {
+  realName: string;
+  phone: string;
 }
 
 /** 登录成功响应 */

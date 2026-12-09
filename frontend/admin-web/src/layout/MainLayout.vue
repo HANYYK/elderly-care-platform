@@ -62,7 +62,6 @@ const router = useRouter();
 const authStore = useAuthStore();
 
 const isCollapsed = ref(false);
-const profileDialogVisible = ref(false);
 
 const canViewNotifications = computed(() => authStore.hasPermission('notification:view'));
 const notifyDrawerVisible = ref(false);
@@ -157,6 +156,7 @@ const authorizedMenuItems = computed<NavMenuItem[]>(() => {
   const children = rootRoute?.children ?? [];
   return children
     .filter((child) => {
+      if (child.meta?.hidden) return false;
       const perm = child.meta?.permission as string | undefined;
       return !perm || authStore.hasPermission(perm);
     })
@@ -186,7 +186,7 @@ const currentGroup = computed(() => route.meta.group as string | undefined);
 
 async function handleCommand(cmd: string) {
   if (cmd === 'profile') {
-    profileDialogVisible.value = true;
+    router.push('/profile');
     return;
   }
   if (cmd === 'logout') {
@@ -320,25 +320,6 @@ async function handleCommand(cmd: string) {
         <router-view />
       </main>
     </div>
-
-    <el-dialog v-model="profileDialogVisible" title="当前登录用户信息" width="440px">
-      <el-descriptions :column="1" border>
-        <el-descriptions-item label="登录账号">{{ currentUser?.username }}</el-descriptions-item>
-        <el-descriptions-item label="姓名">{{ currentUser?.realName }}</el-descriptions-item>
-        <el-descriptions-item label="联系电话">{{ currentUser?.phone || '-' }}</el-descriptions-item>
-        <el-descriptions-item label="所属社区">{{ currentUser?.communityName || '全平台' }}</el-descriptions-item>
-        <el-descriptions-item label="拥有角色">
-          <el-tag
-            v-for="r in currentUser?.roles || []"
-            :key="r"
-            size="small"
-            style="margin-right: 6px"
-          >
-            {{ RoleLabelMap[r] ?? r }}
-          </el-tag>
-        </el-descriptions-item>
-      </el-descriptions>
-    </el-dialog>
 
     <el-drawer
       v-model="notifyDrawerVisible"

@@ -24,6 +24,7 @@ import com.yilin.elderlycare.module.order.service.StaffRecommendService;
 import com.yilin.elderlycare.security.LoginUser;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -36,6 +37,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.io.IOException;
 import java.util.List;
 
 /**
@@ -68,6 +70,15 @@ public class OrderController {
     public Result<PageResult<OrderVO>> pageOrders(OrderQueryRequest query,
                                                   @AuthenticationPrincipal LoginUser loginUser) {
         return Result.success(serviceOrderService.pageOrders(query, loginUser));
+    }
+
+    @Operation(summary = "流式导出服务订单 CSV")
+    @PreAuthorize("hasAuthority('order:view')")
+    @GetMapping("/export")
+    public void exportOrders(OrderQueryRequest query,
+                             @AuthenticationPrincipal LoginUser loginUser,
+                             HttpServletResponse response) throws IOException {
+        serviceOrderService.exportOrders(query, loginUser, response);
     }
 
     @Operation(summary = "查询服务订单详情")

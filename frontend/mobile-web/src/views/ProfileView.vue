@@ -1,17 +1,38 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { showConfirmDialog, showSuccessToast, showToast } from 'vant';
 import { RoleCode, RoleLabelMap, type CommunityInfo } from '@shared/index';
+import { changePasswordApi, updateProfileApi } from '@/api/auth';
 import { getUnreadCountApi } from '@/api/notification';
 import { listCommunitiesApi } from '@/api/service';
 import { useMobileAuthStore } from '@/stores/auth';
+
+const PASSWORD_STRENGTH_RE = /^(?=.*[A-Za-z])(?=.*\d)\S{8,32}$/;
+const PHONE_RE = /^1[3-9]\d{9}$/;
+const INITIAL_PASSWORD = 'Yilin@2026';
 
 const router = useRouter();
 const authStore = useMobileAuthStore();
 
 const community = ref<CommunityInfo | null>(null);
 const unreadCount = ref(0);
+const profilePopupOpen = ref(false);
+const profileSubmitting = ref(false);
+const passwordPopupOpen = ref(false);
+const passwordSubmitting = ref(false);
+
+const profileForm = reactive({
+  realName: '',
+  phone: '',
+});
+
+const passwordForm = reactive({
+  oldPassword: '',
+  newPassword: '',
+  confirmPassword: '',
+});
+
 const largeTextSwitch = computed({
   get: () => authStore.largeText,
   set: (val: boolean) => {
@@ -30,6 +51,83 @@ const roleLabel = computed(() => {
   const code = user.value?.roles?.[0] ?? user.value?.userType ?? 'ELDER';
   return RoleLabelMap[code] ?? code;
 });
+const formattedLastLoginTime = computed(() => {
+  const raw = user.value?.lastLoginTime;
+  if (!raw) return '暂无记录';
+  return raw.replace('T', ' ').slice(0, 19);
+});
+
+function openEditProfile() {
+  profileForm.realName = user.value?.realName ?? '';
+  profileForm.phone = user.value?.phone ?? '';
+  profilePopupOpen.value = true;
+}
+
+function openChangePassword() {
+  passwordForm.oldPassword = '';
+  passwordForm.newPassword = '';
+  passwordForm.confirmPassword = '';
+  passwordPopupOpen.value = true;
+}
+
+function validateRealName(val: string): boolean | string {
+  const trimmed = (val ?? '').trim();
+  if (!trimmed) return '请输入真实姓名';
+  if (trimmed.length > 50) return '真实姓名长度不能超过50个字符';
+  return true;
+}
+
+function validateNewPassword(val: string): boolean | string {
+  if (!PASSWORD_STRENGTH_RE.test(val || '')) {
+    return '新密码需为8-32位且同时包含字母和数字';
+  }
+  if (val === passwordForm.oldPassword) {
+    return '新密码不能与原密码相同';
+  }
+  if (val === INITIAL_PASSWORD) {
+    return '新密码不能与系统初始口令相同';
+  }
+  return true;
+}
+
+function validateConfirmPassword(val: string): boolean | string {
+  if (val !== passwordForm.newPassword) {
+    return '两次输入的新密码不一致';
+  }
+  return true;
+}
+
+async function handleSubmitProfile() {
+  profileSubmitting.value = true;
+  try {
+    await updateProfileApi({
+      realName: profileForm.realName.trim(),
+      phone: profileForm.phone.trim(),
+    });
+    await authStore.fetchCurrentUser();
+    profilePopupOpen.value = false;
+    showSuccessToast('个人资料已更新');
+  } finally {
+    profileSubmitting.value = false;
+  }
+}
+
+async function handleSubmitPassword() {
+  passwordSubmitting.value = true;
+  try {
+    await changePasswordApi({
+      oldPassword: passwordForm.oldPassword,
+      newPassword: passwordForm.newPassword,
+      confirmPassword: passwordForm.confirmPassword,
+    });
+    passwordPopupOpen.value = false;
+    showSuccessToast('密码已修改，请重新登录');
+    authStore.clearSession();
+    await router.replace('/login');
+  } finally {
+    passwordSubmitting.value = false;
+  }
+}
 
 async function loadCommunityDetail() {
   try {
@@ -101,6 +199,19 @@ onMounted(loadCommunityDetail);
           <span class="kv-label">服务驿站</span>
           <span class="kv-value">{{ community?.address || '-' }}</span>
         </div>
+        <div class="kv-item">
+          <span class="kv-label">最近登录</span>
+          <span class="kv-value">{{ formattedLastLoginTime }}</span>
+        </div>
+      </div>
+
+      <div class="profile-actions">
+        <van-button type="primary" plain round size="large" class="touch-target" @click="openEditProfile">
+          修改个人资料
+        </van-button>
+        <van-button type="primary" round size="large" class="touch-target" @click="openChangePassword">
+          修改密码
+        </van-button>
       </div>
     </section>
 
@@ -154,6 +265,103 @@ onMounted(loadCommunityDetail);
     >
       退出当前账号
     </van-button>
+
+    <van-popup v-model:show="profilePopupOpen" position="bottom" round closeable>
+      <div class="sheet-wrap">
+        <h3 class="sheet-title">修改个人资料</h3>
+        <van-form @submit="handleSubmitProfile">
+          <van-cell-group inset>
+            <van-field
+              v-model="profileForm.realName"
+              name="realName"
+              label="真实姓名"
+              placeholder="请输入真实姓名"
+              maxlength="50"
+              :rules="[{ validator: validateRealName }]"
+            />
+            <van-field
+              v-model="profileForm.phone"
+              name="phone"
+              label="联系电话"
+              type="tel"
+              maxlength="11"
+              placeholder="请输入11位手机号"
+              :rules="[
+                { required: true, message: '请输入联系电话' },
+                { pattern: PHONE_RE, message: '请输入正确的11位手机号' },
+              ]"
+            />
+          </van-cell-group>
+          <div class="sheet-submit">
+            <van-button
+              type="primary"
+              size="large"
+              block
+              round
+              native-type="submit"
+              :loading="profileSubmitting"
+              class="touch-target"
+            >
+              保存资料
+            </van-button>
+          </div>
+        </van-form>
+      </div>
+    </van-popup>
+
+    <van-popup v-model:show="passwordPopupOpen" position="bottom" round closeable>
+      <div class="sheet-wrap">
+        <h3 class="sheet-title">修改登录密码</h3>
+        <p class="sheet-tip">新密码需为 8-32 位字母与数字组合，改密成功后需重新登录</p>
+        <van-form @submit="handleSubmitPassword">
+          <van-cell-group inset>
+            <van-field
+              v-model="passwordForm.oldPassword"
+              name="oldPassword"
+              type="password"
+              label="原密码"
+              placeholder="请输入当前登录密码"
+              :rules="[{ required: true, message: '请输入原密码' }]"
+            />
+            <van-field
+              v-model="passwordForm.newPassword"
+              name="newPassword"
+              type="password"
+              label="新密码"
+              placeholder="8-32位字母与数字组合"
+              :rules="[
+                { required: true, message: '请输入新密码' },
+                { validator: validateNewPassword },
+              ]"
+            />
+            <van-field
+              v-model="passwordForm.confirmPassword"
+              name="confirmPassword"
+              type="password"
+              label="确认密码"
+              placeholder="请再次输入新密码"
+              :rules="[
+                { required: true, message: '请再次输入新密码' },
+                { validator: validateConfirmPassword },
+              ]"
+            />
+          </van-cell-group>
+          <div class="sheet-submit">
+            <van-button
+              type="primary"
+              size="large"
+              block
+              round
+              native-type="submit"
+              :loading="passwordSubmitting"
+              class="touch-target"
+            >
+              确认修改密码
+            </van-button>
+          </div>
+        </van-form>
+      </div>
+    </van-popup>
   </div>
 </template>
 
@@ -261,5 +469,38 @@ onMounted(loadCommunityDetail);
   margin-top: 0.4rem;
   font-size: var(--elder-scale-title);
   font-weight: 700;
+}
+
+.profile-actions {
+  margin-top: 1rem;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.profile-actions :deep(.van-button) {
+  font-size: var(--elder-scale-body);
+  font-weight: 600;
+}
+
+.sheet-wrap {
+  padding: 1.25rem 1rem 1.5rem;
+}
+
+.sheet-title {
+  margin: 0 0 0.65rem;
+  font-size: var(--elder-scale-title);
+  font-weight: 700;
+  color: var(--elder-text-primary);
+}
+
+.sheet-tip {
+  margin: 0 0 0.75rem;
+  font-size: var(--elder-scale-body);
+  color: var(--elder-text-muted);
+}
+
+.sheet-submit {
+  margin-top: 1rem;
 }
 </style>

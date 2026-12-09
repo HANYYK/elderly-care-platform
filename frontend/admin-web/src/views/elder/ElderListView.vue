@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus';
-import { Plus, Refresh, Search } from '@element-plus/icons-vue';
+import { Download, Plus, Refresh, Search } from '@element-plus/icons-vue';
 import {
   CareLevelLabelMap,
   LivingStatusLabelMap,
@@ -14,6 +14,7 @@ import {
 import {
   createElderApi,
   deleteElderApi,
+  exportEldersCsvApi,
   pageEldersApi,
   updateElderApi,
 } from '@/api/elder';
@@ -24,6 +25,7 @@ const authStore = useAuthStore();
 const isAdmin = computed(() => authStore.roles.includes(RoleCode.ADMIN));
 
 const loading = ref(false);
+const exporting = ref(false);
 const submitting = ref(false);
 const total = ref(0);
 const tableData = ref<ElderProfileVO[]>([]);
@@ -158,6 +160,43 @@ function handleReset() {
   query.status = undefined;
   query.pageNum = 1;
   fetchElders();
+}
+
+function formatTodayYmd(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}${m}${d}`;
+}
+
+async function handleExportCsv() {
+  if (exporting.value) return;
+  exporting.value = true;
+  try {
+    const blob = await exportEldersCsvApi({
+      keyword: query.keyword.trim() || undefined,
+      careLevel: query.careLevel || undefined,
+      livingStatus: query.livingStatus || undefined,
+      status: query.status,
+    });
+    const url = URL.createObjectURL(blob);
+    try {
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `elders_${formatTodayYmd()}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+    ElMessage.success('老人档案 CSV 导出成功');
+  } catch {
+    // 拦截器已统一提示错误信息
+  } finally {
+    exporting.value = false;
+  }
 }
 
 function openCreate() {
@@ -310,14 +349,24 @@ onMounted(async () => {
         <el-button :icon="Refresh" @click="handleReset">重置</el-button>
       </div>
 
-      <el-button
-        v-permission="'elder:profile:write'"
-        type="primary"
-        :icon="Plus"
-        @click="openCreate"
-      >
-        新增档案
-      </el-button>
+      <div class="toolbar-actions">
+        <el-button
+          v-permission="'elder:profile:list'"
+          :icon="Download"
+          :loading="exporting"
+          @click="handleExportCsv"
+        >
+          导出 CSV
+        </el-button>
+        <el-button
+          v-permission="'elder:profile:write'"
+          type="primary"
+          :icon="Plus"
+          @click="openCreate"
+        >
+          新增档案
+        </el-button>
+      </div>
     </section>
 
     <section class="table-card yilin-card">
@@ -536,6 +585,12 @@ onMounted(async () => {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
+  gap: 10px;
+}
+
+.toolbar-actions {
+  display: flex;
+  align-items: center;
   gap: 10px;
 }
 

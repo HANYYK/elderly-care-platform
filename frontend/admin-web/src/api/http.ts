@@ -41,6 +41,9 @@ service.interceptors.request.use(
 
 service.interceptors.response.use(
   (response) => {
+    if (response.config.responseType === 'blob') {
+      return response.data as never;
+    }
     const res = response.data as Result<unknown>;
     if (res && typeof res.code === 'number' && res.code !== 200) {
       ElMessage.error(res.message || '请求处理失败');
@@ -48,13 +51,26 @@ service.interceptors.response.use(
     }
     return res as never;
   },
-  (error) => {
+  async (error) => {
     const status = error.response?.status as number | undefined;
     const reqUrl = (error.config?.url as string | undefined) ?? '';
-    const message =
+    let message =
       (error.response?.data as { message?: string } | undefined)?.message ||
       error.message ||
       '网络异常，请稍后重试';
+
+    // 流式导出（responseType: 'blob'）异常时，响应体为包装成 Blob 的 JSON 错误信息
+    if (error.response?.data instanceof Blob) {
+      try {
+        const text = await error.response.data.text();
+        const parsed = JSON.parse(text) as { message?: string };
+        if (parsed?.message) {
+          message = parsed.message;
+        }
+      } catch {
+        // 无法解析为 JSON 时保留默认错误消息
+      }
+    }
 
     if (status === 401 && reqUrl.includes('/auth/login')) {
       return Promise.reject(new Error(message));
@@ -76,6 +92,9 @@ service.interceptors.response.use(
 export const http = {
   get<T>(url: string, config?: AxiosRequestConfig): Promise<Result<T>> {
     return service.get(url, config);
+  },
+  getBlob(url: string, config?: AxiosRequestConfig): Promise<Blob> {
+    return service.get<Blob, Blob>(url, { ...config, responseType: 'blob' });
   },
   post<T>(url: string, data?: unknown, config?: AxiosRequestConfig): Promise<Result<T>> {
     return service.post(url, data, config);

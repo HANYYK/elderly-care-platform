@@ -11,6 +11,7 @@ import com.yilin.elderlycare.module.elder.service.ElderProfileService;
 import com.yilin.elderlycare.security.LoginUser;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -23,6 +24,8 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.io.IOException;
 
 /**
  * 老人档案管理接口
@@ -41,6 +44,15 @@ public class ElderProfileController {
     public Result<PageResult<ElderProfileVO>> pageElders(ElderProfileQueryRequest query,
                                                          @AuthenticationPrincipal LoginUser loginUser) {
         return Result.success(elderProfileService.pageElders(query, loginUser));
+    }
+
+    @Operation(summary = "流式导出老人档案 CSV")
+    @PreAuthorize("hasAuthority('elder:profile:list')")
+    @GetMapping("/export")
+    public void exportElders(ElderProfileQueryRequest query,
+                             @AuthenticationPrincipal LoginUser loginUser,
+                             HttpServletResponse response) throws IOException {
+        elderProfileService.exportElders(query, loginUser, response);
     }
 
     @Operation(summary = "查询老人档案详情")

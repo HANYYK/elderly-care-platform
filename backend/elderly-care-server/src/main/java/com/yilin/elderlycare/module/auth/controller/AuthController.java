@@ -2,18 +2,23 @@ package com.yilin.elderlycare.module.auth.controller;
 
 import com.yilin.elderlycare.common.api.Result;
 import com.yilin.elderlycare.common.aspect.OperationLog;
+import com.yilin.elderlycare.module.auth.dto.ChangePasswordRequest;
 import com.yilin.elderlycare.module.auth.dto.LoginRequest;
 import com.yilin.elderlycare.module.auth.dto.LoginResponse;
+import com.yilin.elderlycare.module.auth.dto.UpdateProfileRequest;
 import com.yilin.elderlycare.module.auth.dto.UserProfileResponse;
 import com.yilin.elderlycare.module.auth.service.AuthService;
 import com.yilin.elderlycare.security.JwtAuthenticationFilter;
+import com.yilin.elderlycare.security.LoginUser;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -48,5 +53,25 @@ public class AuthController {
     @GetMapping("/me")
     public Result<UserProfileResponse> me() {
         return Result.success(authService.getCurrentUserProfile());
+    }
+
+    @Operation(summary = "修改当前用户登录密码")
+    @OperationLog(module = "认证模块", action = "修改登录密码")
+    @PostMapping("/password")
+    public Result<Void> changePassword(
+            @AuthenticationPrincipal LoginUser loginUser,
+            @Valid @RequestBody ChangePasswordRequest request,
+            HttpServletRequest httpRequest) {
+        authService.changePassword(loginUser, request, JwtAuthenticationFilter.extractBearerToken(httpRequest));
+        return Result.success("密码已修改，请重新登录", null);
+    }
+
+    @Operation(summary = "修改当前用户个人资料")
+    @OperationLog(module = "认证模块", action = "修改个人资料")
+    @PutMapping("/profile")
+    public Result<UserProfileResponse> updateProfile(
+            @AuthenticationPrincipal LoginUser loginUser,
+            @Valid @RequestBody UpdateProfileRequest request) {
+        return Result.success("个人资料已更新", authService.updateProfile(loginUser, request));
     }
 }

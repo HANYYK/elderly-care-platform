@@ -3,6 +3,7 @@ package com.yilin.elderlycare.module.auth.dto;
 import lombok.Builder;
 import lombok.Data;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 /**
@@ -19,6 +20,7 @@ public class UserProfileResponse {
     private Long communityId;
     private String communityName;
     private String userType;
+    private LocalDateTime lastLoginTime;
     private List<String> roles;
     private List<String> permissions;
 }

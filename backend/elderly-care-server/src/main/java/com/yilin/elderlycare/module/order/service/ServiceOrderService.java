@@ -7,6 +7,7 @@ import com.yilin.elderlycare.common.api.ResultCode;
 import com.yilin.elderlycare.common.constant.OrderStatus;
 import com.yilin.elderlycare.common.constant.RoleCode;
 import com.yilin.elderlycare.common.exception.BusinessException;
+import com.yilin.elderlycare.common.util.CsvExportUtils;
 import com.yilin.elderlycare.module.elder.entity.ElderProfile;
 import com.yilin.elderlycare.module.elder.mapper.ElderProfileMapper;
 import com.yilin.elderlycare.module.order.dto.OrderCancelRequest;
@@ -28,12 +29,19 @@ import com.yilin.elderlycare.module.system.entity.SysUser;
 import com.yilin.elderlycare.module.system.mapper.CommunityInfoMapper;
 import com.yilin.elderlycare.module.system.mapper.SysUserMapper;
 import com.yilin.elderlycare.security.LoginUser;
+import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
+import java.io.BufferedWriter;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.io.OutputStreamWriter;
+import java.math.RoundingMode;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -61,6 +69,7 @@ public class ServiceOrderService {
             .collect(Collectors.toSet());
     private static final DateTimeFormatter ORDER_NO_FMT = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
     private static final int MAX_ORDER_NO_RETRIES = 3;
+    private static final int EXPORT_BATCH_SIZE = 200;
 
     private final ServiceOrderMapper serviceOrderMapper;
     private final OrderDispatchMapper orderDispatchMapper;
@@ -123,6 +132,93 @@ public class ServiceOrderService {
         long safePageNum = Math.max(1L, query.getPageNum());
         long safePageSize = Math.min(100L, Math.max(1L, query.getPageSize()));
 
+        LambdaQueryWrapper<ServiceOrder> wrapper = buildOrderQueryWrapper(query, loginUser);
+        wrapper.orderByDesc(ServiceOrder::getCreateTime).orderByDesc(ServiceOrder::getId);
+
+        Page<ServiceOrder> page = serviceOrderMapper.selectPage(new Page<>(safePageNum, safePageSize), wrapper);
+        List<ServiceOrder> records = page.getRecords();
+        if (records.isEmpty()) {
+            return new PageResult<>(page.getTotal(), page.getCurrent(), page.getSize(), Collections.emptyList());
+        }
+
+        List<OrderVO> voList = assembleOrderVOList(records);
+        return new PageResult<>(page.getTotal(), page.getCurrent(), page.getSize(), voList);
+    }
+
+    /**
+     * 流式导出订单 CSV（先校验权限、范围与筛选参数，再按 id DESC 分页流式写入响应流）
+     */
+    public void exportOrders(OrderQueryRequest query,
+                             LoginUser loginUser,
+                             HttpServletResponse response) throws IOException {
+        LambdaQueryWrapper<ServiceOrder> wrapper = buildOrderQueryWrapper(query, loginUser);
+        wrapper.orderByDesc(ServiceOrder::getId);
+
+        Map<Long, String> communityMap = communityInfoMapper.selectList(null).stream()
+                .collect(Collectors.toMap(CommunityInfo::getId, CommunityInfo::getCommunityName, (a, b) -> a));
+
+        CsvExportUtils.prepareCsvResponse(response, "orders");
+        OutputStream out = response.getOutputStream();
+        CsvExportUtils.writeBom(out);
+        BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(out, StandardCharsets.UTF_8));
+
+        CsvExportUtils.writeRow(writer, Arrays.asList(
+                "订单编号", "所属社区", "老人姓名", "老人电话(后四位)", "服务项目", "服务分类",
+                "预约日期", "预约时段", "联系人电话(后四位)", "订单金额(元)", "订单状态", "下单时间"
+        ));
+
+        long pageNum = 1L;
+        while (true) {
+            Page<ServiceOrder> page = serviceOrderMapper.selectPage(
+                    new Page<>(pageNum, EXPORT_BATCH_SIZE, false), wrapper);
+            List<ServiceOrder> records = page.getRecords();
+            if (records.isEmpty()) {
+                break;
+            }
+
+            Set<Long> elderIds = records.stream().map(ServiceOrder::getElderId).filter(Objects::nonNull).collect(Collectors.toSet());
+            Set<Long> itemIds = records.stream().map(ServiceOrder::getServiceItemId).filter(Objects::nonNull).collect(Collectors.toSet());
+            Map<Long, ElderProfile> elderMap = elderIds.isEmpty() ? Collections.emptyMap()
+                    : elderProfileMapper.selectByIds(elderIds).stream()
+                    .collect(Collectors.toMap(ElderProfile::getId, e -> e, (a, b) -> a));
+            Map<Long, ServiceItem> itemMap = itemIds.isEmpty() ? Collections.emptyMap()
+                    : serviceItemMapper.selectByIds(itemIds).stream()
+                    .collect(Collectors.toMap(ServiceItem::getId, i -> i, (a, b) -> a));
+
+            for (ServiceOrder order : records) {
+                ElderProfile elder = elderMap.get(order.getElderId());
+                ServiceItem item = itemMap.get(order.getServiceItemId());
+                String amountStr = order.getTotalAmount() != null
+                        ? order.getTotalAmount().setScale(2, RoundingMode.HALF_UP).toPlainString()
+                        : "0.00";
+                CsvExportUtils.writeRow(writer, Arrays.asList(
+                        order.getOrderNo(),
+                        communityMap.getOrDefault(order.getCommunityId(), "-"),
+                        elder != null ? elder.getName() : "未知老人",
+                        CsvExportUtils.maskPhoneLast4(elder != null ? elder.getPhone() : null),
+                        item != null ? item.getItemName() : "已移除服务",
+                        item != null ? translateCategory(item.getCategory()) : "-",
+                        order.getAppointmentDate() != null ? order.getAppointmentDate().toString() : "",
+                        translateSlot(order.getAppointmentSlot()),
+                        CsvExportUtils.maskPhoneLast4(order.getContactPhone()),
+                        amountStr,
+                        translateOrderStatus(order.getOrderStatus()),
+                        CsvExportUtils.formatDateTime(order.getCreateTime())
+                ));
+            }
+            writer.flush();
+            if (records.size() < EXPORT_BATCH_SIZE) {
+                break;
+            }
+            pageNum++;
+        }
+        writer.flush();
+    }
+
+    /**
+     * 构造复用的订单查询条件（含角色数据范围隔离与参数校验）
+     */
+    private LambdaQueryWrapper<ServiceOrder> buildOrderQueryWrapper(OrderQueryRequest query, LoginUser loginUser) {
         LambdaQueryWrapper<ServiceOrder> wrapper = new LambdaQueryWrapper<>();
         applyRoleScopeFilter(wrapper, query.getCommunityId(), loginUser);
 
@@ -151,16 +247,7 @@ public class ServiceOrderService {
         if (query.getDateTo() != null) {
             wrapper.le(ServiceOrder::getAppointmentDate, query.getDateTo());
         }
-        wrapper.orderByDesc(ServiceOrder::getCreateTime).orderByDesc(ServiceOrder::getId);
-
-        Page<ServiceOrder> page = serviceOrderMapper.selectPage(new Page<>(safePageNum, safePageSize), wrapper);
-        List<ServiceOrder> records = page.getRecords();
-        if (records.isEmpty()) {
-            return new PageResult<>(page.getTotal(), page.getCurrent(), page.getSize(), Collections.emptyList());
-        }
-
-        List<OrderVO> voList = assembleOrderVOList(records);
-        return new PageResult<>(page.getTotal(), page.getCurrent(), page.getSize(), voList);
+        return wrapper;
     }
 
     public OrderDetailVO getOrderDetail(Long id, LoginUser loginUser) {
@@ -439,5 +526,43 @@ public class ServiceOrderService {
             throw new BusinessException(ResultCode.FORBIDDEN, "当前工作人员未绑定所属社区");
         }
         return loginUser.getCommunityId();
+    }
+
+    private String translateCategory(String category) {
+        if (category == null) {
+            return "-";
+        }
+        return switch (category) {
+            case "MEAL" -> "助餐服务";
+            case "CLEANING" -> "居家保洁";
+            case "BATH" -> "上门助浴";
+            case "ESCORT" -> "就医陪诊";
+            case "REHAB" -> "康复陪伴";
+            case "COMPANION" -> "关怀陪伴";
+            default -> category;
+        };
+    }
+
+    private String translateSlot(String slot) {
+        if (slot == null) {
+            return "";
+        }
+        return switch (slot) {
+            case "MORNING" -> "上午班 (08:00-12:00)";
+            case "AFTERNOON" -> "下午班 (13:30-17:30)";
+            case "EVENING" -> "晚间班 (18:00-21:00)";
+            default -> slot;
+        };
+    }
+
+    private String translateOrderStatus(String orderStatus) {
+        if (orderStatus == null) {
+            return "";
+        }
+        try {
+            return OrderStatus.valueOf(orderStatus).getLabel();
+        } catch (IllegalArgumentException ex) {
+            return orderStatus;
+        }
     }
 }

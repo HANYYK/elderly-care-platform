@@ -1,4 +1,10 @@
-import type { LoginRequest, LoginResponse, UserProfile } from '@shared/index';
+import type {
+  ChangePasswordRequest,
+  LoginRequest,
+  LoginResponse,
+  UpdateProfileRequest,
+  UserProfile,
+} from '@shared/index';
 import { http } from './http';
 
 export function loginApi(data: LoginRequest) {
@@ -11,4 +17,12 @@ export function logoutApi() {
 
 export function getMeApi() {
   return http.get<UserProfile>('/auth/me');
+}
+
+export function changePasswordApi(data: ChangePasswordRequest) {
+  return http.post<void>('/auth/password', data);
+}
+
+export function updateProfileApi(data: UpdateProfileRequest) {
+  return http.put<UserProfile>('/auth/profile', data);
 }

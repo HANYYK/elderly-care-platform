@@ -26,3 +26,7 @@ export function updateElderApi(id: number, data: ElderProfileUpdateRequest) {
 export function deleteElderApi(id: number) {
   return http.delete<void>(`/elders/${id}`);
 }
+
+export function exportEldersCsvApi(params: Omit<ElderProfileQueryParams, 'pageNum' | 'pageSize'>) {
+  return http.getBlob('/elders/export', { params });
+}

@@ -2,7 +2,7 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
-import { Check, Close, Promotion, Refresh, Search, Stamp, View } from '@element-plus/icons-vue';
+import { Check, Close, Download, Promotion, Refresh, Search, Stamp, View } from '@element-plus/icons-vue';
 import {
   DispatchStatusLabelMap,
   ExecStatusLabelMap,
@@ -22,6 +22,7 @@ import {
   acceptDispatchApi,
   confirmOrderApi,
   dispatchOrderApi,
+  exportOrdersCsvApi,
   getOrderDetailApi,
   getOrderEvaluationApi,
   getOrderExecutionApi,
@@ -46,6 +47,7 @@ const canConfirm = computed(
 );
 
 const loading = ref(false);
+const exporting = ref(false);
 const detailLoading = ref(false);
 const drawerVisible = ref(false);
 const total = ref(0);
@@ -154,6 +156,44 @@ function handleReset() {
     router.replace({ path: '/orders' });
   }
   fetchOrders();
+}
+
+function formatTodayYmd(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}${m}${d}`;
+}
+
+async function handleExportCsv() {
+  if (exporting.value) return;
+  exporting.value = true;
+  try {
+    const blob = await exportOrdersCsvApi({
+      keyword: query.keyword.trim() || undefined,
+      orderStatus: query.orderStatus || undefined,
+      communityId: isAdmin.value ? query.communityId : undefined,
+      dateFrom: query.dateRange?.[0] || undefined,
+      dateTo: query.dateRange?.[1] || undefined,
+    });
+    const url = URL.createObjectURL(blob);
+    try {
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `orders_${formatTodayYmd()}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+    ElMessage.success('订单台账 CSV 导出成功');
+  } catch {
+    // 拦截器已统一提示错误信息
+  } finally {
+    exporting.value = false;
+  }
 }
 
 async function openDetailDrawer(row: OrderVO) {
@@ -372,6 +412,15 @@ onMounted(async () => {
         <el-button type="primary" :icon="Search" @click="handleSearch">查询</el-button>
         <el-button :icon="Refresh" @click="handleReset">重置</el-button>
       </div>
+
+      <el-button
+        v-permission="'order:view'"
+        :icon="Download"
+        :loading="exporting"
+        @click="handleExportCsv"
+      >
+        导出 CSV
+      </el-button>
     </div>
 
     <div class="yilin-card table-card">
@@ -799,6 +848,11 @@ onMounted(async () => {
 
 .toolbar-card {
   padding: 16px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
 }
 
 .filter-row {

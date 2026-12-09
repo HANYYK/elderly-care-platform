@@ -166,6 +166,28 @@ const routes: RouteRecordRaw[] = [
           requiresAuth: true,
         },
       },
+      {
+        path: 'system/logs',
+        name: 'SystemLogs',
+        component: () => import('@/views/system/OperationLogView.vue'),
+        meta: {
+          title: '操作日志',
+          permission: 'system:log:list',
+          icon: 'Document',
+          group: '系统管理',
+          requiresAuth: true,
+        },
+      },
+      {
+        path: 'profile',
+        name: 'Profile',
+        component: () => import('@/views/system/ProfileView.vue'),
+        meta: {
+          title: '个人中心',
+          requiresAuth: true,
+          hidden: true,
+        },
+      },
     ],
   },
   {

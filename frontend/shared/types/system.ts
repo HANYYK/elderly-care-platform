@@ -203,3 +203,31 @@ export interface NotificationVO {
   readTime: string | null;
   createTime: string;
 }
+
+/** 操作审计日志分页查询参数 */
+export interface OperationLogQueryParams {
+  pageNum: number;
+  pageSize: number;
+  module?: string;
+  action?: string;
+  username?: string;
+  dateFrom?: string;
+  dateTo?: string;
+  success?: 0 | 1;
+}
+
+/** 操作审计日志展示对象 */
+export interface OperationLogVO {
+  id: number;
+  module: string;
+  action: string;
+  username: string | null;
+  realName: string | null;
+  requestUri: string;
+  requestMethod: string;
+  ip: string | null;
+  success: number;
+  errorMsg: string | null;
+  costMs: number;
+  createTime: string;
+}

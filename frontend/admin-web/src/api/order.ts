@@ -62,3 +62,7 @@ export function confirmOrderApi(id: number, data?: ConfirmOrderRequest) {
 export function getOrderEvaluationApi(id: number) {
   return http.get<EvaluationVO | null>(`/orders/${id}/evaluation`);
 }
+
+export function exportOrdersCsvApi(params: Omit<OrderQueryParams, 'pageNum' | 'pageSize'>) {
+  return http.getBlob('/orders/export', { params });
+}

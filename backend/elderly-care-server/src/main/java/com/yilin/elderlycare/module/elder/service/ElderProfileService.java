@@ -6,6 +6,7 @@ import com.yilin.elderlycare.common.api.PageResult;
 import com.yilin.elderlycare.common.api.ResultCode;
 import com.yilin.elderlycare.common.constant.RoleCode;
 import com.yilin.elderlycare.common.exception.BusinessException;
+import com.yilin.elderlycare.common.util.CsvExportUtils;
 import com.yilin.elderlycare.module.elder.dto.ElderProfileCreateRequest;
 import com.yilin.elderlycare.module.elder.dto.ElderProfileQueryRequest;
 import com.yilin.elderlycare.module.elder.dto.ElderProfileUpdateRequest;
@@ -15,12 +16,19 @@ import com.yilin.elderlycare.module.elder.mapper.ElderProfileMapper;
 import com.yilin.elderlycare.module.system.entity.CommunityInfo;
 import com.yilin.elderlycare.module.system.mapper.CommunityInfoMapper;
 import com.yilin.elderlycare.security.LoginUser;
+import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
+import java.io.BufferedWriter;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.io.OutputStreamWriter;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -41,6 +49,8 @@ public class ElderProfileService {
     private static final Pattern RAW_ID_18 = Pattern.compile("^\\d{17}[\\dXx]$");
     private static final Pattern RAW_ID_15 = Pattern.compile("^\\d{15}$");
 
+    private static final int EXPORT_BATCH_SIZE = 200;
+
     private final ElderProfileMapper elderProfileMapper;
     private final CommunityInfoMapper communityInfoMapper;
 
@@ -48,6 +58,85 @@ public class ElderProfileService {
         long safePageNum = Math.max(1L, query.getPageNum());
         long safePageSize = Math.min(100L, Math.max(1L, query.getPageSize()));
 
+        LambdaQueryWrapper<ElderProfile> wrapper = buildElderQueryWrapper(query, loginUser);
+        if (wrapper == null) {
+            return new PageResult<>(0, safePageNum, safePageSize, Collections.emptyList());
+        }
+
+        Page<ElderProfile> page = elderProfileMapper.selectPage(new Page<>(safePageNum, safePageSize), wrapper);
+        List<ElderProfile> records = page.getRecords();
+        if (records.isEmpty()) {
+            return new PageResult<>(page.getTotal(), page.getCurrent(), page.getSize(), Collections.emptyList());
+        }
+
+        Map<Long, String> communityMap = loadCommunityNameMap();
+        List<ElderProfileVO> voList = records.stream()
+                .map(entity -> toVO(entity, communityMap))
+                .toList();
+        return new PageResult<>(page.getTotal(), page.getCurrent(), page.getSize(), voList);
+    }
+
+    /**
+     * 流式导出老人档案 CSV（先校验权限与数据范围，再按 200 条分页流式写入响应流）
+     */
+    public void exportElders(ElderProfileQueryRequest query,
+                             LoginUser loginUser,
+                             HttpServletResponse response) throws IOException {
+        // 先构造并校验查询范围，异常时由全局异常处理器返回标准 JSON
+        LambdaQueryWrapper<ElderProfile> wrapper = buildElderQueryWrapper(query, loginUser);
+        Map<Long, String> communityMap = loadCommunityNameMap();
+
+        CsvExportUtils.prepareCsvResponse(response, "elders");
+        OutputStream out = response.getOutputStream();
+        CsvExportUtils.writeBom(out);
+        BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(out, StandardCharsets.UTF_8));
+
+        CsvExportUtils.writeRow(writer, Arrays.asList(
+                "档案编号", "姓名", "性别", "出生日期", "联系电话(后四位)", "所属社区",
+                "居住情况", "照护等级", "生活关注标签", "紧急联系人", "紧急联系电话(后四位)",
+                "档案状态", "创建时间"
+        ));
+
+        if (wrapper != null) {
+            long pageNum = 1L;
+            while (true) {
+                Page<ElderProfile> page = elderProfileMapper.selectPage(
+                        new Page<>(pageNum, EXPORT_BATCH_SIZE, false), wrapper);
+                List<ElderProfile> records = page.getRecords();
+                if (records.isEmpty()) {
+                    break;
+                }
+                for (ElderProfile entity : records) {
+                    CsvExportUtils.writeRow(writer, Arrays.asList(
+                            entity.getElderCode(),
+                            entity.getName(),
+                            formatGender(entity.getGender()),
+                            entity.getBirthDate() != null ? entity.getBirthDate().toString() : "",
+                            CsvExportUtils.maskPhoneLast4(entity.getPhone()),
+                            communityMap.getOrDefault(entity.getCommunityId(), "-"),
+                            translateLivingStatus(entity.getLivingStatus()),
+                            translateCareLevel(entity.getCareLevel()),
+                            entity.getHealthTags(),
+                            entity.getEmergencyContactName(),
+                            CsvExportUtils.maskPhoneLast4(entity.getEmergencyContactPhone()),
+                            formatElderStatus(entity.getStatus()),
+                            CsvExportUtils.formatDateTime(entity.getCreateTime())
+                    ));
+                }
+                writer.flush();
+                if (records.size() < EXPORT_BATCH_SIZE) {
+                    break;
+                }
+                pageNum++;
+            }
+        }
+        writer.flush();
+    }
+
+    /**
+     * 构造复用的老人档案查询条件（返回 null 表示家属未绑定任何已审批老人，直接视为空结果，避免 IN () 语法错误）
+     */
+    private LambdaQueryWrapper<ElderProfile> buildElderQueryWrapper(ElderProfileQueryRequest query, LoginUser loginUser) {
         LambdaQueryWrapper<ElderProfile> wrapper = new LambdaQueryWrapper<>();
         if (isAdmin(loginUser)) {
             if (query.getCommunityId() != null) {
@@ -62,7 +151,7 @@ public class ElderProfileService {
         } else if (hasRole(loginUser, RoleCode.FAMILY)) {
             List<Long> elderIds = elderProfileMapper.selectApprovedElderIdsByFamilyUserId(loginUser.getUserId());
             if (elderIds.isEmpty()) {
-                return new PageResult<>(0, safePageNum, safePageSize, Collections.emptyList());
+                return null;
             }
             wrapper.in(ElderProfile::getId, elderIds);
         } else {
@@ -85,18 +174,7 @@ public class ElderProfileService {
             wrapper.eq(ElderProfile::getStatus, query.getStatus());
         }
         wrapper.orderByDesc(ElderProfile::getId);
-
-        Page<ElderProfile> page = elderProfileMapper.selectPage(new Page<>(safePageNum, safePageSize), wrapper);
-        List<ElderProfile> records = page.getRecords();
-        if (records.isEmpty()) {
-            return new PageResult<>(page.getTotal(), page.getCurrent(), page.getSize(), Collections.emptyList());
-        }
-
-        Map<Long, String> communityMap = loadCommunityNameMap();
-        List<ElderProfileVO> voList = records.stream()
-                .map(entity -> toVO(entity, communityMap))
-                .toList();
-        return new PageResult<>(page.getTotal(), page.getCurrent(), page.getSize(), voList);
+        return wrapper;
     }
 
     public ElderProfileVO getElderDetail(Long id, LoginUser loginUser) {
@@ -304,6 +382,51 @@ public class ElderProfileService {
 
     private String trimOrNull(String val) {
         return StringUtils.hasText(val) ? val.trim() : null;
+    }
+
+    private String formatGender(Integer gender) {
+        if (Integer.valueOf(1).equals(gender)) {
+            return "男";
+        }
+        if (Integer.valueOf(2).equals(gender)) {
+            return "女";
+        }
+        return "";
+    }
+
+    private String translateLivingStatus(String livingStatus) {
+        if (livingStatus == null) {
+            return "";
+        }
+        return switch (livingStatus) {
+            case "ALONE" -> "独居";
+            case "COUPLE" -> "老两口";
+            case "WITH_FAMILY" -> "与子女同住";
+            default -> livingStatus;
+        };
+    }
+
+    private String translateCareLevel(String careLevel) {
+        if (careLevel == null) {
+            return "";
+        }
+        return switch (careLevel) {
+            case "SELF_CARE" -> "自理";
+            case "MILD" -> "轻度照护";
+            case "MODERATE" -> "中度照护";
+            case "SEVERE" -> "重度照护";
+            default -> careLevel;
+        };
+    }
+
+    private String formatElderStatus(Integer status) {
+        if (Integer.valueOf(1).equals(status)) {
+            return "在管";
+        }
+        if (Integer.valueOf(0).equals(status)) {
+            return "停用";
+        }
+        return "";
     }
 
     private ElderProfileVO toVO(ElderProfile entity, Map<Long, String> communityMap) {
