@@ -1609,6 +1609,84 @@ handler_user_id, handled_at, handle_result, resolved_at
 
 ---
 
+## 任务 33：服务人员出发与到达留痕（方案 A）
+
+```text
+【先粘贴任务 0 的全部约束】
+
+【本任务做什么，不做什么】
+做：服务人员点"出发"记录时间与位置 → 到达签到时记录到达时间 → 计算路程耗时 → 向老人与已绑定家属推送通知 → 三端可见。
+不做：不做地图、不做轨迹、不做持续定位、不做 WebSocket、不做"预计 X 分钟到达"的时长预测（没有真实路程数据，预测就是编造）。
+
+【合规前提，写进代码注释与文档】
+行踪轨迹属敏感个人信息。本功能只记录**服务订单执行期间的两个工作节点**（出发、到达），不采集服务中与下班后的位置，不存轨迹点序列。所有位置字段允许为空（用户拒绝授权定位时应正常走完流程）。
+
+【数据库变更，走 migration，不改 schema.sql】
+新建 database/migration/V5__add_order_departure_columns.sql：
+ALTER TABLE service_order
+  ADD COLUMN depart_time DATETIME NULL COMMENT '服务人员出发时间',
+  ADD COLUMN depart_lng DECIMAL(10,7) NULL COMMENT '出发位置经度（可选）',
+  ADD COLUMN depart_lat DECIMAL(10,7) NULL COMMENT '出发位置纬度（可选）';
+位置信息放在订单维度，**不要动 service_execution_record**：该表有 uk_exec_order 唯一键，在签到时才创建，若为出发提前插入会破坏既有签到的"已存在则拒绝"逻辑。
+
+【后端接口】
+1. POST /api/v1/orders/{id}/depart 出发
+   - 权限 order:execute
+   - 请求体可选：lng、lat（前端拿不到定位时允许不传）
+   - 校验顺序：订单存在 → 状态必须为 ACCEPTED（否则 CONFLICT("订单未接单，无法出发")）→ 当前用户对应的 service_staff 必须是该订单的被指派人员（复用 ExecutionRecordService 里已有的归属校验逻辑，抽公共方法，不要复制）→ 已存在 depart_time 则直接返回当前值（幂等，不报错）
+   - 写入 depart_time=now、depart_lng/lat
+   - 经纬度传入时校验范围（lng -180~180、lat -90~90），越界 BAD_REQUEST
+   - 写通知（见下）
+
+2. 扩展现有 POST /api/v1/orders/{orderId}/execution/check-in
+   - 不改现有请求参数与照片必填规则
+   - 签到成功后，若该订单存在 depart_time：在一个事务内往通知表写"已到达"通知；路程耗时在查询时计算，不落库
+
+3. 查询侧：在 OrderDetailVO 增加 departTime、checkInTime、travelMinutes 三个字段
+   - travelMinutes = checkInTime - departTime 的分钟数（取整），任一为空则返回 null
+   - 不要新增独立接口，复用 GET /api/v1/orders/{id}
+
+【通知内容，文案不要编造时长】
+- 出发："服务人员已出发前往，请留意上门服务"
+- 到达："服务人员已到达，即将开始服务"
+- notify_type = 'ORDER'，biz_id = 订单 id
+- 接收人：该老人的登录账号（elder_profile.user_id，非空时）+ 该老人的全部已审批家属（family_relation 中 bind_status='APPROVED' 的 family_user_id），去重后批量插入
+- 若订单由家属代下，下单人也应收到（去重时合并）
+- 通知写入失败不能让主流程回滚（用 try-catch 包住并 log.error），位置留痕比通知重要
+
+【前端】
+1. mobile STAFF 任务详情（StaffTaskDetailView.vue）
+   - 订单为 ACCEPTED 且未出发时，显示主按钮"我已出发"（高 54px，符合适老化）
+   - 点击调用 depart 接口，成功后就地变为"已出发 HH:mm"，按钮禁用
+   - 已签到时显示"已到达 HH:mm · 路程 X 分钟"
+   - 定位权限被拒绝时：仍允许出发，界面提示"未获取位置，仅记录时间"
+2. mobile 老人/家属订单详情（OrderDetailView.vue）
+   - 在服务进度中新增两个节点：已出发、已到达（时间来自接口，无则灰显）
+   - 进度条顺序：已接单 → 已出发 → 已到达 → 服务中 → 待确认 → 已完成
+3. admin 订单详情抽屉
+   - 显示出发时间、到达时间、路程耗时三行；为空显示 "-"
+
+【测试】新建 OrderDepartureIntegrationTest
+- 未接单（PENDING_DISPATCH）时出发 → 409
+- staff02 对 staff01 被指派的订单出发 → 403
+- 被指派人员出发 → 200，departTime 非空
+- 同一订单重复出发 → 200 且 departTime 不变（幂等）
+- 出发后查订单详情 → departTime 有值、travelMinutes 为 null
+- 签到后查订单详情 → travelMinutes 为数字且 >= 0
+- 出发后：老人账号收到 1 条通知；已绑定家属各收到 1 条；未通过审核的家属收不到
+- 经纬度传 200 → 400
+- 不传经纬度 → 仍能成功出发
+
+【文档同步】
+- docs/api-design.md 2.12 增加 depart 接口，check-in 说明补一句"若已出发则计算路程耗时"
+- docs/database-design.md 补 V5 三列
+- docs/architecture.md 服务记录一行补"出发/到达节点留痕"
+
+禁止：引入任何地图 SDK；新增轨迹表；做定时上报；把位置字段设成必填；预测到达时长；改动 service_execution_record 表结构。
+```
+
+---
+
 ## 执行顺序与验收节奏
 
 | 顺序 | 任务 | 产出验收 | 建议 |
@@ -1636,6 +1714,7 @@ handler_user_id, handled_at, handle_result, resolved_at
 | 30 | 权限收口 | 3 处接口校验 + 正反向测试 | 补设计缺陷，**改动小收益实** |
 | 31 | 滚动缺陷修复 | 三段 CSS + 18 页验证 | **先做这个**，再动视觉 |
 | 32 | 视觉统一与看板 | 3 组件 + 刻度变量 + 看板 | 改完需重拍截图 v2 |
+| 33 | 出发与到达留痕 | 1 接口 + 1 迁移 + 2 端展示 | 只记工作节点，不做地图 |
 
 > 任务 1–16 是主线。**任务 17–24 是补充包**（审计日志、改密、并发一致性、消融极端场景、论文图表、覆盖率、数据导出、容器化），主线跑完再按性价比选修，不必全做。
 > 补充包里 **任务 20 必须在任务 21 之前做**（先重跑消融得到新 CSV，再出图）。
