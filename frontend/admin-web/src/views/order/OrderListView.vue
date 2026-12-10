@@ -3,6 +3,9 @@ import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { Check, Close, Download, Promotion, Refresh, Search, Stamp, View } from '@element-plus/icons-vue';
+import PageContainer from '@/components/PageContainer.vue';
+import FilterCard from '@/components/FilterCard.vue';
+import DataTableCard from '@/components/DataTableCard.vue';
 import {
   DispatchStatusLabelMap,
   ExecStatusLabelMap,
@@ -352,116 +355,123 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="page-wrap">
-    <div class="yilin-card toolbar-card">
-      <div class="filter-row">
-        <el-input
-          v-model="query.keyword"
-          placeholder="搜索订单号或老人姓名"
-          clearable
-          style="width: 220px"
-          @keyup.enter="handleSearch"
-        >
-          <template #prefix>
-            <el-icon><Search /></el-icon>
-          </template>
-        </el-input>
-
-        <el-select
-          v-model="query.orderStatus"
-          placeholder="订单状态"
-          clearable
-          style="width: 145px"
-          @change="handleSearch"
-        >
-          <el-option
-            v-for="(label, code) in OrderStatusLabelMap"
-            :key="code"
-            :label="label"
-            :value="code"
-          />
-        </el-select>
-
-        <el-date-picker
-          v-model="query.dateRange"
-          type="daterange"
-          value-format="YYYY-MM-DD"
-          range-separator="至"
-          start-placeholder="预约开始日"
-          end-placeholder="预约结束日"
-          style="width: 245px"
-          @change="handleSearch"
-        />
-
-        <el-select
-          v-if="isAdmin"
-          v-model="query.communityId"
-          placeholder="所属社区"
-          clearable
-          style="width: 160px"
-          @change="handleSearch"
-        >
-          <el-option
-            v-for="item in communityList"
-            :key="item.id"
-            :label="item.communityName"
-            :value="item.id"
-          />
-        </el-select>
-
-        <el-button type="primary" :icon="Search" @click="handleSearch">查询</el-button>
-        <el-button :icon="Refresh" @click="handleReset">重置</el-button>
-      </div>
-
-      <el-button
-        v-permission="'order:view'"
-        :icon="Download"
-        :loading="exporting"
-        @click="handleExportCsv"
+  <PageContainer>
+    <FilterCard>
+      <el-input
+        v-model="query.keyword"
+        placeholder="搜索订单号或老人姓名"
+        clearable
+        style="width: 220px"
+        @keyup.enter="handleSearch"
       >
-        导出 CSV
-      </el-button>
-    </div>
+        <template #prefix>
+          <el-icon><Search /></el-icon>
+        </template>
+      </el-input>
 
-    <div class="yilin-card table-card">
-      <el-table v-loading="loading" :data="tableData" stripe style="width: 100%">
-        <el-table-column prop="orderNo" label="订单编号" min-width="165" />
-        <el-table-column label="老人与电话" min-width="130">
-          <template #default="{ row }">
-            <div class="bold-text">{{ row.elderName }}</div>
-            <div class="sub-text">{{ row.contactPhone }}</div>
-          </template>
-        </el-table-column>
-        <el-table-column prop="communityName" label="所属社区" min-width="125" />
-        <el-table-column label="服务项目" min-width="150">
-          <template #default="{ row }">
-            <div class="bold-text">{{ row.serviceItemName }}</div>
-            <div class="sub-text">
-              {{ ServiceCategoryLabelMap[row.serviceItemCategory] ?? row.serviceItemCategory }}
-            </div>
-          </template>
-        </el-table-column>
-        <el-table-column label="预约时间" min-width="155">
-          <template #default="{ row }">
-            <div>{{ row.appointmentDate }}</div>
-            <div class="sub-text">
-              {{ ShiftSlotLabelMap[row.appointmentSlot] ?? row.appointmentSlot }}
-            </div>
-          </template>
-        </el-table-column>
-        <el-table-column label="金额" width="90" align="right">
-          <template #default="{ row }">
-            <span class="amount-text">¥{{ Number(row.totalAmount).toFixed(2) }}</span>
-          </template>
-        </el-table-column>
-        <el-table-column label="订单状态" width="120" align="center">
-          <template #default="{ row }">
-            <el-tag :type="statusTagType(row.orderStatus)" size="small">
-              {{ OrderStatusLabelMap[row.orderStatus] ?? row.orderStatus }}
-            </el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column label="操作" width="215" fixed="right">
+      <el-select
+        v-model="query.orderStatus"
+        placeholder="订单状态"
+        clearable
+        style="width: 145px"
+        @change="handleSearch"
+      >
+        <el-option
+          v-for="(label, code) in OrderStatusLabelMap"
+          :key="code"
+          :label="label"
+          :value="code"
+        />
+      </el-select>
+
+      <el-date-picker
+        v-model="query.dateRange"
+        type="daterange"
+        value-format="YYYY-MM-DD"
+        range-separator="至"
+        start-placeholder="预约开始日"
+        end-placeholder="预约结束日"
+        style="width: 245px"
+        @change="handleSearch"
+      />
+
+      <el-select
+        v-if="isAdmin"
+        v-model="query.communityId"
+        placeholder="所属社区"
+        clearable
+        style="width: 160px"
+        @change="handleSearch"
+      >
+        <el-option
+          v-for="item in communityList"
+          :key="item.id"
+          :label="item.communityName"
+          :value="item.id"
+        />
+      </el-select>
+
+      <el-button type="primary" :icon="Search" @click="handleSearch">查询</el-button>
+      <el-button :icon="Refresh" @click="handleReset">重置</el-button>
+
+      <template #actions>
+        <el-button
+          v-permission="'order:view'"
+          :icon="Download"
+          :loading="exporting"
+          @click="handleExportCsv"
+        >
+          导出 CSV
+        </el-button>
+      </template>
+    </FilterCard>
+
+    <DataTableCard
+      :data="tableData"
+      :loading="loading"
+      :total="total"
+      v-model:page-num="query.pageNum"
+      v-model:page-size="query.pageSize"
+      @update:page-num="fetchOrders"
+      @update:page-size="handleSearch"
+    >
+      <el-table-column prop="orderNo" label="订单编号" min-width="152" />
+      <el-table-column label="老人与电话" min-width="124">
+        <template #default="{ row }">
+          <div class="bold-text">{{ row.elderName }}</div>
+          <div class="sub-text">{{ row.contactPhone }}</div>
+        </template>
+      </el-table-column>
+      <el-table-column prop="communityName" label="所属社区" min-width="120" />
+      <el-table-column label="服务项目" min-width="140">
+        <template #default="{ row }">
+          <div class="bold-text">{{ row.serviceItemName }}</div>
+          <div class="sub-text">
+            {{ ServiceCategoryLabelMap[row.serviceItemCategory] ?? row.serviceItemCategory }}
+          </div>
+        </template>
+      </el-table-column>
+      <el-table-column label="预约时间" min-width="115">
+        <template #default="{ row }">
+          <div>{{ row.appointmentDate }}</div>
+          <div class="sub-text">
+            {{ ShiftSlotLabelMap[row.appointmentSlot] ?? row.appointmentSlot }}
+          </div>
+        </template>
+      </el-table-column>
+      <el-table-column label="金额" width="86" align="right">
+        <template #default="{ row }">
+          <span class="amount-text">¥{{ Number(row.totalAmount).toFixed(2) }}</span>
+        </template>
+      </el-table-column>
+      <el-table-column label="订单状态" width="108" align="center">
+        <template #default="{ row }">
+          <el-tag :type="statusTagType(row.orderStatus)" size="small">
+            {{ OrderStatusLabelMap[row.orderStatus] ?? row.orderStatus }}
+          </el-tag>
+        </template>
+      </el-table-column>
+      <el-table-column label="操作" width="195" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" :icon="View" @click="openDetailDrawer(row)">
               详情
@@ -513,20 +523,7 @@ onMounted(async () => {
             </el-button>
           </template>
         </el-table-column>
-      </el-table>
-
-      <div class="pagination-bar">
-        <el-pagination
-          v-model:current-page="query.pageNum"
-          v-model:page-size="query.pageSize"
-          :page-sizes="[10, 20, 50]"
-          :total="total"
-          layout="total, sizes, prev, pager, next"
-          @current-change="fetchOrders"
-          @size-change="handleSearch"
-        />
-      </div>
-    </div>
+    </DataTableCard>
 
     <!-- 订单详情与派单记录抽屉 -->
     <el-drawer v-model="drawerVisible" title="服务订单详情" size="560px">
@@ -836,55 +833,23 @@ onMounted(async () => {
         </el-button>
       </template>
     </el-dialog>
-  </div>
+  </PageContainer>
 </template>
 
 <style scoped>
-.page-wrap {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.toolbar-card {
-  padding: 16px 20px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px;
-}
-
-.filter-row {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-
-.table-card {
-  padding: 16px 20px;
-}
-
-.pagination-bar {
-  margin-top: 16px;
-  display: flex;
-  justify-content: flex-end;
-}
-
 .bold-text {
   font-weight: 600;
   color: var(--yilin-text-primary);
 }
 
 .sub-text {
-  font-size: 12px;
+  font-size: var(--yilin-font-xs);
   color: var(--yilin-text-muted);
 }
 
 .amount-text {
   font-weight: 600;
-  color: #0f766e;
+  color: var(--el-color-primary);
 }
 
 .danger-text {
@@ -894,22 +859,22 @@ onMounted(async () => {
 .drawer-body {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--yilin-space-4);
 }
 
 .section-subtitle {
-  margin: 0 0 8px;
-  font-size: 14px;
+  margin: 0 0 var(--yilin-space-2);
+  font-size: var(--yilin-font-base);
   font-weight: 600;
   color: var(--yilin-text-primary);
 }
 
 .empty-sub {
-  padding: 14px;
-  border-radius: 8px;
+  padding: var(--yilin-space-4);
+  border-radius: var(--yilin-radius-sm);
   background: #f8fafc;
   color: var(--yilin-text-muted);
-  font-size: 13px;
+  font-size: var(--yilin-font-sm);
   text-align: center;
 }
 
@@ -917,18 +882,18 @@ onMounted(async () => {
 .recommend-cards {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--yilin-space-3);
 }
 
 .disp-record-card,
 .recommend-card {
-  padding: 12px 14px;
-  border-radius: 10px;
+  padding: var(--yilin-space-3) var(--yilin-space-4);
+  border-radius: var(--yilin-radius-md);
   border: 1px solid #e2e8f0;
-  background: #ffffff;
+  background: var(--yilin-surface);
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--yilin-space-2);
 }
 
 .disp-record-top,
@@ -936,90 +901,90 @@ onMounted(async () => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--yilin-space-2);
 }
 
 .disp-badges,
 .cand-info {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--yilin-space-2);
 }
 
 .cand-name {
-  font-size: 15px;
+  font-size: var(--yilin-font-lg);
   font-weight: 700;
   color: var(--yilin-text-primary);
 }
 
 .cand-score {
-  font-size: 18px;
+  font-size: var(--yilin-font-xl);
   font-weight: 800;
-  color: #0f766e;
+  color: var(--el-color-primary);
 }
 
 .cand-meta {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px;
-  font-size: 12px;
+  gap: var(--yilin-space-3);
+  font-size: var(--yilin-font-xs);
   color: var(--yilin-text-secondary);
 }
 
 .cand-reasons {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--yilin-space-2);
 }
 
 .reason-pill {
-  padding: 3px 8px;
-  border-radius: 6px;
+  padding: var(--yilin-space-1) var(--yilin-space-2);
+  border-radius: var(--yilin-radius-sm);
   background: #ecfdf5;
   border: 1px solid #a7f3d0;
   color: #065f46;
-  font-size: 12px;
+  font-size: var(--yilin-font-xs);
 }
 
 .cand-actions {
   display: flex;
   justify-content: flex-end;
-  margin-top: 2px;
+  margin-top: var(--yilin-space-1);
 }
 
 .order-summary-box {
-  padding: 12px 14px;
-  border-radius: 10px;
-  background: #f0fdfa;
-  border: 1px solid #99f6e4;
+  padding: var(--yilin-space-3) var(--yilin-space-4);
+  border-radius: var(--yilin-radius-md);
+  background: var(--el-color-primary-light-9);
+  border: 1px solid var(--el-color-primary-light-7);
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--yilin-space-1);
 }
 
 .summary-title {
-  font-size: 15px;
+  font-size: var(--yilin-font-lg);
   font-weight: 700;
-  color: #0f766e;
+  color: var(--el-color-primary);
 }
 
 .manual-dispatch-box {
-  margin-top: 6px;
-  padding-top: 12px;
+  margin-top: var(--yilin-space-2);
+  padding-top: var(--yilin-space-3);
   border-top: 1px dashed #e2e8f0;
 }
 
 .manual-row {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--yilin-space-3);
 }
 
 .eval-rates-grid {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  margin: 4px 0;
+  gap: var(--yilin-space-1);
+  margin: var(--yilin-space-1) 0;
 }
 
 .eval-rate-item {
@@ -1029,10 +994,10 @@ onMounted(async () => {
 }
 
 .eval-comment-text {
-  font-size: 13px;
+  font-size: var(--yilin-font-sm);
   color: var(--yilin-text-primary);
   line-height: 1.5;
-  padding-top: 6px;
+  padding-top: var(--yilin-space-2);
   border-top: 1px dashed #e2e8f0;
 }
 </style>

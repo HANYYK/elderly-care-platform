@@ -2,6 +2,9 @@
 import { computed, onMounted, reactive, ref } from 'vue';
 import { ElMessage, type FormInstance, type FormRules } from 'element-plus';
 import { Plus, Refresh, Search } from '@element-plus/icons-vue';
+import PageContainer from '@/components/PageContainer.vue';
+import FilterCard from '@/components/FilterCard.vue';
+import DataTableCard from '@/components/DataTableCard.vue';
 import {
   CertLevelLabelMap,
   RoleCode,
@@ -274,83 +277,90 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="page-wrap">
-    <div class="yilin-card toolbar-card">
-      <div class="filter-row">
-        <el-input
-          v-model="query.keyword"
-          placeholder="搜索姓名、工号、手机号或岗位"
-          clearable
-          style="width: 230px"
-          @keyup.enter="handleSearch"
-        >
-          <template #prefix>
-            <el-icon><Search /></el-icon>
-          </template>
-        </el-input>
-
-        <el-select
-          v-model="query.serviceStatus"
-          placeholder="在岗状态"
-          clearable
-          style="width: 120px"
-          @change="handleSearch"
-        >
-          <el-option
-            v-for="(label, code) in StaffServiceStatusLabelMap"
-            :key="code"
-            :label="label"
-            :value="code"
-          />
-        </el-select>
-
-        <el-select
-          v-model="query.skillCode"
-          placeholder="按持有技能筛选"
-          clearable
-          style="width: 170px"
-          @change="handleSearch"
-        >
-          <el-option
-            v-for="sk in enabledSkillList"
-            :key="sk.skillCode"
-            :label="sk.skillName"
-            :value="sk.skillCode"
-          />
-        </el-select>
-
-        <el-select
-          v-if="isAdmin"
-          v-model="query.communityId"
-          placeholder="所属社区"
-          clearable
-          style="width: 160px"
-          @change="handleSearch"
-        >
-          <el-option
-            v-for="item in communityList"
-            :key="item.id"
-            :label="item.communityName"
-            :value="item.id"
-          />
-        </el-select>
-
-        <el-button type="primary" :icon="Search" @click="handleSearch">查询</el-button>
-        <el-button :icon="Refresh" @click="handleReset">重置</el-button>
-      </div>
-
-      <el-button
-        v-permission="'staff:profile:write'"
-        type="primary"
-        :icon="Plus"
-        @click="openCreateDialog"
+  <PageContainer>
+    <FilterCard>
+      <el-input
+        v-model="query.keyword"
+        placeholder="搜索姓名、工号、手机号或岗位"
+        clearable
+        style="width: 230px"
+        @keyup.enter="handleSearch"
       >
-        新增服务人员
-      </el-button>
-    </div>
+        <template #prefix>
+          <el-icon><Search /></el-icon>
+        </template>
+      </el-input>
 
-    <div class="yilin-card table-card">
-      <el-table v-loading="loading" :data="tableData" stripe style="width: 100%">
+      <el-select
+        v-model="query.serviceStatus"
+        placeholder="在岗状态"
+        clearable
+        style="width: 120px"
+        @change="handleSearch"
+      >
+        <el-option
+          v-for="(label, code) in StaffServiceStatusLabelMap"
+          :key="code"
+          :label="label"
+          :value="code"
+        />
+      </el-select>
+
+      <el-select
+        v-model="query.skillCode"
+        placeholder="按持有技能筛选"
+        clearable
+        style="width: 170px"
+        @change="handleSearch"
+      >
+        <el-option
+          v-for="sk in enabledSkillList"
+          :key="sk.skillCode"
+          :label="sk.skillName"
+          :value="sk.skillCode"
+        />
+      </el-select>
+
+      <el-select
+        v-if="isAdmin"
+        v-model="query.communityId"
+        placeholder="所属社区"
+        clearable
+        style="width: 160px"
+        @change="handleSearch"
+      >
+        <el-option
+          v-for="item in communityList"
+          :key="item.id"
+          :label="item.communityName"
+          :value="item.id"
+        />
+      </el-select>
+
+      <el-button type="primary" :icon="Search" @click="handleSearch">查询</el-button>
+      <el-button :icon="Refresh" @click="handleReset">重置</el-button>
+
+      <template #actions>
+        <el-button
+          v-permission="'staff:profile:write'"
+          type="primary"
+          :icon="Plus"
+          @click="openCreateDialog"
+        >
+          新增服务人员
+        </el-button>
+      </template>
+    </FilterCard>
+
+    <DataTableCard
+      :data="tableData"
+      :loading="loading"
+      :total="total"
+      v-model:page-num="query.pageNum"
+      v-model:page-size="query.pageSize"
+      @update:page-num="fetchStaffList"
+      @update:page-size="handleSearch"
+    >
         <el-table-column prop="staffCode" label="工号" width="120" />
         <el-table-column label="姓名" min-width="115">
           <template #default="{ row }">
@@ -434,20 +444,7 @@ onMounted(async () => {
             </el-button>
           </template>
         </el-table-column>
-      </el-table>
-
-      <div class="pagination-bar">
-        <el-pagination
-          v-model:current-page="query.pageNum"
-          v-model:page-size="query.pageSize"
-          :page-sizes="[10, 20, 50]"
-          :total="total"
-          layout="total, sizes, prev, pager, next"
-          @current-change="fetchStaffList"
-          @size-change="handleSearch"
-        />
-      </div>
-    </div>
+    </DataTableCard>
 
     <!-- 新增/编辑人员弹窗 -->
     <el-dialog v-model="dialogVisible" :title="dialogTitle" width="540px" destroy-on-close>
@@ -581,46 +578,14 @@ onMounted(async () => {
         </el-button>
       </template>
     </el-dialog>
-  </div>
+  </PageContainer>
 </template>
 
 <style scoped>
-.page-wrap {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.toolbar-card {
-  padding: 16px 20px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px;
-}
-
-.filter-row {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-
-.table-card {
-  padding: 16px 20px;
-}
-
-.pagination-bar {
-  margin-top: 16px;
-  display: flex;
-  justify-content: flex-end;
-}
-
 .name-cell {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--yilin-space-2);
 }
 
 .staff-name {
@@ -629,7 +594,7 @@ onMounted(async () => {
 }
 
 .sub-text {
-  font-size: 12px;
+  font-size: var(--yilin-font-xs);
   color: var(--yilin-text-muted);
 }
 
@@ -641,27 +606,27 @@ onMounted(async () => {
 .skill-tags {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--yilin-space-2);
 }
 
 .skill-assign-body {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--yilin-space-3);
 }
 
 .assign-tip {
-  font-size: 13px;
+  font-size: var(--yilin-font-sm);
   color: var(--yilin-text-secondary);
 }
 
 .cert-list {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 12px;
+  gap: var(--yilin-space-2);
+  padding: var(--yilin-space-3);
   background: #f8fafc;
-  border-radius: 8px;
+  border-radius: var(--yilin-radius-sm);
   border: 1px solid #e2e8f0;
 }
 
@@ -669,7 +634,7 @@ onMounted(async () => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--yilin-space-3);
 }
 
 .cert-skill-info {
@@ -678,17 +643,17 @@ onMounted(async () => {
 }
 
 .cert-skill-name {
-  font-size: 13px;
+  font-size: var(--yilin-font-sm);
   font-weight: 600;
   color: var(--yilin-text-primary);
 }
 
 .empty-skill-tip {
-  padding: 14px;
+  padding: var(--yilin-space-4);
   text-align: center;
-  font-size: 13px;
+  font-size: var(--yilin-font-sm);
   color: var(--yilin-text-muted);
   background: #f8fafc;
-  border-radius: 8px;
+  border-radius: var(--yilin-radius-sm);
 }
 </style>

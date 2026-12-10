@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue';
 import { Refresh, Search } from '@element-plus/icons-vue';
+import PageContainer from '@/components/PageContainer.vue';
+import FilterCard from '@/components/FilterCard.vue';
+import DataTableCard from '@/components/DataTableCard.vue';
 import type { OperationLogVO } from '@shared/index';
 import { pageOperationLogsApi } from '@/api/log';
 
@@ -84,67 +87,73 @@ onMounted(fetchLogs);
 </script>
 
 <template>
-  <div class="page-wrap">
-    <section class="toolbar-card yilin-card">
-      <div class="filter-row">
-        <el-select
-          v-model="query.module"
-          placeholder="全部模块"
-          clearable
-          filterable
-          allow-create
-          default-first-option
-          style="width: 150px"
-          @change="handleSearch"
-        >
-          <el-option v-for="item in MODULE_OPTIONS" :key="item" :label="item" :value="item" />
-        </el-select>
+  <PageContainer>
+    <FilterCard>
+      <el-select
+        v-model="query.module"
+        placeholder="全部模块"
+        clearable
+        filterable
+        allow-create
+        default-first-option
+        style="width: 150px"
+        @change="handleSearch"
+      >
+        <el-option v-for="item in MODULE_OPTIONS" :key="item" :label="item" :value="item" />
+      </el-select>
 
-        <el-input
-          v-model="query.username"
-          placeholder="操作人账号"
-          clearable
-          style="width: 150px"
-          @keyup.enter="handleSearch"
-        />
+      <el-input
+        v-model="query.username"
+        placeholder="操作人账号"
+        clearable
+        style="width: 150px"
+        @keyup.enter="handleSearch"
+      />
 
-        <el-input
-          v-model="query.action"
-          placeholder="操作描述关键词"
-          clearable
-          style="width: 170px"
-          @keyup.enter="handleSearch"
-        />
+      <el-input
+        v-model="query.action"
+        placeholder="操作描述关键词"
+        clearable
+        style="width: 170px"
+        @keyup.enter="handleSearch"
+      />
 
-        <el-date-picker
-          v-model="query.dateRange"
-          type="daterange"
-          value-format="YYYY-MM-DD"
-          range-separator="至"
-          start-placeholder="开始日期"
-          end-placeholder="结束日期"
-          style="width: 245px"
-          @change="handleSearch"
-        />
+      <el-date-picker
+        v-model="query.dateRange"
+        type="daterange"
+        value-format="YYYY-MM-DD"
+        range-separator="至"
+        start-placeholder="开始日期"
+        end-placeholder="结束日期"
+        style="width: 245px"
+        @change="handleSearch"
+      />
 
-        <el-select
-          v-model="query.success"
-          placeholder="操作结果"
-          clearable
-          style="width: 120px"
-          @change="handleSearch"
-        >
-          <el-option label="成功" :value="1" />
-          <el-option label="失败" :value="0" />
-        </el-select>
+      <el-select
+        v-model="query.success"
+        placeholder="操作结果"
+        clearable
+        style="width: 120px"
+        @change="handleSearch"
+      >
+        <el-option label="成功" :value="1" />
+        <el-option label="失败" :value="0" />
+      </el-select>
 
-        <el-button type="primary" :icon="Search" @click="handleSearch">查询</el-button>
-        <el-button :icon="Refresh" @click="handleReset">重置</el-button>
-      </div>
-    </section>
+      <el-button type="primary" :icon="Search" @click="handleSearch">查询</el-button>
+      <el-button :icon="Refresh" @click="handleReset">重置</el-button>
+    </FilterCard>
 
-    <section class="table-card yilin-card">
-      <el-table v-loading="loading" :data="tableData" stripe style="width: 100%">
+    <DataTableCard
+      :data="tableData"
+      :loading="loading"
+      :total="total"
+      :page-sizes="[10, 20, 50, 100]"
+      v-model:page-num="query.pageNum"
+      v-model:page-size="query.pageSize"
+      @update:page-num="fetchLogs"
+      @update:page-size="handleSearch"
+    >
         <el-table-column type="expand">
           <template #default="{ row }">
             <div class="expand-detail">
@@ -205,47 +214,13 @@ onMounted(fetchLogs);
             </el-tag>
           </template>
         </el-table-column>
-      </el-table>
-
-      <div class="pagination-bar">
-        <el-pagination
-          v-model:current-page="query.pageNum"
-          v-model:page-size="query.pageSize"
-          :total="total"
-          :page-sizes="[10, 20, 50, 100]"
-          layout="total, sizes, prev, pager, next"
-          @current-change="fetchLogs"
-          @size-change="handleSearch"
-        />
-      </div>
-    </section>
-  </div>
+    </DataTableCard>
+  </PageContainer>
 </template>
 
 <style scoped>
-.page-wrap {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.toolbar-card {
-  padding: 16px 20px;
-}
-
-.filter-row {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-
-.table-card {
-  padding: 16px 20px;
-}
-
 .expand-detail {
-  padding: 10px 20px;
+  padding: var(--yilin-space-3) var(--yilin-space-5);
   background-color: #f8fafc;
 }
 
@@ -257,11 +232,5 @@ onMounted(fetchLogs);
 
 .muted-text {
   color: var(--yilin-text-muted);
-}
-
-.pagination-bar {
-  margin-top: 16px;
-  display: flex;
-  justify-content: flex-end;
 }
 </style>

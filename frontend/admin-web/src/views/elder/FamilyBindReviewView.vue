@@ -2,6 +2,9 @@
 import { computed, onMounted, reactive, ref } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { Check, Close, Delete, Refresh, Search } from '@element-plus/icons-vue';
+import PageContainer from '@/components/PageContainer.vue';
+import FilterCard from '@/components/FilterCard.vue';
+import DataTableCard from '@/components/DataTableCard.vue';
 import {
   BindStatusLabelMap,
   FamilyRelationTypeLabelMap,
@@ -138,59 +141,64 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="page-wrap">
-    <div class="yilin-card toolbar-card">
-      <div class="filter-row">
-        <el-input
-          v-model="query.keyword"
-          placeholder="搜索老人姓名/档案号或家属姓名/电话"
-          clearable
-          style="width: 260px"
-          @keyup.enter="handleSearch"
-        >
-          <template #prefix>
-            <el-icon><Search /></el-icon>
-          </template>
-        </el-input>
+  <PageContainer>
+    <FilterCard>
+      <el-input
+        v-model="query.keyword"
+        placeholder="搜索老人姓名/档案号或家属姓名/电话"
+        clearable
+        style="width: 260px"
+        @keyup.enter="handleSearch"
+      >
+        <template #prefix>
+          <el-icon><Search /></el-icon>
+        </template>
+      </el-input>
 
-        <el-select
-          v-model="query.bindStatus"
-          placeholder="审核状态"
-          clearable
-          style="width: 140px"
-          @change="handleSearch"
-        >
-          <el-option
-            v-for="(label, code) in BindStatusLabelMap"
-            :key="code"
-            :label="label"
-            :value="code"
-          />
-        </el-select>
+      <el-select
+        v-model="query.bindStatus"
+        placeholder="审核状态"
+        clearable
+        style="width: 140px"
+        @change="handleSearch"
+      >
+        <el-option
+          v-for="(label, code) in BindStatusLabelMap"
+          :key="code"
+          :label="label"
+          :value="code"
+        />
+      </el-select>
 
-        <el-select
-          v-if="isAdmin"
-          v-model="query.communityId"
-          placeholder="所属社区"
-          clearable
-          style="width: 160px"
-          @change="handleSearch"
-        >
-          <el-option
-            v-for="item in communityList"
-            :key="item.id"
-            :label="item.communityName"
-            :value="item.id"
-          />
-        </el-select>
+      <el-select
+        v-if="isAdmin"
+        v-model="query.communityId"
+        placeholder="所属社区"
+        clearable
+        style="width: 160px"
+        @change="handleSearch"
+      >
+        <el-option
+          v-for="item in communityList"
+          :key="item.id"
+          :label="item.communityName"
+          :value="item.id"
+        />
+      </el-select>
 
-        <el-button type="primary" :icon="Search" @click="handleSearch">查询</el-button>
-        <el-button :icon="Refresh" @click="handleReset">重置</el-button>
-      </div>
-    </div>
+      <el-button type="primary" :icon="Search" @click="handleSearch">查询</el-button>
+      <el-button :icon="Refresh" @click="handleReset">重置</el-button>
+    </FilterCard>
 
-    <div class="yilin-card table-card">
-      <el-table v-loading="loading" :data="tableData" stripe style="width: 100%">
+    <DataTableCard
+      :data="tableData"
+      :loading="loading"
+      :total="total"
+      v-model:page-num="query.pageNum"
+      v-model:page-size="query.pageSize"
+      @update:page-num="fetchBindings"
+      @update:page-size="handleSearch"
+    >
         <el-table-column label="老人信息" min-width="150">
           <template #default="{ row }">
             <div class="bold-text">{{ row.elderName }}</div>
@@ -274,20 +282,7 @@ onMounted(async () => {
             <span v-else class="sub-text">—</span>
           </template>
         </el-table-column>
-      </el-table>
-
-      <div class="pagination-bar">
-        <el-pagination
-          v-model:current-page="query.pageNum"
-          v-model:page-size="query.pageSize"
-          :total="total"
-          :page-sizes="[10, 20, 50]"
-          layout="total, sizes, prev, pager, next"
-          @current-change="fetchBindings"
-          @size-change="handleSearch"
-        />
-      </div>
-    </div>
+    </DataTableCard>
 
     <el-dialog
       v-model="reviewDialogVisible"
@@ -332,59 +327,32 @@ onMounted(async () => {
         </el-button>
       </template>
     </el-dialog>
-  </div>
+  </PageContainer>
 </template>
 
 <style scoped>
-.page-wrap {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.toolbar-card {
-  padding: 16px 20px;
-}
-
-.filter-row {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-
-.table-card {
-  padding: 16px 20px;
-}
-
 .bold-text {
   font-weight: 600;
   color: var(--yilin-text-primary);
 }
 
 .sub-text {
-  font-size: 12px;
+  font-size: var(--yilin-font-xs);
   color: var(--yilin-text-muted);
 }
 
-.pagination-bar {
-  margin-top: 16px;
-  display: flex;
-  justify-content: flex-end;
-}
-
 .dialog-summary {
-  padding: 12px 14px;
-  border-radius: 8px;
+  padding: var(--yilin-space-3) var(--yilin-space-4);
+  border-radius: var(--yilin-radius-sm);
   background-color: #f8fafc;
-  font-size: 13px;
+  font-size: var(--yilin-font-sm);
   color: var(--yilin-text-secondary);
   line-height: 1.6;
 }
 
 .primary-tip {
-  margin-top: 6px;
+  margin-top: var(--yilin-space-2);
   color: #b45309;
-  font-size: 12px;
+  font-size: var(--yilin-font-xs);
 }
 </style>

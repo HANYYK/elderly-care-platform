@@ -388,13 +388,16 @@ async function handleCommand(cmd: string) {
 <style scoped>
 .admin-shell {
   display: flex;
-  min-height: 100vh;
+  height: 100vh;
+  overflow: hidden;
   background-color: var(--yilin-bg);
 }
 
 .admin-sidebar {
   width: 220px;
+  height: 100%;
   flex-shrink: 0;
+  overflow: hidden;
   background-color: var(--yilin-surface);
   border-right: 1px solid var(--yilin-border);
   display: flex;
@@ -447,6 +450,10 @@ async function handleCommand(cmd: string) {
 }
 
 .sidebar-nav {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 12px 8px;
   display: flex;
   flex-direction: column;
@@ -521,10 +528,13 @@ async function handleCommand(cmd: string) {
   min-width: 0;
   display: flex;
   flex-direction: column;
+  height: 100vh;
+  overflow: hidden;
 }
 
 .admin-header {
   height: 60px;
+  flex-shrink: 0;
   padding: 0 24px;
   background-color: var(--yilin-surface);
   border-bottom: 1px solid var(--yilin-border);
@@ -621,7 +631,12 @@ async function handleCommand(cmd: string) {
 
 .admin-main {
   flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: auto;
   padding: 20px 24px;
+  box-sizing: border-box;
 }
 
 .notify-badge {

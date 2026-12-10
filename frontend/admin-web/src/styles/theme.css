@@ -13,6 +13,26 @@
   --yilin-text-primary: #111827;
   --yilin-text-secondary: #4b5563;
   --yilin-text-muted: #9ca3af;
+
+  /* 间距刻度 */
+  --yilin-space-1: 4px;
+  --yilin-space-2: 8px;
+  --yilin-space-3: 12px;
+  --yilin-space-4: 16px;
+  --yilin-space-5: 24px;
+  --yilin-space-6: 32px;
+
+  /* 字号刻度 */
+  --yilin-font-xs: 12px;
+  --yilin-font-sm: 13px;
+  --yilin-font-base: 14px;
+  --yilin-font-lg: 16px;
+  --yilin-font-xl: 20px;
+
+  /* 圆角刻度 */
+  --yilin-radius-sm: 6px;
+  --yilin-radius-md: 10px;
+  --yilin-radius-lg: 14px;
 }
 
 *,
@@ -44,7 +64,7 @@ body,
 .yilin-card {
   background: var(--yilin-surface);
   border: 1px solid var(--yilin-border);
-  border-radius: 10px;
+  border-radius: var(--yilin-radius-md);
 }
 
 @media (prefers-reduced-motion: reduce) {

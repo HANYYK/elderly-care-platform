@@ -5,7 +5,7 @@
 ### 1.1 后端自动化集成测试（JUnit 5 + MockMvc 直连 MySQL 8）
 所有业务集成测试均通过 `@SpringBootTest` + `@AutoConfigureMockMvc` **直连本地真实 MySQL 8（`elderly_care_db`）** 执行，使用 `@Transactional` 在每个测试用例结束后自动回滚，不使用 H2 内存库或对 Mapper 做 Mock 替身。
 
-当前仓库共包含 **18 个集成测试类（56 条活跃用例，全部通过）** 与 **2 个 `@Disabled` 离线实验/压测类**：
+当前仓库共包含 **21 个集成测试类（64 条活跃用例全部通过）** 与 **2 个 `@Disabled` 离线实验/压测类**（`mvn test` Surefire 汇总为 `Tests run: 65, Failures: 0, Errors: 0, Skipped: 1`）：
 
 | 序号 | 测试类 | 用例数 | 覆盖模块与核心验证点 |
 | --- | --- | ---: | --- |
@@ -27,6 +27,9 @@
 | 16 | `PasswordChangeIntegrationTest` | 3 | 本人修改密码参数/强度/初始口令校验、修改后旧 JWT 立即吊销、仅更新 `realName`/`phone` 忽略越权字段及 `lastLoginTime` 回显 |
 | 17 | `ConcurrencyDispatchIntegrationTest` | 1 | 10 线程并发派单抢占 `max_orders = 1` 排班（无 `@Transactional`），验证 1 笔 200 / 9 笔 409 零超卖及手动清理基线 |
 | 18 | `ExportIntegrationTest` | 4 | 老人档案与订单流式 CSV 导出、UTF-8 BOM、RFC-4180 转义还原、社区隔离与空绑定家属防错、手机号后四位脱敏与无证件号 |
+| 19 | `StaffMobileIntegrationTest` | 3 | 服务人员移动端 `assignedToMe=true` 服务端过滤（排除拒单/他人订单）、跨社区 `staff02`/非本人 `worker02`/`elder01` 调 `accept` 403、未绑定 `STAFF` 安全返回空集 |
+| 20 | `FileUploadSecurityTest` | 2 | 真 `.jpg` 上传返回 UUID `fileKey`、伪造 `.jpg`/`.svg`/超 5MB 400、`../../evil.jpg` 路径穿越拦截、`sys_file_upload` 持久化归属、未登录 401、`elder02`/跨社区 `staff02` 403、无图签到 400 与经纬度越界 400 |
+| 21 | `ScheduledTaskIntegrationTest` | 3 | 审核超时 25h 同日幂等提醒不改状态、派单超时 3h 条件回退 + 排班原子释放 + 重跑幂等 + 已接单跳过、过期空闲排班按社区关闭 |
 | — | `DispatchAlgorithmComparisonTest`（`@Disabled`） | 1（跳过） | 派单算法五策略 × 六指标离线仿真对照（含 60% 常规与 30% 极端缺员场景，不参与常规 `mvn test`） |
 | — | `ApiBenchmark`（`@Disabled`） | 1（跳过） | 关键接口 50/100/200 并发压测工具（不参与常规 `mvn test`） |
 
@@ -36,10 +39,10 @@
 
 ### 1.3 真实 MySQL 8 环境端到端联调验收清单
 1. 启动 MySQL 8.0 服务并确认 `3306` 端口监听。
-2. 执行 `database/schema.sql` 与 `database/init-data.sql`，确认 21 张表与测试数据无报错导入。
+2. 执行 `database/schema.sql`、增量迁移 `database/migration/V3__add_execution_proof_columns.sql` 与 `V4__add_sys_file_upload_table.sql`，再导入 `database/init-data.sql`，确认 21 张基线表 + `sys_file_upload` 表与测试数据无报错导入。
 3. 使用默认 `dev` profile 启动 `elderly-care-server`（连接真实 MySQL 8）。
-4. 分别在 `admin-web` (`http://localhost:5173`) 使用 `admin / Yilin@2026`、`staff01 / Yilin@2026` 登录，验证业务运营看板、老人档案与家属审核、需求辅助评估、服务与排班、订单审核/推荐派单、应急处置与顶栏站内通知抽屉；使用 `elder01` 验证管理端拦截跳转。
-5. 在 `mobile-web` (`http://localhost:5174`) 使用 `elder01 / Yilin@2026`、`family01 / Yilin@2026` 登录，验证大字版切换、服务浏览与预约下单、家属绑定、一键紧急求助上报及消息通知页。
+4. 分别在 `admin-web` (`http://localhost:5173`) 使用 `admin / Yilin@2026`、`staff01 / Yilin@2026` 登录，验证业务运营看板、老人档案与家属审核、需求辅助评估、服务与排班、订单审核/推荐派单、应急处置、操作日志查询、CSV 导出与顶栏站内通知抽屉；使用 `elder01` 验证管理端拦截跳转。
+5. 在 `mobile-web` (`http://localhost:5174`) 分别验证三类角色分流：使用 `elder01` / `family01` 验证大字版切换、预约下单、家属绑定、紧急求助上报与签到凭证照片查看；使用 `staff01` / `worker01` / `worker02` 验证进入 `/staff/tasks`、接单/拍照定位签到/完工提交与越权访问 `/home` 重定向；使用 `admin` 验证移动端拦截提示“请使用管理后台”。
 
 ### 1.4 并发一致性测试
 - **测试目的**：验证同一服务人员同一排班时段在高并发派单竞争下的容量一致性，确保在多事务同时抢占单容量排班时不会发生“超卖”（`booked_orders > max_orders`）或同一班次被多笔订单重复占用的数据异常。
@@ -53,6 +56,36 @@
   3. 派单与订单状态：`order_dispatch` 中该排班对应的 `PENDING_ACCEPT` 记录恰好 `1` 条；10 笔测试订单中恰好 `1` 笔进入 `DISPATCHED`、其余 `9` 笔保持 `PENDING_DISPATCH`。
 - **机制结论与实测结果（条件原子更新 + 乐观锁版本号）**：`DispatchService.dispatchOrder` 通过 `StaffScheduleMapper.incrementBookedOrdersAtomically` 执行带容量前置条件的单条原子 `UPDATE`（`WHERE id = #{scheduleId} AND deleted = 0 AND schedule_status = 'AVAILABLE' AND booked_orders < max_orders`，并在 `SET` 子句中按 MySQL 从左到右求值顺序先判定 `FULL` 状态再递增 `booked_orders` 与 `version` 乐观锁版本号）。依托 InnoDB 行级排他锁与条件更新语义，仅首个提交事务影响行数为 `1` 并完成占单，其余 9 个并发事务影响行数为 `0` 并立即抛出 `409 CONFLICT`（`"该班次已满，请重选"`），从数据库事务层彻底阻断排班超卖风险。
 - **实测执行记录**：`ConcurrencyDispatchIntegrationTest` 在单测运行与全量 `mvn test` 集成测试中均**一次通过（`1/1` 通过，`0` 失败）**——实测仅 `thread [7]`（`orderId=69`）返回 HTTP `200`（`"派单成功"`，`dispatchStatus = PENDING_ACCEPT`），其余 `9` 个线程（`[0..6, 8..9]`）均返回 HTTP `409`（`"该班次已满，请重选"`）；直接查库确认 `booked_orders = 1`、`max_orders = 1`、`schedule_status = 'FULL'`、`order_dispatch` 仅 `1` 条 `PENDING_ACCEPT` 记录、测试订单 `DISPATCHED = 1` 且 `PENDING_DISPATCH = 9`，实现零超卖，且 `finally` 逆序清理已完整恢复 `init-data.sql` 数据基线。
+
+### 1.5 服务人员移动端契约与越权测试
+- **测试目的**：验证第三端（服务人员移动端）复用的订单查询与派单响应接口在服务端严格执行本人归属隔离与角色权限校验，防止仅靠前端筛选造成同社区/跨社区订单泄露或越权接单。
+- **测试类与隔离方式**：[StaffMobileIntegrationTest.java](file:///d:/project/graduate/backend/elderly-care-server/src/test/java/com/yilin/elderlycare/StaffMobileIntegrationTest.java)（`@SpringBootTest` + `@AutoConfigureMockMvc` + `@Transactional` 直连真实 MySQL 8，事务自动回滚）。
+- **核心验证场景与实测结果（`3/3` 通过）**：
+  1. **本人有效派单过滤（`assignedToMe=true`）**：事务内为 `staff01` 绑定临时服务人员档案并构造 1 条 `PENDING_ACCEPT` 订单与 1 条 `REJECTED` 历史拒单；断言 `GET /api/v1/orders?assignedToMe=true` 仅返回派给 `staff01` 的有效订单，不包含历史拒单与同社区 `worker02` 的订单；同步验证 `worker01` 仅看到自己的 `ORD202612070001` 与 `ORD202612080001`。
+  2. **跨社区与跨人员越权接单拦截**：跨社区账号 `staff02` 及同社区非本人服务人员 `worker02` 调用 `POST /api/v1/orders/{id}/dispatch/accept` 均返回 HTTP `403`，且数据库中订单状态维持 `DISPATCHED` 未被篡改。
+  3. **非执行角色拦截与未绑定 `STAFF` 空集兜底**：`elder01` 调用 `accept` 返回 HTTP `403`；未绑定 `service_staff` 档案的 `staff02` 查询 `assignedToMe=true` 返回 HTTP `200` 且 `total == 0`、`records` 为空。
+  4. **移动端浏览器四角色端到端补充验证**：通过 Playwright 真实浏览器验证 `admin` 登录拦截提示“请使用管理后台”、`staff01` 登录进 `/staff/tasks` 且 `localStorage` 不存角色、越权访问 `/home`/`/booking` 重定向回 `/staff/tasks`、`worker01` 详情页 `tel:` 拨号与执行时间线、以及 `elder01` 保留原 4 项底部导航且无法进入 `/staff/**`（16/16 项断言全通过）。
+
+### 1.6 文件上传安全与签到凭证测试
+- **测试目的**：验证服务签到凭证照片上传的双白名单校验、文件大小上限、路径穿越防护、上传者归属持久化（`sys_file_upload`）、鉴权下载权限边界以及签到接口必填凭证与经纬度范围约束。
+- **测试类与隔离方式**：[FileUploadSecurityTest.java](file:///d:/project/graduate/backend/elderly-care-server/src/test/java/com/yilin/elderlycare/FileUploadSecurityTest.java)（`@SpringBootTest` + `@AutoConfigureMockMvc` + `@Transactional`，并在 `@AfterEach` 中自动清理测试落盘文件）。
+- **安全与权限矩阵实测结果（`2/2` 综合用例通过，完整覆盖全部 10 项断言）**：
+  1. **真实图片上传与持久化归属**：上传真 `.jpg` 图片返回 HTTP `200` 与 32 位不可枚举 UUID `fileKey`；查库确认 `sys_file_upload` 已落库 `uploader_user_id` 与相对路径（不含绝对路径与 `..`），未绑定订单前上传者本人访问 `200`、非上传者 `elder02` 访问 `403`。
+  2. **恶意/非法文件拦截**：伪造 `.txt` 改名 `.jpg` → `400`；上传含脚本 `.svg` → `400`；上传超 5MB 文件 → `400`（`MaxUploadSizeExceededException` 与业务大小上限双兜底）。
+  3. **路径穿越防护**：客户端文件名传入 `../../evil.jpg` 时完全忽略原文件名，服务端按 UUID 生成文件名并断言规范路径严格位于 `uploadDir` 目录之内。
+  4. **签到凭证与经纬度校验**：`POST /api/v1/orders/{id}/execution/check-in` 缺失 `checkInPhotoKey` → `400`（`"请上传签到照片"`）；经度 `200.123` 越界 → `400`；传入合法 `checkInPhotoKey` 与经纬度后签到成功，落库 `check_in_photo_url`/`check_in_lng`/`check_in_lat` 并同步回填 `sys_file_upload.biz_id = orderId`。
+  5. **鉴权读取权限隔离**：未登录访问 `/api/v1/files/{key}` → `401`；非所属老人 `elder02` 与跨社区 `staff02` 访问 → `403`；订单所属 `elder01`、绑定家属 `family01`、本社区 `staff01` 均返回 `200` 与真实 `image/jpeg` 字节流。
+  6. **真实浏览器拍照签到闭环**：Playwright 实测验证损坏 PNG 被后端 `ImageIO` 拦截，真实 PNG 上传后解锁签到按钮，完成后在详情页 `<van-image>` 通过 Bearer Blob 成功渲染图片（`naturalWidth = 1584`）。
+
+### 1.7 订单超时自动处理定时任务幂等测试
+- **测试目的**：验证基于 Spring 原生 `@Scheduled` 实现的 3 项定时扫描任务（审核超时提醒、派单超时回退、过期排班关闭）的业务状态流转正确性、重跑幂等性及并发保护，确保不依赖 `Thread.sleep` 且自动回滚不污染种子数据。
+- **测试类与隔离方式**：[ScheduledTaskIntegrationTest.java](file:///d:/project/graduate/backend/elderly-care-server/src/test/java/com/yilin/elderlycare/ScheduledTaskIntegrationTest.java)（`@SpringBootTest` + `@Transactional`，直接调用 `OrderTimeoutScheduledTask` 的 `public` 业务扫描方法）。
+- **三项扫描实测结果（`3/3` 通过）**：
+  1. **审核超时提醒（`reviewTimeoutScan()`）**：在社区 2 构造 `create_time = now - 25h` 的 `PENDING_REVIEW` 订单；首次调用后社区 2 在用 `STAFF`（`staff02`）收到恰好 `1` 条标题为 `"预约待审核超时提醒"` 的 `ORDER` 通知，且订单状态保持 `PENDING_REVIEW` 未被自动驳回；二次调用后通知数仍为 `1`（同单同日幂等）。
+  2. **派单超时回退与防误回退（`dispatchTimeoutScan()`）**：
+     - 构造 `dispatched_at = now - 3h` 的 `PENDING_ACCEPT` 派单（关联 `booked_orders=1, schedule_status=FULL` 排班与 `DISPATCHED` 订单）→ 首次扫描后断言派单变为 `REASSIGNED`（`reject_reason = "派单超时未响应"`）、排班释放为 `booked_orders = 0` 且 `AVAILABLE`、订单回退为 `PENDING_DISPATCH`；二次调用返回 `0` 且状态无变化（条件更新幂等）。
+     - 同步构造已接单（`ACCEPTED`）订单上的超时残留派单 → 断言扫描跳过且订单维持 `ACCEPTED`，绝不强行回退。
+  3. **过期空闲排班关闭（`expiredScheduleCloseScan()`）**：构造 5 天前 `AVAILABLE` 且 `booked_orders = 0` 与 `booked_orders = 1` 的两条历史排班；调用后仅无占单排班置为 `OFF`，已占单排班维持 `AVAILABLE`。
 
 ---
 
@@ -158,31 +191,32 @@
 
 ### 3.5 测试覆盖率（JaCoCo 全量统计）
 
-- **采集口径与工具配置**：在 `backend/elderly-care-server/pom.xml` 中配置 `jacoco-maven-plugin` `0.8.12`（绑定 `prepare-agent` 与 `test` 阶段的 `report` 目标），**未设置任何 `<excludes>` 包排除规则**，对全部生产代码执行完 `mvn test`（`56` 条活跃用例全部通过，`1` 条 `@Disabled` 跳过）后，直接读取 `backend/elderly-care-server/target/site/jacoco/jacoco.csv` 与 `index.html` 统计结果。
-- **统计边界说明**：JaCoCo 共分析 `62` 个含可执行字节码的类（`module.*.dto` / `module.*.entity` / `common.entity.BaseEntity` 中的纯数据类因 Lombok `1.18.34` 为合成方法自动生成 `@lombok.Generated` 注解而被 JaCoCo `0.8.12` 原生过滤，无手写方法时不产生统计行；`module.*.mapper` 全部为继承 MyBatis-Plus `BaseMapper<T>` 且以 `@Select`/`@Update` 注解声明 SQL 的接口，无字节码指令实体，故不计入类/行分母）。
+- **采集口径与工具配置**：在 `backend/elderly-care-server/pom.xml` 中配置 `jacoco-maven-plugin` `0.8.12`（绑定 `prepare-agent` 与 `test` 阶段的 `report` 目标），**未设置任何 `<excludes>` 包排除规则**，对全部生产代码执行完最新全量 `mvn test`（`21` 个集成测试类、`64` 条活跃用例全部通过、`1` 条 `@Disabled` 跳过，Surefire `Tests run: 65`）后，直接读取 `backend/elderly-care-server/target/site/jacoco/jacoco.csv` 与 `index.html` 统计结果。
+- **统计边界说明**：JaCoCo 共分析 `67` 个含可执行字节码的类（`module.*.dto` / `module.*.entity` / `common.entity.BaseEntity` 中的纯数据类因 Lombok `1.18.34` 为合成方法自动生成 `@lombok.Generated` 注解而被 JaCoCo `0.8.12` 原生过滤，无手写方法时不产生统计行；`module.*.mapper` 全部为继承 MyBatis-Plus `BaseMapper<T>` 且以 `@Select`/`@Update` 注解声明 SQL 的接口，无字节码指令实体，故不计入类/行分母）。
 
-#### 1. 总体覆盖率指标（全量 62 个类）
+#### 1. 总体覆盖率指标（全量 67 个类）
 
 | 指标维度 | 已覆盖数 | 总数 | 未覆盖数 | 精确覆盖率 |
 | --- | ---: | ---: | ---: | ---: |
-| **行覆盖率（Line）** | `2,825` | `3,401` | `576` | **`83.06%`** |
-| **分支覆盖率（Branch）** | `921` | `1,592` | `671` | **`57.85%`** |
-| **指令覆盖率（Instruction）** | `13,091` | `16,076` | `2,985` | **`81.43%`** |
+| **行覆盖率（Line）** | `3,088` | `3,742` | `654` | **`82.52%`** |
+| **分支覆盖率（Branch）** | `1,034` | `1,791` | `757` | **`57.73%`** |
+| **指令覆盖率（Instruction）** | `14,348` | `17,678` | `3,330` | **`81.16%`** |
 
-> 注：`jacoco/index.html` 页面默认按整数向下取整显示总体指令覆盖率 `81%`、分支覆盖率 `57%`；上表精确百分比由 `jacoco.csv` 原始字段按 `COVERED / (COVERED + MISSED)` 计算得出。
+> 注：`jacoco/index.html` 页面默认按整数向下取整显示总体指令覆盖率 `81%`、分支覆盖率 `57%`；上表精确百分比由 `jacoco.csv` 原始字段按 `COVERED / (COVERED + MISSED)` 计算得出。任务 22 阶段（18 测试类 / 62 类）基线行覆盖率为 `83.06%`，引入文件上传安全模块与定时任务后全量 67 类行覆盖率稳定维持在 `82.52%`。
 
 #### 2. 按包分组覆盖率统计（完整对账至全量总计）
 
 | 包分组 | 涵盖子包说明 | 分析类数 | 已覆盖行 / 总行 | 行覆盖率 | 已覆盖分支 / 总分支 | 分支覆盖率 |
 | --- | --- | ---: | --- | ---: | --- | ---: |
-| **`controller`** | `module.*.controller`（8 个业务模块控制器） | `18` | `156 / 166` | **`93.98%`** | `13 / 16` | `81.25%` |
-| **`service`** | `module.*.service`（含 `EvaluationResult` 内部类） | `22` | `2,345 / 2,870` | **`81.71%`** | `857 / 1,499` | `57.17%` |
+| **`controller`** | `module.*.controller`（8 个业务模块、19 个控制器） | `19` | `165 / 175` | **`94.29%`** | `13 / 16` | `81.25%` |
+| **`service`** | `module.*.service`（含 `FileStorageService`、`EvaluationResult` 等） | `24` | `2,518 / 3,101` | **`81.20%`** | `953 / 1,676` | `56.86%` |
+| **`task`** | `module.order.task`（`OrderTimeoutScheduledTask`） | `1` | `80 / 98` | **`81.63%`** | `17 / 22` | `77.27%` |
 | **`mapper`** | `module.*.mapper`（MyBatis-Plus 纯接口） | `0` | `0 / 0` | `N/A（无字节码方法）` | `0 / 0` | `N/A` |
-| **`common`** | `common.{api, aspect, constant, exception, util}` | `9` | `157 / 182` | **`86.26%`** | `24 / 37` | `64.86%` |
+| **`common`** | `common.{api, aspect, constant, exception, util}` | `9` | `157 / 184` | **`85.33%`** | `24 / 37` | `64.86%` |
 | **`security`** | `com.yilin.elderlycare.security`（JWT 与鉴权过滤链） | `7` | `108 / 122` | `88.52%` | `26 / 38` | `68.42%` |
-| **`config`** | `com.yilin.elderlycare.config`（Security/MP/CORS/OpenAPI） | `5` | `58 / 58` | `100.00%` | `1 / 2` | `50.00%` |
+| **`config`** | `com.yilin.elderlycare.config`（Security/MP/CORS/OpenAPI/Scheduling） | `6` | `59 / 59` | `100.00%` | `1 / 2` | `50.00%` |
 | **启动类** | `com.yilin.elderlycare.ElderlyCareApplication` | `1` | `1 / 3` | `33.33%` | `0 / 0` | `N/A` |
-| **合计** | 全部 `62` 个被分析类（100% 对账） | **`62`** | **`2,825 / 3,401`** | **`83.06%`** | **`921 / 1,592`** | **`57.85%`** |
+| **合计** | 全部 `67` 个被分析类（100% 对账） | **`67`** | **`3,088 / 3,742`** | **`82.52%`** | **`1,034 / 1,791`** | **`57.73%`** |
 
 #### 3. 行覆盖率最低的 5 个类及客观原因
 

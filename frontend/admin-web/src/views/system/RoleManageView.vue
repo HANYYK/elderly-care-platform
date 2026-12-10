@@ -2,6 +2,8 @@
 import { computed, nextTick, onMounted, ref } from 'vue';
 import { ElMessage, type TreeInstance } from 'element-plus';
 import { Key, Refresh } from '@element-plus/icons-vue';
+import PageContainer from '@/components/PageContainer.vue';
+import DataTableCard from '@/components/DataTableCard.vue';
 import {
   DataScopeLabelMap,
   type PermissionVO,
@@ -80,17 +82,12 @@ onMounted(loadData);
 </script>
 
 <template>
-  <div class="page-wrap">
-    <section class="header-bar yilin-card">
-      <div>
-        <h2 class="section-title">角色与数据范围配置</h2>
-        <p class="section-sub">管理业务角色的功能权限与数据访问范围</p>
-      </div>
+  <PageContainer title="角色与数据范围配置" description="管理业务角色的功能权限与数据访问范围">
+    <template #actions>
       <el-button :icon="Refresh" @click="loadData">刷新列表</el-button>
-    </section>
+    </template>
 
-    <section class="table-card yilin-card">
-      <el-table v-loading="loading" :data="roleList" stripe style="width: 100%">
+    <DataTableCard :data="roleList" :loading="loading" :show-pagination="false">
         <el-table-column prop="roleCode" label="角色编码" width="130" />
         <el-table-column prop="roleName" label="角色名称" width="150" />
         <el-table-column label="数据范围" width="170">
@@ -125,8 +122,7 @@ onMounted(loadData);
             </el-button>
           </template>
         </el-table-column>
-      </el-table>
-    </section>
+    </DataTableCard>
 
     <el-drawer
       v-model="drawerVisible"
@@ -155,43 +151,13 @@ onMounted(loadData);
         <el-button type="primary" :loading="saving" @click="savePermissions">保存授权</el-button>
       </template>
     </el-drawer>
-  </div>
+  </PageContainer>
 </template>
 
 <style scoped>
-.page-wrap {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.header-bar {
-  padding: 16px 20px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.section-title {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 600;
-}
-
-.section-sub {
-  margin: 4px 0 0;
-  font-size: 13px;
-  color: var(--yilin-text-muted);
-}
-
-.table-card {
-  padding: 16px 20px;
-}
-
 .perm-node {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--yilin-space-2);
 }
 </style>

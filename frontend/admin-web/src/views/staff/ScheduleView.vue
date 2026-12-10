@@ -2,6 +2,8 @@
 import { computed, onMounted, reactive, ref } from 'vue';
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus';
 import { ArrowLeft, ArrowRight, Calendar, Plus, Refresh } from '@element-plus/icons-vue';
+import PageContainer from '@/components/PageContainer.vue';
+import FilterCard from '@/components/FilterCard.vue';
 import {
   RoleCode,
   ScheduleStatusLabelMap,
@@ -317,73 +319,73 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="page-wrap">
-    <div class="yilin-card toolbar-card">
-      <div class="filter-row">
-        <div class="week-nav">
-          <el-button :icon="ArrowLeft" @click="shiftWeek(-1)">上一周</el-button>
-          <el-button :icon="Calendar" @click="goThisWeek">本周 · {{ weekRangeText }}</el-button>
-          <el-button @click="shiftWeek(1)">
-            下一周
-            <el-icon class="el-icon--right"><ArrowRight /></el-icon>
-          </el-button>
+  <PageContainer>
+    <FilterCard>
+      <div class="week-nav">
+        <el-button :icon="ArrowLeft" @click="shiftWeek(-1)">上一周</el-button>
+        <el-button :icon="Calendar" @click="goThisWeek">本周 · {{ weekRangeText }}</el-button>
+        <el-button @click="shiftWeek(1)">
+          下一周
+          <el-icon class="el-icon--right"><ArrowRight /></el-icon>
+        </el-button>
+      </div>
+
+      <el-select
+        v-model="query.staffId"
+        placeholder="筛选服务人员"
+        clearable
+        filterable
+        style="width: 170px"
+        @change="fetchSchedules"
+      >
+        <el-option
+          v-for="st in staffOptions"
+          :key="st.id"
+          :label="`${st.staffName} (${st.staffCode})`"
+          :value="st.id"
+        />
+      </el-select>
+
+      <el-select
+        v-model="query.scheduleStatus"
+        placeholder="排班状态"
+        clearable
+        style="width: 120px"
+        @change="fetchSchedules"
+      >
+        <el-option
+          v-for="(label, code) in ScheduleStatusLabelMap"
+          :key="code"
+          :label="label"
+          :value="code"
+        />
+      </el-select>
+
+      <el-select
+        v-if="isAdmin"
+        v-model="query.communityId"
+        placeholder="所属社区"
+        clearable
+        style="width: 160px"
+        @change="fetchSchedules"
+      >
+        <el-option
+          v-for="item in communityList"
+          :key="item.id"
+          :label="item.communityName"
+          :value="item.id"
+        />
+      </el-select>
+
+      <el-button :icon="Refresh" @click="handleReset">重置</el-button>
+
+      <template #actions>
+        <div v-permission="'staff:schedule:write'" class="action-row">
+          <el-button :icon="Plus" @click="openCreateDialog()">新增单条排班</el-button>
+          <el-button type="primary" :icon="Calendar" @click="openBatchDialog">批量生成排班</el-button>
         </div>
-
-        <el-select
-          v-model="query.staffId"
-          placeholder="筛选服务人员"
-          clearable
-          filterable
-          style="width: 170px"
-          @change="fetchSchedules"
-        >
-          <el-option
-            v-for="st in staffOptions"
-            :key="st.id"
-            :label="`${st.staffName} (${st.staffCode})`"
-            :value="st.id"
-          />
-        </el-select>
-
-        <el-select
-          v-model="query.scheduleStatus"
-          placeholder="排班状态"
-          clearable
-          style="width: 120px"
-          @change="fetchSchedules"
-        >
-          <el-option
-            v-for="(label, code) in ScheduleStatusLabelMap"
-            :key="code"
-            :label="label"
-            :value="code"
-          />
-        </el-select>
-
-        <el-select
-          v-if="isAdmin"
-          v-model="query.communityId"
-          placeholder="所属社区"
-          clearable
-          style="width: 160px"
-          @change="fetchSchedules"
-        >
-          <el-option
-            v-for="item in communityList"
-            :key="item.id"
-            :label="item.communityName"
-            :value="item.id"
-          />
-        </el-select>
-
-        <el-button :icon="Refresh" @click="handleReset">重置</el-button>
-      </div>
-
-      <div v-permission="'staff:schedule:write'" class="action-row">
-        <el-button :icon="Plus" @click="openCreateDialog()">新增单条排班</el-button>
-        <el-button type="primary" :icon="Calendar" @click="openBatchDialog">批量生成排班</el-button>
-      </div>
-    </div>
+      </template>
+    </FilterCard>
 
     <div class="yilin-card matrix-card" v-loading="loading">
       <div class="matrix-legend">
@@ -622,36 +624,20 @@ onMounted(async () => {
         </el-button>
       </template>
     </el-dialog>
-  </div>
+  </PageContainer>
 </template>
 
 <style scoped>
-.page-wrap {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.toolbar-card {
-  padding: 16px 20px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px;
-}
-
-.filter-row,
 .action-row,
 .week-nav {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--yilin-space-2);
 }
 
 .matrix-card {
-  padding: 16px 20px;
+  padding: var(--yilin-space-4) var(--yilin-space-5);
 }
 
 .matrix-legend {
@@ -659,23 +645,23 @@ onMounted(async () => {
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 12px;
-  margin-bottom: 14px;
-  font-size: 13px;
+  gap: var(--yilin-space-3);
+  margin-bottom: var(--yilin-space-4);
+  font-size: var(--yilin-font-sm);
   color: var(--yilin-text-secondary);
 }
 
 .legend-tags {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: var(--yilin-space-4);
 }
 
 .legend-dot {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  font-size: 12px;
+  gap: var(--yilin-space-1);
+  font-size: var(--yilin-font-xs);
 }
 
 .legend-dot::before {
@@ -716,7 +702,7 @@ onMounted(async () => {
 
 .week-matrix th {
   background: #f8fafc;
-  padding: 10px 8px;
+  padding: var(--yilin-space-3) var(--yilin-space-2);
   text-align: center;
 }
 
@@ -737,37 +723,37 @@ onMounted(async () => {
 }
 
 .day-week {
-  font-size: 13px;
+  font-size: var(--yilin-font-sm);
   font-weight: 600;
 }
 
 .day-date {
-  font-size: 12px;
+  font-size: var(--yilin-font-xs);
   color: var(--yilin-text-muted);
 }
 
 .slot-label-cell {
   background: #f8fafc;
-  padding: 14px 10px;
+  padding: var(--yilin-space-4) var(--yilin-space-3);
   text-align: center;
 }
 
 .slot-title {
-  font-size: 13px;
+  font-size: var(--yilin-font-sm);
   font-weight: 600;
   color: var(--yilin-text-primary);
 }
 
 .slot-time {
-  margin-top: 4px;
-  font-size: 11px;
+  margin-top: var(--yilin-space-1);
+  font-size: var(--yilin-font-xs);
   color: var(--yilin-text-muted);
 }
 
 .schedule-cell {
-  padding: 6px;
+  padding: var(--yilin-space-2);
   min-height: 122px;
-  background: #ffffff;
+  background: var(--yilin-surface);
 }
 
 .schedule-cell.is-today-col {
@@ -778,17 +764,17 @@ onMounted(async () => {
   display: flex;
   justify-content: flex-end;
   min-height: 20px;
-  margin-bottom: 4px;
+  margin-bottom: var(--yilin-space-1);
 }
 
 .cell-add-btn {
   width: 20px;
   height: 20px;
   border: 1px dashed #cbd5e1;
-  border-radius: 4px;
+  border-radius: var(--yilin-radius-sm);
   background: #f8fafc;
   color: #475569;
-  font-size: 14px;
+  font-size: var(--yilin-font-base);
   line-height: 1;
   cursor: pointer;
 }
@@ -802,14 +788,14 @@ onMounted(async () => {
 .cell-items {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--yilin-space-2);
 }
 
 .schedule-pill {
   width: 100%;
   text-align: left;
-  padding: 6px 8px;
-  border-radius: 6px;
+  padding: var(--yilin-space-2);
+  border-radius: var(--yilin-radius-sm);
   border: 1px solid transparent;
   cursor: pointer;
   transition: transform 0.12s ease, box-shadow 0.12s ease;
@@ -842,13 +828,13 @@ onMounted(async () => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 4px;
-  font-size: 13px;
+  gap: var(--yilin-space-1);
+  font-size: var(--yilin-font-sm);
   font-weight: 600;
 }
 
 .pill-quota {
-  font-size: 12px;
+  font-size: var(--yilin-font-xs);
   font-variant-numeric: tabular-nums;
 }
 
@@ -857,14 +843,14 @@ onMounted(async () => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 11px;
+  font-size: var(--yilin-font-xs);
   opacity: 0.85;
 }
 
 .cell-empty {
-  padding: 16px 0;
+  padding: var(--yilin-space-4) 0;
   text-align: center;
-  font-size: 12px;
+  font-size: var(--yilin-font-xs);
   color: #cbd5e1;
 }
 
@@ -876,8 +862,8 @@ onMounted(async () => {
 }
 
 .form-hint {
-  margin-top: 4px;
-  font-size: 12px;
+  margin-top: var(--yilin-space-1);
+  font-size: var(--yilin-font-xs);
   color: var(--yilin-text-muted);
 }
 </style>

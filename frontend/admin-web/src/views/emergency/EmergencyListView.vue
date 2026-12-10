@@ -2,6 +2,9 @@
 import { computed, onMounted, reactive, ref } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { BellFilled, Check, Finished, Refresh, Search, View } from '@element-plus/icons-vue';
+import PageContainer from '@/components/PageContainer.vue';
+import FilterCard from '@/components/FilterCard.vue';
+import DataTableCard from '@/components/DataTableCard.vue';
 import {
   EmergencySeverityLabelMap,
   EmergencyStatusLabelMap,
@@ -181,7 +184,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="emergency-list-page">
+  <PageContainer>
     <el-alert
       type="error"
       :closable="false"
@@ -189,81 +192,84 @@ onMounted(() => {
       title="社区应急处置台（未结案事件按高危优先 + 上报时间升序排列；所有记录受审计留痕保护，不可删除）"
     />
 
-    <el-card shadow="never" class="panel-card">
-      <div class="toolbar">
-        <div class="filters">
-          <el-select
-            v-if="isAdmin"
-            v-model="query.communityId"
-            placeholder="全部社区"
-            clearable
-            style="width: 170px"
-            @change="handleSearch"
-          >
-            <el-option
-              v-for="c in communityList"
-              :key="c.id"
-              :label="c.communityName"
-              :value="c.id"
-            />
-          </el-select>
-
-          <el-select
-            v-model="query.eventStatus"
-            placeholder="事件状态"
-            clearable
-            style="width: 145px"
-            @change="handleSearch"
-          >
-            <el-option
-              v-for="(label, code) in EmergencyStatusLabelMap"
-              :key="code"
-              :label="label"
-              :value="code"
-            />
-          </el-select>
-
-          <el-select
-            v-model="query.severityLevel"
-            placeholder="紧急程度"
-            clearable
-            style="width: 145px"
-            @change="handleSearch"
-          >
-            <el-option
-              v-for="(label, code) in EmergencySeverityLabelMap"
-              :key="code"
-              :label="label"
-              :value="code"
-            />
-          </el-select>
-
-          <el-date-picker
-            v-model="dateRange"
-            type="daterange"
-            value-format="YYYY-MM-DD"
-            start-placeholder="上报开始日期"
-            end-placeholder="上报结束日期"
-            style="width: 260px"
-            @change="handleSearch"
-          />
-
-          <el-button type="primary" :icon="Search" native-type="button" @click="handleSearch">
-            查询
-          </el-button>
-          <el-button :icon="Refresh" native-type="button" @click="handleReset">
-            重置
-          </el-button>
-        </div>
-      </div>
-
-      <el-table
-        v-loading="loading"
-        :data="tableData"
-        border
-        :row-class-name="tableRowClassName"
-        empty-text="暂无紧急事件记录"
+    <FilterCard>
+      <el-select
+        v-if="isAdmin"
+        v-model="query.communityId"
+        placeholder="全部社区"
+        clearable
+        style="width: 170px"
+        @change="handleSearch"
       >
+        <el-option
+          v-for="c in communityList"
+          :key="c.id"
+          :label="c.communityName"
+          :value="c.id"
+        />
+      </el-select>
+
+      <el-select
+        v-model="query.eventStatus"
+        placeholder="事件状态"
+        clearable
+        style="width: 145px"
+        @change="handleSearch"
+      >
+        <el-option
+          v-for="(label, code) in EmergencyStatusLabelMap"
+          :key="code"
+          :label="label"
+          :value="code"
+        />
+      </el-select>
+
+      <el-select
+        v-model="query.severityLevel"
+        placeholder="紧急程度"
+        clearable
+        style="width: 145px"
+        @change="handleSearch"
+      >
+        <el-option
+          v-for="(label, code) in EmergencySeverityLabelMap"
+          :key="code"
+          :label="label"
+          :value="code"
+        />
+      </el-select>
+
+      <el-date-picker
+        v-model="dateRange"
+        type="daterange"
+        value-format="YYYY-MM-DD"
+        start-placeholder="上报开始日期"
+        end-placeholder="上报结束日期"
+        style="width: 260px"
+        @change="handleSearch"
+      />
+
+      <el-button type="primary" :icon="Search" native-type="button" @click="handleSearch">
+        查询
+      </el-button>
+      <el-button :icon="Refresh" native-type="button" @click="handleReset">
+        重置
+      </el-button>
+    </FilterCard>
+
+    <DataTableCard
+      :data="tableData"
+      :loading="loading"
+      :total="total"
+      :stripe="false"
+      :border="true"
+      :row-class-name="tableRowClassName"
+      empty-text="暂无紧急事件记录"
+      v-model:page-num="query.pageNum"
+      v-model:page-size="query.pageSize"
+      @update:page-num="fetchEmergencies"
+      @update:page-size="handleSearch"
+    >
         <el-table-column prop="eventNo" label="事件编号" width="175" fixed="left" />
         <el-table-column label="紧急程度" width="115" align="center">
           <template #default="{ row }">
@@ -338,20 +344,7 @@ onMounted(() => {
             </div>
           </template>
         </el-table-column>
-      </el-table>
-
-      <div class="pagination-wrap">
-        <el-pagination
-          v-model:current-page="query.pageNum"
-          v-model:page-size="query.pageSize"
-          :total="total"
-          :page-sizes="[10, 20, 50]"
-          layout="total, sizes, prev, pager, next"
-          @current-change="fetchEmergencies"
-          @size-change="handleSearch"
-        />
-      </div>
-    </el-card>
+    </DataTableCard>
 
     <!-- 详情弹窗 -->
     <el-dialog v-model="detailVisible" title="紧急事件详情" width="640px" destroy-on-close>
@@ -440,62 +433,35 @@ onMounted(() => {
         </el-button>
       </template>
     </el-dialog>
-  </div>
+  </PageContainer>
 </template>
 
 <style scoped>
-.emergency-list-page {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.panel-card {
-  border-radius: 10px;
-}
-
-.toolbar {
-  margin-bottom: 16px;
-}
-
-.filters {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-}
-
 .cell-primary {
   font-weight: 600;
-  color: #0f172a;
+  color: var(--yilin-text-primary);
 }
 
 .cell-sub {
-  font-size: 12px;
-  color: #64748b;
+  font-size: var(--yilin-font-xs);
+  color: var(--yilin-text-muted);
 }
 
 .action-btns {
   display: flex;
   align-items: center;
-  gap: 6px;
-}
-
-.pagination-wrap {
-  margin-top: 16px;
-  display: flex;
-  justify-content: flex-end;
+  gap: var(--yilin-space-2);
 }
 
 .resolve-summary {
-  padding: 10px 14px;
-  margin-bottom: 14px;
+  padding: var(--yilin-space-3) var(--yilin-space-4);
+  margin-bottom: var(--yilin-space-4);
   background-color: #f8fafc;
   border: 1px solid #e2e8f0;
-  border-radius: 8px;
-  font-size: 13px;
+  border-radius: var(--yilin-radius-sm);
+  font-size: var(--yilin-font-sm);
   line-height: 1.7;
-  color: #334155;
+  color: var(--yilin-text-secondary);
 }
 
 :deep(.high-severity-row > td) {

@@ -2,6 +2,9 @@
 import { computed, onMounted, reactive, ref } from 'vue';
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus';
 import { Plus, Refresh, Search } from '@element-plus/icons-vue';
+import PageContainer from '@/components/PageContainer.vue';
+import FilterCard from '@/components/FilterCard.vue';
+import DataTableCard from '@/components/DataTableCard.vue';
 import {
   RoleCode,
   ServiceCategoryLabelMap,
@@ -230,44 +233,51 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="page-wrap">
-    <section class="toolbar-card yilin-card">
-      <div class="filter-row">
-        <el-input
-          v-model="query.keyword"
-          placeholder="搜索项目名称 / 编码 / 说明"
-          clearable
-          style="width: 220px"
-          @keyup.enter="handleSearch"
+  <PageContainer>
+    <FilterCard>
+      <el-input
+        v-model="query.keyword"
+        placeholder="搜索项目名称 / 编码 / 说明"
+        clearable
+        style="width: 220px"
+        @keyup.enter="handleSearch"
+      />
+      <el-select v-model="query.category" placeholder="全部分类" clearable style="width: 140px">
+        <el-option
+          v-for="(label, code) in ServiceCategoryLabelMap"
+          :key="code"
+          :label="label"
+          :value="code"
         />
-        <el-select v-model="query.category" placeholder="全部分类" clearable style="width: 140px">
-          <el-option
-            v-for="(label, code) in ServiceCategoryLabelMap"
-            :key="code"
-            :label="label"
-            :value="code"
-          />
-        </el-select>
-        <el-select v-model="query.status" placeholder="上下架状态" clearable style="width: 130px">
-          <el-option label="已上架" :value="1" />
-          <el-option label="已下架" :value="0" />
-        </el-select>
-        <el-button type="primary" :icon="Search" @click="handleSearch">查询</el-button>
-        <el-button :icon="Refresh" @click="handleReset">重置</el-button>
-      </div>
+      </el-select>
+      <el-select v-model="query.status" placeholder="上下架状态" clearable style="width: 130px">
+        <el-option label="已上架" :value="1" />
+        <el-option label="已下架" :value="0" />
+      </el-select>
+      <el-button type="primary" :icon="Search" @click="handleSearch">查询</el-button>
+      <el-button :icon="Refresh" @click="handleReset">重置</el-button>
 
-      <el-button
-        v-permission="'service:item:write'"
-        type="primary"
-        :icon="Plus"
-        @click="openCreate"
-      >
-        新增服务项目
-      </el-button>
-    </section>
+      <template #actions>
+        <el-button
+          v-permission="'service:item:write'"
+          type="primary"
+          :icon="Plus"
+          @click="openCreate"
+        >
+          新增服务项目
+        </el-button>
+      </template>
+    </FilterCard>
 
-    <section class="table-card yilin-card">
-      <el-table v-loading="loading" :data="tableData" stripe style="width: 100%">
+    <DataTableCard
+      :data="tableData"
+      :loading="loading"
+      :total="total"
+      v-model:page-num="query.pageNum"
+      v-model:page-size="query.pageSize"
+      @update:page-num="fetchItems"
+      @update:page-size="handleSearch"
+    >
         <el-table-column prop="itemCode" label="编码" min-width="105" />
         <el-table-column prop="itemName" label="项目名称" min-width="150" show-overflow-tooltip />
         <el-table-column label="服务分类" width="102" align="center">
@@ -325,20 +335,7 @@ onMounted(async () => {
             </el-button>
           </template>
         </el-table-column>
-      </el-table>
-
-      <div class="pagination-bar">
-        <el-pagination
-          v-model:current-page="query.pageNum"
-          v-model:page-size="query.pageSize"
-          :total="total"
-          :page-sizes="[10, 20, 50]"
-          layout="total, sizes, prev, pager, next"
-          @current-change="fetchItems"
-          @size-change="handleSearch"
-        />
-      </div>
-    </section>
+    </DataTableCard>
 
     <el-dialog v-model="dialogVisible" :title="dialogTitle" width="560px" destroy-on-close>
       <el-form ref="formRef" :model="form" :rules="formRules" label-width="102px">
@@ -454,39 +451,5 @@ onMounted(async () => {
         <el-button type="primary" :loading="submitting" @click="handleSubmit">保存</el-button>
       </template>
     </el-dialog>
-  </div>
+  </PageContainer>
 </template>
-
-<style scoped>
-.page-wrap {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.toolbar-card {
-  padding: 16px 20px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px;
-}
-
-.filter-row {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-
-.table-card {
-  padding: 16px 20px;
-}
-
-.pagination-bar {
-  margin-top: 16px;
-  display: flex;
-  justify-content: flex-end;
-}
-</style>

@@ -2,6 +2,8 @@
 import { onMounted, reactive, ref } from 'vue';
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus';
 import { Check, CircleCheck, Close, Location, Refresh, View } from '@element-plus/icons-vue';
+import PageContainer from '@/components/PageContainer.vue';
+import DataTableCard from '@/components/DataTableCard.vue';
 import {
   ExecStatusLabelMap,
   OrderStatusLabelMap,
@@ -179,7 +181,7 @@ onMounted(fetchTasks);
 </script>
 
 <template>
-  <div class="page-wrap">
+  <PageContainer>
     <div class="yilin-card header-card">
       <el-tabs v-model="activeStatus" @tab-change="fetchTasks">
         <el-tab-pane
@@ -192,8 +194,7 @@ onMounted(fetchTasks);
       <el-button :icon="Refresh" @click="fetchTasks">刷新任务</el-button>
     </div>
 
-    <div class="yilin-card table-card">
-      <el-table v-loading="loading" :data="taskList" stripe style="width: 100%">
+    <DataTableCard :data="taskList" :loading="loading" :show-pagination="false">
         <el-table-column prop="orderNo" label="订单编号" min-width="165" />
         <el-table-column label="老人与联系电话" min-width="140">
           <template #default="{ row }">
@@ -243,8 +244,7 @@ onMounted(fetchTasks);
             </el-button>
           </template>
         </el-table-column>
-      </el-table>
-    </div>
+    </DataTableCard>
 
     <!-- 拒单弹窗 -->
     <el-dialog v-model="rejectVisible" title="拒单说明" width="440px" destroy-on-close>
@@ -332,30 +332,20 @@ onMounted(fetchTasks);
         </template>
       </div>
     </el-drawer>
-  </div>
+  </PageContainer>
 </template>
 
 <style scoped>
-.page-wrap {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
 .header-card {
-  padding: 8px 20px 0;
+  padding: var(--yilin-space-2) var(--yilin-space-5) 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--yilin-space-3);
 }
 
 .header-card :deep(.el-tabs__header) {
   margin-bottom: 0;
-}
-
-.table-card {
-  padding: 16px 20px;
 }
 
 .bold-text {
@@ -364,19 +354,19 @@ onMounted(fetchTasks);
 }
 
 .sub-text {
-  font-size: 12px;
+  font-size: var(--yilin-font-xs);
   color: var(--yilin-text-muted);
 }
 
 .drawer-body {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--yilin-space-4);
 }
 
 .exec-title {
-  margin: 0 0 8px;
-  font-size: 14px;
+  margin: 0 0 var(--yilin-space-2);
+  font-size: var(--yilin-font-base);
   font-weight: 600;
 }
 </style>

@@ -21,6 +21,7 @@ const router = useRouter();
 <style scoped>
 .status-page {
   min-height: 75vh;
+  padding: var(--yilin-space-5);
   display: grid;
   place-items: center;
 }

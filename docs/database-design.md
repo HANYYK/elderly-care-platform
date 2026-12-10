@@ -310,8 +310,12 @@ erDiagram
 | `service_summary` / `abnormal_note` | `VARCHAR(1000)` / `VARCHAR(500)` | NULL | 服务过程总结与异常补充说明 |
 | `exec_status` | `VARCHAR(20)` | DEFAULT `'IN_PROGRESS'` | 执行状态：`IN_PROGRESS`/`SUBMITTED`/`CONFIRMED` |
 | `confirmed_by_user_id` / `confirmed_at` | `BIGINT UNSIGNED` / `DATETIME` | NULL | 用户确认人 ID 与确认时间 |
+| `check_in_photo_url` | `VARCHAR(500)` | NULL | 上门签到照片相对访问路径（`/api/v1/files/{fileKey}`，由 `V3` 增量迁移新增） |
+| `check_in_lng` | `DECIMAL(10,7)` | NULL | 签到经度（范围 `-180` ~ `180`，可选，由 `V3` 增量迁移新增） |
+| `check_in_lat` | `DECIMAL(10,7)` | NULL | 签到纬度（范围 `-90` ~ `90`，可选，由 `V3` 增量迁移新增） |
 | `create_time` / `update_time` / `deleted` | `DATETIME` / `TINYINT` | 通用审计 | 创建、更新与逻辑删除 |
 - **约束与索引**：`uk_exec_order(order_id)`、`idx_exec_staff(staff_id, exec_status)`。
+- **增量迁移说明**：上述 `check_in_photo_url`、`check_in_lng`、`check_in_lat` 三列严禁回改基线 `schema.sql`，统一通过 [V3__add_execution_proof_columns.sql](file:///d:/project/graduate/database/migration/V3__add_execution_proof_columns.sql) 增量扩展。
 
 #### (20) `service_evaluation` —— 服务评价表
 | 字段名 | 类型 | 约束/默认 | 说明 |
@@ -344,6 +348,26 @@ erDiagram
 
 ---
 
+### 3.6 增量迁移演进表（V3 / V4，不改动基线 `schema.sql`）
+
+基线脚本 `database/schema.sql` 维持 21 张核心业务表不变；`V2` 版本号预留跳号（原计划补充的订单复合索引已在基线建齐，详见 [database/migration/README.md](file:///d:/project/graduate/database/migration/README.md)）；`V3` 扩展了 `service_execution_record` 的 3 个签到凭证字段；`V4`（[V4__add_sys_file_upload_table.sql](file:///d:/project/graduate/database/migration/V4__add_sys_file_upload_table.sql)）新增第 22 张表用于持久化文件上传元数据与上传者归属：
+
+#### (22) `sys_file_upload` —— 服务凭证文件上传记录表（V4 增量表）
+| 字段名 | 类型 | 约束/默认 | 说明 |
+| --- | --- | --- | --- |
+| `id` | `BIGINT UNSIGNED` | PK, AI | 上传记录主键 ID |
+| `file_key` | `VARCHAR(64)` | NOT NULL, UK | 服务端生成的 32 位 UUID 不可枚举文件标识 |
+| `uploader_user_id` | `BIGINT UNSIGNED` | NOT NULL | 上传人用户 ID（关联 `sys_user.id`，重启后仍可校验未绑定图片归属） |
+| `relative_path` | `VARCHAR(255)` | NOT NULL | 相对上传根目录路径（`yyyyMMdd/uuid.ext`，绝不存储服务器绝对路径） |
+| `content_type` | `VARCHAR(64)` | NOT NULL | 实测图片 MIME 类型（`image/jpeg`/`image/png`/`image/webp`） |
+| `file_size` | `BIGINT UNSIGNED` | DEFAULT `0` | 文件字节大小（上限 5MB） |
+| `biz_type` | `VARCHAR(32)` | DEFAULT `'EXECUTION_CHECKIN'` | 业务归属类型 |
+| `biz_id` | `BIGINT UNSIGNED` | NULL | 关联业务主键 ID（签到成功后回填 `service_order.id`） |
+| `create_time` / `update_time` / `deleted` | `DATETIME` / `TINYINT` | 通用审计 | 创建、更新与逻辑删除 |
+- **约束与索引**：`uk_file_upload_key(file_key)`、`idx_file_upload_uploader(uploader_user_id, deleted)`、`idx_file_upload_biz(biz_type, biz_id, deleted)`。
+
+---
+
 ## 4. 核心状态枚举与数据范围汇总
 
 | 表名.字段名 | 允许枚举值 | 语义说明 |
@@ -373,7 +397,7 @@ erDiagram
    - `service_order` 与 `order_dispatch` 采用 **1:N** 设计，完整留存拒单/改派轨迹；
    - `service_order` 与 `service_execution_record`、`service_evaluation` 分别通过 `uk_exec_order` 和 `uk_eval_order` 保证 **1:1** 唯一性，杜绝重复完工与刷评价。
 4. **后续扩展策略**：
-   - 后续新增业务字段（如电子签名图片 URL、IoT 跌倒传感器设备编号、补贴结算明细）时，通过 [database/migration/](file:///d:/project/graduate/database/migration/README.md) 按 `V2__xxx.sql`、`V3__xxx.sql` 增量演进，严禁破坏现有基线表约束。
+   - 严禁破坏基线 `schema.sql` 既有 21 张表结构，所有新增字段与新表均通过 [database/migration/](file:///d:/project/graduate/database/migration/README.md) 按版本台账演进（当前已应用 `V1` 基线占位、`V2` 预留跳号、`V3` 签到凭证字段、`V4` 上传元数据表 `sys_file_upload`）。
 
 ---
 

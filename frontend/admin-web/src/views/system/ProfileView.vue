@@ -5,6 +5,7 @@ import { ElMessage, type FormInstance, type FormRules } from 'element-plus';
 import { RoleLabelMap } from '@shared/index';
 import { changePasswordApi, updateProfileApi } from '@/api/auth';
 import { useAuthStore } from '@/stores/auth';
+import PageContainer from '@/components/PageContainer.vue';
 
 const PASSWORD_STRENGTH_RE = /^(?=.*[A-Za-z])(?=.*\d)\S{8,32}$/;
 const PHONE_RE = /^1[3-9]\d{9}$/;
@@ -151,7 +152,7 @@ async function handleChangePassword() {
 </script>
 
 <template>
-  <div class="profile-page">
+  <PageContainer class="profile-page">
     <section class="yilin-card profile-card">
       <div class="page-head">
         <div>
@@ -279,7 +280,7 @@ async function handleChangePassword() {
         </el-tab-pane>
       </el-tabs>
     </section>
-  </div>
+  </PageContainer>
 </template>
 
 <style scoped>
@@ -288,31 +289,31 @@ async function handleChangePassword() {
 }
 
 .profile-card {
-  padding: 22px 24px;
+  padding: var(--yilin-space-5);
 }
 
 .page-head {
-  margin-bottom: 12px;
+  margin-bottom: var(--yilin-space-3);
 }
 
 .page-title {
   margin: 0;
-  font-size: 18px;
+  font-size: var(--yilin-font-xl);
   font-weight: 700;
   color: var(--yilin-text-primary);
 }
 
 .page-sub {
-  margin: 6px 0 0;
-  font-size: 13px;
+  margin: var(--yilin-space-2) 0 0;
+  font-size: var(--yilin-font-sm);
   color: var(--yilin-text-secondary);
 }
 
 .tab-grid {
   display: flex;
   flex-direction: column;
-  gap: 20px;
-  padding-top: 8px;
+  gap: var(--yilin-space-5);
+  padding-top: var(--yilin-space-2);
 }
 
 .readonly-desc {
@@ -325,7 +326,7 @@ async function handleChangePassword() {
 }
 
 .pwd-tip {
-  margin-bottom: 18px;
+  margin-bottom: var(--yilin-space-4);
   max-width: 620px;
 }
 </style>

@@ -316,6 +316,8 @@ async function main() {
     await loginAdminUI(adminPage, 'admin');
 
     // 02 dashboard（等待 4 张 ECharts 图 + 社区对比表完全渲染，额外等待 1000ms）
+    // 任务 31 将 .admin-shell/.admin-workspace 固定为 100vh + overflow:hidden；
+    // 全页截图瞬间临时放开容器高度以保留完整 4 图 + 社区对比 + 待办预览，截完立即恢复
     await adminPage.goto(`${ADMIN_URL}/dashboard`, { waitUntil: 'networkidle' });
     await waitAdminIdle(adminPage);
     await adminPage.waitForFunction(() => {
@@ -323,7 +325,24 @@ async function main() {
       return canvases.length >= 4 && canvases.every((c) => c.width > 0 && c.height > 0);
     }, { timeout: 25000 });
     await adminPage.waitForTimeout(1000);
+    await adminPage.evaluate(() => {
+      const shell = document.querySelector('.admin-shell');
+      const ws = document.querySelector('.admin-workspace');
+      const main = document.querySelector('.admin-main');
+      if (shell) { shell.style.height = 'auto'; shell.style.overflow = 'visible'; }
+      if (ws) { ws.style.height = 'auto'; ws.style.overflow = 'visible'; }
+      if (main) { main.style.overflow = 'visible'; }
+    });
+    await adminPage.waitForTimeout(250);
     await saveShot(adminPage, '02-dashboard.png', { fullPage: true });
+    await adminPage.evaluate(() => {
+      const shell = document.querySelector('.admin-shell');
+      const ws = document.querySelector('.admin-workspace');
+      const main = document.querySelector('.admin-main');
+      if (shell) { shell.style.height = ''; shell.style.overflow = ''; }
+      if (ws) { ws.style.height = ''; ws.style.overflow = ''; }
+      if (main) { main.style.overflow = ''; }
+    });
 
     // 03 elder-list
     await adminPage.goto(`${ADMIN_URL}/elders`, { waitUntil: 'networkidle' });

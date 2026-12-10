@@ -7,25 +7,33 @@
 
 ---
 
-## 进度快照（2026-12-09 18:20）
+## 进度快照（2026-12-09 18:48）
 
 | 已完成 | 说明 |
 |---|---|
 | A1 提交任务 27–29 | commit `b4579d4`，41 个文件 |
 | A2 补 `.gitignore` | 已加 `output/`、`.workbuddy/`、`template.*`、`*.tmp`、`uploads/` |
 | A4 打 tag | `stage1`、`stage3` 两个节点已标记 |
+| A5 V2 迁移说明 | `database/migration/README.md` 已补充 V1–V4 版本台账并明确说明 V2 预留跳号原因 |
+| A6 上传者绑定落库 | 新增 `V4__add_sys_file_upload_table.sql`（`sys_file_upload` 表），移除内存 `uploaderMap` 并通过 `FileUploadSecurityTest` 持久校验 |
 | B1 README 数字重写 | 改为 8 包 / 19 Controller / 86 接口 / 21 测试类 / 65 用例，三端 |
 | B2 `api-design.md` 补齐 | 新增 7 个接口，总数核对为 86；`/system/logs` 从"未实现"移入已实现 |
 | B3 `architecture.md` 修正 | 7 包→8 包；拍照上传、审计日志页状态改为已实现 |
+| B4 `testing-plan.md` 补齐 | 1.1 更新至 21 测试类 / 64 活跃用例（`Tests run: 65`），新增 1.5/1.6/1.7 三节并同步 67 类 JaCoCo 覆盖率（行 `82.52%`） |
+| B5 `database-design.md` 补 V3/V4 | `(19) service_execution_record` 补充 V3 三字段，新增 `3.6` 记录 V4 `sys_file_upload` 表 |
+| B6 `development-plan.md` 标状态 | 全面对齐第一至第五阶段已完成项，明确标注 Docker、CI、独立 `/analytics/**` 与实地 SUS 测试未实现 |
+| 任务 30 权限收口 | 新增 `StaffIdentityGuard`（含 `app.security.segregate-worker-permissions` 回退开关），在订单审核、派单及老人建档/改档入口拦截上门服务人员账号；新增 `WorkerPermissionSegregationTest` |
+| 任务 31 布局缺陷修复 | 修复 `MainLayout.vue` 整页横向滚动与侧栏跟随横移；18 个管理端页面在 1024px 与侧栏 64px 折叠下零溢出、零双滚动条、零浮层裁切 |
+| 任务 32 视觉统一与看板升级 | 抽离 `PageContainer` / `FilterCard` / `DataTableCard`（共 205 行），`theme.css` 补充 14 个间距/字号/圆角刻度并替换 18 页硬编码，`DashboardView` 升级 KPI 层级、青绿图表配色与待办色标 |
+| E5 截图更新 | 重跑 `capture.mjs` 产出 29/29 张新图，将发生变化的 20 张（管理端 01–18 + 移动端 19、25）替换入 `docs/screenshots/v1-20261209/` 并更新 `INDEX.md` |
 
-| 无需修改 | 原因 |
+| 无需修改 / 已知范围限制 | 原因 |
 |---|---|
 | A3 测试环境关定时任务 | 已核实不会干扰：扫描条件为 `create_time < now-24h`，测试构造数据均为当前时间；且定时任务在独立事务中执行，读不到测试未提交的数据。强行加 `application.yml` 到 `test/resources` 会遮蔽主配置导致 `app.jwt.secret` 为空，风险大于收益 |
+| 任务 30 未覆盖排班/服务项目/应急受理 | 本次仅在订单审核、派单、老人建档/改档三处接入 `StaffIdentityGuard`，未覆盖排班、服务项目、应急受理（及老人档案删除）的同类校验，属于已知范围限制 |
 
 | 待做 | 负责 |
 |---|---|
-| A5 V2 迁移说明、A6 上传者绑定落库 | AI |
-| B4 测试文档补三节、B5 数据库设计补 V3 字段、B6 开发规划标状态 | AI |
 | C 组流程材料、D 组论文、E 组答辩 | 人工（C2 外文翻译优先级最高） |
 
 ---
@@ -34,12 +42,12 @@
 
 | 编号 | 事项 | 优先级 | 负责 | 依据 / 验收 |
 |---|---|---|---|---|
-| A1 | [ ] 提交任务 27–29 全部代码 | **P0** | 人工 | 当前 **47 个文件未提交**，含 file 模块、3 个定时任务、3 个新测试类、V3 迁移脚本 |
-| A2 | [ ] `.gitignore` 补临时文件 | **P0** | 人工 | 追加 `output/`、`template.doc`、`template.txt`、`.workbuddy/`；注意 `*.docx` 会连任务书一起忽略，任务书要 `git add -f` |
-| A3 | [ ] 测试环境关闭定时任务 | P1 | 人工 | 新建 `src/test/resources/application.yml`，写 `app.schedule.enabled: false`。现在默认开启，测试期间每 10 分钟后台扫一次，是偶发失败的隐患 |
-| A4 | [ ] 打 tag `stage3` | P1 | 人工 | 现在只有 `stage1`（地基），业务完成节点无标记 |
-| A5 | [ ] 补 `migration/V2` 或说明跳号原因 | P2 | AI | 现有 V1、V3，缺 V2。可在 `migration/README.md` 注明"V2 预留给索引优化，未执行" |
-| A6 | [ ] 上传者绑定内存态的处理 | P2 | AI | `FileStorageService.uploaderMap` 是 `ConcurrentHashMap`，重启即丢。建议落一张 `sys_file_upload` 表，或在论文里如实说明"单机内存态，生产应持久化" |
+| A1 | [x] 提交任务 27–29 全部代码 | **P0** | 人工 | 当前 **47 个文件未提交**，含 file 模块、3 个定时任务、3 个新测试类、V3 迁移脚本 |
+| A2 | [x] `.gitignore` 补临时文件 | **P0** | 人工 | 追加 `output/`、`template.doc`、`template.txt`、`.workbuddy/`；注意 `*.docx` 会连任务书一起忽略，任务书要 `git add -f` |
+| A3 | [x] 测试环境关闭定时任务（已核实无需修改） | P1 | 人工 | 新建 `src/test/resources/application.yml`，写 `app.schedule.enabled: false`。现在默认开启，测试期间每 10 分钟后台扫一次，是偶发失败的隐患 |
+| A4 | [x] 打 tag `stage3` | P1 | 人工 | 现在只有 `stage1`（地基），业务完成节点无标记 |
+| A5 | [x] 补 `migration/V2` 或说明跳号原因 | P2 | AI | 现有 V1、V3，缺 V2。可在 `migration/README.md` 注明"V2 预留给索引优化，未执行" |
+| A6 | [x] 上传者绑定内存态的处理 | P2 | AI | `FileStorageService.uploaderMap` 是 `ConcurrentHashMap`，重启即丢。建议落一张 `sys_file_upload` 表，或在论文里如实说明"单机内存态，生产应持久化" |
 
 ---
 
@@ -49,12 +57,12 @@
 
 | 编号 | 事项 | 优先级 | 负责 | 依据 |
 |---|---|---|---|---|
-| B1 | [ ] README 数字重写 | **P0** | AI | 改为 86 个 REST 接口、21 个测试类、65 条用例、8 个业务模块包；删除"操作日志前端页尚未实现"（`OperationLogView.vue` 已存在） |
-| B2 | [ ] `api-design.md` 补齐接口 | **P0** | AI | 现 79 条，缺 file 模块 2 个 + 任务 17–29 新增的若干 |
-| B3 | [ ] `architecture.md` 包数修正 | **P0** | AI | 文中"共 7 个已实现包" → 8 个（加 `file`） |
-| B4 | [ ] `testing-plan.md` 补三节 | P1 | AI | 补「并发派单一致性」「文件上传安全」「定时任务幂等」三节，对应 3 个新测试类 |
-| B5 | [ ] `database-design.md` 补 V3 字段 | P1 | AI | `service_execution_record` 新增 `check_in_photo_url`、`check_in_lng`、`check_in_lat` |
-| B6 | [ ] `development-plan.md` 标状态 | P1 | AI | 四阶段改为已完成 / 未实现，明确 Docker、CI 未做 |
+| B1 | [x] README 数字重写 | **P0** | AI | 改为 86 个 REST 接口、21 个测试类、65 条用例、8 个业务模块包；删除"操作日志前端页尚未实现"（`OperationLogView.vue` 已存在） |
+| B2 | [x] `api-design.md` 补齐接口 | **P0** | AI | 现 79 条，缺 file 模块 2 个 + 任务 17–29 新增的若干 |
+| B3 | [x] `architecture.md` 包数修正 | **P0** | AI | 文中"共 7 个已实现包" → 8 个（加 `file`） |
+| B4 | [x] `testing-plan.md` 补三节 | P1 | AI | 补「并发派单一致性」「文件上传安全」「定时任务幂等」三节，对应 3 个新测试类 |
+| B5 | [x] `database-design.md` 补 V3 字段 | P1 | AI | `service_execution_record` 新增 `check_in_photo_url`、`check_in_lng`、`check_in_lat` |
+| B6 | [x] `development-plan.md` 标状态 | P1 | AI | 四阶段改为已完成 / 未实现，明确 Docker、CI 未做 |
 
 ---
 
@@ -100,7 +108,7 @@
 | E2 | [ ] 演示前重置数据 | P0 | 人工 | 重新导入 `init-data.sql`；要展示看板再导 `demo-data.sql` |
 | E3 | [ ] 答辩 PPT | P0 | 人工 | 建议放一张 `git log --oneline` 截图，证明开发过程 |
 | E4 | [ ] 预设追问准备 | P1 | 人工 | 至少准备：创新点、为什么不用微服务、算法 85 分常数的解释、数据安全怎么保证、测试够不够 |
-| E5 | [ ] 截图 v2（功能冻结后重截） | P2 | AI | 现有 v1 的 29 张里，看板、订单列表、移动端首页可能因新功能变化 |
+| E5 | [x] 截图 v2（功能冻结后重截） | P2 | AI | 已于 2026-12-10 重跑 `capture.mjs`，将发生变化的 20 张（管理端 01–18 + 移动端 19、25）原地替换进 `docs/screenshots/v1-20261209/` 并更新 `INDEX.md` |
 
 ---
 

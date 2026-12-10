@@ -2,6 +2,9 @@
 import { computed, onMounted, reactive, ref } from 'vue';
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus';
 import { Plus, Refresh, Search } from '@element-plus/icons-vue';
+import PageContainer from '@/components/PageContainer.vue';
+import FilterCard from '@/components/FilterCard.vue';
+import DataTableCard from '@/components/DataTableCard.vue';
 import {
   RoleLabelMap,
   type CommunityInfo,
@@ -239,44 +242,51 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="page-wrap">
-    <section class="toolbar-card yilin-card">
-      <div class="filter-row">
-        <el-input
-          v-model="query.keyword"
-          placeholder="搜索账号 / 姓名 / 手机号"
-          clearable
-          style="width: 220px"
-          @keyup.enter="handleSearch"
+  <PageContainer>
+    <FilterCard>
+      <el-input
+        v-model="query.keyword"
+        placeholder="搜索账号 / 姓名 / 手机号"
+        clearable
+        style="width: 220px"
+        @keyup.enter="handleSearch"
+      />
+      <el-select v-model="query.roleCode" placeholder="全部角色" clearable style="width: 150px">
+        <el-option
+          v-for="r in roleList"
+          :key="r.id"
+          :label="r.roleName"
+          :value="r.roleCode"
         />
-        <el-select v-model="query.roleCode" placeholder="全部角色" clearable style="width: 150px">
-          <el-option
-            v-for="r in roleList"
-            :key="r.id"
-            :label="r.roleName"
-            :value="r.roleCode"
-          />
-        </el-select>
-        <el-select v-model="query.status" placeholder="全部状态" clearable style="width: 130px">
-          <el-option label="启用" :value="1" />
-          <el-option label="禁用" :value="0" />
-        </el-select>
-        <el-button type="primary" :icon="Search" @click="handleSearch">查询</el-button>
-        <el-button :icon="Refresh" @click="handleReset">重置</el-button>
-      </div>
+      </el-select>
+      <el-select v-model="query.status" placeholder="全部状态" clearable style="width: 130px">
+        <el-option label="启用" :value="1" />
+        <el-option label="禁用" :value="0" />
+      </el-select>
+      <el-button type="primary" :icon="Search" @click="handleSearch">查询</el-button>
+      <el-button :icon="Refresh" @click="handleReset">重置</el-button>
 
-      <el-button
-        v-permission="'system:user:create'"
-        type="primary"
-        :icon="Plus"
-        @click="openCreate"
-      >
-        新增用户
-      </el-button>
-    </section>
+      <template #actions>
+        <el-button
+          v-permission="'system:user:create'"
+          type="primary"
+          :icon="Plus"
+          @click="openCreate"
+        >
+          新增用户
+        </el-button>
+      </template>
+    </FilterCard>
 
-    <section class="table-card yilin-card">
-      <el-table v-loading="loading" :data="tableData" stripe style="width: 100%">
+    <DataTableCard
+      :data="tableData"
+      :loading="loading"
+      :total="total"
+      v-model:page-num="query.pageNum"
+      v-model:page-size="query.pageSize"
+      @update:page-num="fetchUsers"
+      @update:page-size="handleSearch"
+    >
         <el-table-column prop="username" label="登录账号" min-width="96" />
         <el-table-column prop="realName" label="姓名" min-width="88" />
         <el-table-column prop="phone" label="联系电话" min-width="116">
@@ -333,20 +343,7 @@ onMounted(async () => {
             </el-button>
           </template>
         </el-table-column>
-      </el-table>
-
-      <div class="pagination-bar">
-        <el-pagination
-          v-model:current-page="query.pageNum"
-          v-model:page-size="query.pageSize"
-          :total="total"
-          :page-sizes="[10, 20, 50]"
-          layout="total, sizes, prev, pager, next"
-          @current-change="fetchUsers"
-          @size-change="handleSearch"
-        />
-      </div>
-    </section>
+    </DataTableCard>
 
     <el-dialog v-model="dialogVisible" :title="dialogTitle" width="520px" destroy-on-close>
       <el-form ref="formRef" :model="form" :rules="formRules" label-width="92px">
@@ -401,39 +398,5 @@ onMounted(async () => {
         <el-button type="primary" :loading="submitting" @click="handleSubmit">保存</el-button>
       </template>
     </el-dialog>
-  </div>
+  </PageContainer>
 </template>
-
-<style scoped>
-.page-wrap {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.toolbar-card {
-  padding: 16px 20px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px;
-}
-
-.filter-row {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-
-.table-card {
-  padding: 16px 20px;
-}
-
-.pagination-bar {
-  margin-top: 16px;
-  display: flex;
-  justify-content: flex-end;
-}
-</style>

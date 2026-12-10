@@ -13,6 +13,7 @@ import {
 import type { BusinessDashboard, CommunityComparisonItem } from '@shared/index';
 import { getBusinessDashboardApi } from '@/api/system';
 import { useAuthStore } from '@/stores/auth';
+import PageContainer from '@/components/PageContainer.vue';
 
 const router = useRouter();
 const authStore = useAuthStore();
@@ -86,7 +87,10 @@ function renderTrendChart() {
   const fullDates = list.map((item) => item.date);
 
   trendChart.setOption({
-    color: ['#0f766e', '#2563eb'],
+    animation: true,
+    animationDuration: 550,
+    animationEasing: 'cubicOut',
+    color: ['#0f766e', '#2dd4bf'],
     tooltip: {
       trigger: 'axis',
       formatter: (params: unknown) => {
@@ -108,18 +112,18 @@ function renderTrendChart() {
       itemHeight: 8,
       textStyle: { color: '#4b5563', fontSize: 12 },
     },
-    grid: { top: 34, right: 18, bottom: 26, left: 42 },
+    grid: { top: 38, right: 20, bottom: 24, left: 14, containLabel: true },
     xAxis: {
       type: 'category',
       boundaryGap: false,
       data: xLabels,
-      axisLabel: { color: '#6b7280', fontSize: 11 },
+      axisLabel: { color: '#4b5563', fontSize: 12 },
       axisLine: { lineStyle: { color: '#e5e7eb' } },
     },
     yAxis: {
       type: 'value',
       minInterval: 1,
-      axisLabel: { color: '#6b7280', fontSize: 11 },
+      axisLabel: { color: '#4b5563', fontSize: 12 },
       splitLine: { lineStyle: { color: '#f3f4f6' } },
     },
     series: [
@@ -128,7 +132,8 @@ function renderTrendChart() {
         type: 'line',
         smooth: true,
         symbolSize: 5,
-        areaStyle: { color: 'rgba(15, 118, 110, 0.10)' },
+        lineStyle: { width: 2.5 },
+        areaStyle: { color: 'rgba(15, 118, 110, 0.12)' },
         data: list.map((item) => item.total),
       },
       {
@@ -136,6 +141,8 @@ function renderTrendChart() {
         type: 'line',
         smooth: true,
         symbolSize: 5,
+        lineStyle: { width: 2.5 },
+        areaStyle: { color: 'rgba(45, 212, 191, 0.10)' },
         data: list.map((item) => item.completed),
       },
     ],
@@ -156,7 +163,10 @@ function renderCategoryChart() {
   }));
 
   categoryChart.setOption({
-    color: ['#0f766e', '#14b8a6', '#2563eb', '#f59e0b', '#8b5cf6', '#ec4899'],
+    animation: true,
+    animationDuration: 550,
+    animationEasing: 'cubicOut',
+    color: ['#0f766e', '#14b8a6', '#2dd4bf', '#5eead4', '#115e59', '#99f6e4'],
     tooltip: {
       trigger: 'item',
       formatter: '{b}：{c} 单 ({d}%)',
@@ -172,7 +182,7 @@ function renderCategoryChart() {
       {
         name: '服务类型',
         type: 'pie',
-        radius: ['44%', '70%'],
+        radius: ['46%', '70%'],
         center: ['50%', '43%'],
         avoidLabelOverlap: true,
         itemStyle: {
@@ -183,6 +193,7 @@ function renderCategoryChart() {
         label: {
           show: true,
           formatter: '{b}\n{c}单',
+          color: '#4b5563',
           fontSize: 12,
         },
         data,
@@ -203,7 +214,10 @@ function renderStaffChart() {
   const reversed = [...dashboard.value.staffLoadTop].reverse();
 
   staffChart.setOption({
-    color: ['#0d9488'],
+    animation: true,
+    animationDuration: 550,
+    animationEasing: 'cubicOut',
+    color: ['#0f766e'],
     tooltip: {
       trigger: 'axis',
       axisPointer: { type: 'shadow' },
@@ -220,17 +234,17 @@ function renderStaffChart() {
         return `${item.staffName}<br/>在手派单：${item.orderCount} 单<br/>服务评分：${ratingText}`;
       },
     },
-    grid: { top: 14, right: 32, bottom: 20, left: 16, containLabel: true },
+    grid: { top: 16, right: 44, bottom: 20, left: 16, containLabel: true },
     xAxis: {
       type: 'value',
       minInterval: 1,
-      axisLabel: { color: '#6b7280', fontSize: 11 },
+      axisLabel: { color: '#4b5563', fontSize: 12 },
       splitLine: { lineStyle: { color: '#f3f4f6' } },
     },
     yAxis: {
       type: 'category',
       data: reversed.map((item) => item.staffName),
-      axisLabel: { color: '#374151', fontSize: 12 },
+      axisLabel: { color: '#4b5563', fontSize: 12 },
       axisLine: { lineStyle: { color: '#e5e7eb' } },
     },
     series: [
@@ -238,12 +252,18 @@ function renderStaffChart() {
         name: '在手单量',
         type: 'bar',
         barMaxWidth: 22,
-        itemStyle: { borderRadius: [0, 6, 6, 0] },
+        itemStyle: {
+          borderRadius: [0, 6, 6, 0],
+          color: new echarts.graphic.LinearGradient(0, 0, 1, 0, [
+            { offset: 0, color: '#0f766e' },
+            { offset: 1, color: '#2dd4bf' },
+          ]),
+        },
         label: {
           show: true,
           position: 'right',
           formatter: '{c} 单',
-          color: '#374151',
+          color: '#4b5563',
           fontSize: 12,
         },
         data: reversed.map((item) => item.orderCount),
@@ -263,13 +283,16 @@ function renderSatisfactionChart() {
   const dist = dashboard.value.satisfactionDistribution;
 
   satisfactionChart.setOption({
-    color: ['#f59e0b'],
+    animation: true,
+    animationDuration: 550,
+    animationEasing: 'cubicOut',
+    color: ['#0f766e'],
     tooltip: {
       trigger: 'axis',
       axisPointer: { type: 'shadow' },
       formatter: '{b}：{c} 条评价',
     },
-    grid: { top: 24, right: 16, bottom: 24, left: 38 },
+    grid: { top: 28, right: 18, bottom: 24, left: 16, containLabel: true },
     xAxis: {
       type: 'category',
       data: dist.map((item) => `${item.score} 分`),
@@ -279,7 +302,7 @@ function renderSatisfactionChart() {
     yAxis: {
       type: 'value',
       minInterval: 1,
-      axisLabel: { color: '#6b7280', fontSize: 11 },
+      axisLabel: { color: '#4b5563', fontSize: 12 },
       splitLine: { lineStyle: { color: '#f3f4f6' } },
     },
     series: [
@@ -287,7 +310,13 @@ function renderSatisfactionChart() {
         name: '评价数',
         type: 'bar',
         barMaxWidth: 34,
-        itemStyle: { borderRadius: [6, 6, 0, 0] },
+        itemStyle: {
+          borderRadius: [6, 6, 0, 0],
+          color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+            { offset: 0, color: '#0f766e' },
+            { offset: 1, color: '#5eead4' },
+          ]),
+        },
         label: {
           show: true,
           position: 'top',
@@ -371,7 +400,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="dashboard-page">
+  <PageContainer>
     <section class="welcome-bar yilin-card">
       <div>
         <h1 class="welcome-title">
@@ -388,14 +417,14 @@ onUnmounted(() => {
 
     <el-skeleton :loading="loading && !dashboard" animated>
       <template #template>
-        <div class="kpi-grid" style="margin-bottom: 18px">
+        <div class="kpi-grid skeleton-gap">
           <div v-for="i in 4" :key="i" class="kpi-card yilin-card">
             <el-skeleton-item variant="text" style="width: 48%; margin-bottom: 14px" />
             <el-skeleton-item variant="h1" style="width: 36%; height: 28px; margin-bottom: 10px" />
             <el-skeleton-item variant="text" style="width: 65%" />
           </div>
         </div>
-        <div class="charts-grid" style="margin-bottom: 18px">
+        <div class="charts-grid skeleton-gap">
           <div v-for="i in 4" :key="i" class="panel-card yilin-card">
             <el-skeleton-item variant="text" style="width: 35%; margin-bottom: 16px" />
             <el-skeleton-item variant="rect" style="width: 100%; height: 260px" />
@@ -405,10 +434,12 @@ onUnmounted(() => {
 
       <template #default>
         <section class="kpi-grid" aria-label="业务核心指标">
-          <div class="kpi-card yilin-card">
+          <div class="kpi-card yilin-card" :class="{ 'is-refreshing': loading }">
             <div class="kpi-head">
               <span class="kpi-label">本月订单量</span>
-              <el-icon class="kpi-icon"><Histogram /></el-icon>
+              <span class="kpi-icon-badge primary">
+                <el-icon class="kpi-icon"><Histogram /></el-icon>
+              </span>
             </div>
             <div class="kpi-value">{{ dashboard?.kpi.monthOrderCount ?? 0 }}</div>
             <div class="kpi-foot" :class="`trend-${growthRateInfo.cls}`">
@@ -416,28 +447,34 @@ onUnmounted(() => {
             </div>
           </div>
 
-          <div class="kpi-card yilin-card">
+          <div class="kpi-card yilin-card" :class="{ 'is-refreshing': loading }">
             <div class="kpi-head">
               <span class="kpi-label">本月已完成</span>
-              <el-icon class="kpi-icon"><DocumentChecked /></el-icon>
+              <span class="kpi-icon-badge success">
+                <el-icon class="kpi-icon"><DocumentChecked /></el-icon>
+              </span>
             </div>
             <div class="kpi-value">{{ dashboard?.kpi.monthCompletedCount ?? 0 }}</div>
             <div class="kpi-foot">{{ completionRateText }}</div>
           </div>
 
-          <div class="kpi-card yilin-card">
+          <div class="kpi-card yilin-card" :class="{ 'is-refreshing': loading }">
             <div class="kpi-head">
               <span class="kpi-label">当前待处理</span>
-              <el-icon class="kpi-icon warn"><Clock /></el-icon>
+              <span class="kpi-icon-badge warn">
+                <el-icon class="kpi-icon"><Clock /></el-icon>
+              </span>
             </div>
             <div class="kpi-value">{{ dashboard?.kpi.pendingOrderCount ?? 0 }}</div>
             <div class="kpi-foot">含待审核、待派单、服务中及待确认</div>
           </div>
 
-          <div class="kpi-card yilin-card">
+          <div class="kpi-card yilin-card" :class="{ 'is-refreshing': loading }">
             <div class="kpi-head">
               <span class="kpi-label">本月平均满意度</span>
-              <el-icon class="kpi-icon star"><Star /></el-icon>
+              <span class="kpi-icon-badge star">
+                <el-icon class="kpi-icon"><Star /></el-icon>
+              </span>
             </div>
             <div class="kpi-value">
               <template v-if="dashboard?.kpi.avgSatisfaction !== null && dashboard?.kpi.avgSatisfaction !== undefined">
@@ -527,10 +564,14 @@ onUnmounted(() => {
         </section>
 
         <section class="pending-grid" aria-label="待办任务预览">
-          <div class="panel-card yilin-card">
+          <div class="panel-card pending-card is-review yilin-card">
             <div class="panel-header">
-              <div>
+              <div class="pending-title-group">
+                <span class="status-dot dot-review" aria-hidden="true" />
                 <h2 class="panel-title">待审核订单</h2>
+                <span class="status-pill pill-review">
+                  {{ dashboard?.pendingPreview.reviews.length ?? 0 }} 条待审
+                </span>
               </div>
               <el-button
                 link
@@ -562,10 +603,14 @@ onUnmounted(() => {
             <el-empty v-else description="暂无待审核订单" :image-size="56" />
           </div>
 
-          <div class="panel-card yilin-card">
+          <div class="panel-card pending-card is-dispatch yilin-card">
             <div class="panel-header">
-              <div>
+              <div class="pending-title-group">
+                <span class="status-dot dot-dispatch" aria-hidden="true" />
                 <h2 class="panel-title">待派单订单</h2>
+                <span class="status-pill pill-dispatch">
+                  {{ dashboard?.pendingPreview.dispatches.length ?? 0 }} 条待派
+                </span>
               </div>
               <el-button
                 link
@@ -599,102 +644,143 @@ onUnmounted(() => {
         </section>
       </template>
     </el-skeleton>
-  </div>
+  </PageContainer>
 </template>
 
 <style scoped>
-.dashboard-page {
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-}
-
 .welcome-bar {
-  padding: 18px 22px;
+  padding: var(--yilin-space-4) var(--yilin-space-5);
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: var(--yilin-space-3);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
 }
 
 .welcome-title {
   margin: 0;
-  font-size: 18px;
+  font-size: var(--yilin-font-xl);
   font-weight: 700;
   color: var(--yilin-text-primary);
 }
 
 .welcome-sub {
-  margin: 4px 0 0;
-  font-size: 13px;
+  margin: var(--yilin-space-1) 0 0;
+  font-size: var(--yilin-font-sm);
   color: var(--yilin-text-secondary);
 }
 
 .welcome-actions {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--yilin-space-3);
+}
+
+.skeleton-gap {
+  margin-bottom: var(--yilin-space-4);
 }
 
 .kpi-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 16px;
+  gap: var(--yilin-space-4);
+  align-items: stretch;
 }
 
 .kpi-card {
-  padding: 18px 20px;
+  padding: var(--yilin-space-4) var(--yilin-space-5);
   min-inline-size: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+  transition: box-shadow 0.2s ease, border-color 0.2s ease, transform 0.2s ease;
+}
+
+.kpi-card:hover {
+  border-color: var(--el-color-primary-light-5);
+  box-shadow: 0 6px 16px rgba(15, 118, 110, 0.08);
+  transform: translateY(-1px);
 }
 
 .kpi-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: var(--yilin-space-2);
 }
 
 .kpi-label {
-  font-size: 13px;
+  font-size: var(--yilin-font-sm);
+  font-weight: 500;
   color: var(--yilin-text-secondary);
+}
+
+.kpi-icon-badge {
+  width: 36px;
+  height: 36px;
+  border-radius: var(--yilin-radius-md);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.kpi-icon-badge.primary {
+  background-color: var(--el-color-primary-light-9);
+  color: var(--el-color-primary);
+}
+
+.kpi-icon-badge.success {
+  background-color: #ecfdf5;
+  color: #059669;
+}
+
+.kpi-icon-badge.warn {
+  background-color: #fffbeb;
+  color: #d97706;
+}
+
+.kpi-icon-badge.star {
+  background-color: #fefce8;
+  color: #ca8a04;
 }
 
 .kpi-icon {
   font-size: 18px;
-  color: var(--el-color-primary);
-}
-
-.kpi-icon.warn {
-  color: #d97706;
-}
-
-.kpi-icon.star {
-  color: #f59e0b;
 }
 
 .kpi-value {
-  margin: 10px 0 6px;
+  margin: var(--yilin-space-3) 0 var(--yilin-space-2);
   font-size: 28px;
   font-weight: 700;
+  font-variant-numeric: tabular-nums;
   color: var(--yilin-text-primary);
   line-height: 1.15;
+  transition: opacity 0.25s ease, transform 0.25s ease;
+}
+
+.kpi-card.is-refreshing .kpi-value {
+  opacity: 0.45;
+  transform: translateY(2px);
 }
 
 .kpi-unit {
-  font-size: 14px;
+  font-size: var(--yilin-font-base);
   font-weight: 500;
   color: var(--yilin-text-secondary);
-  margin-inline-start: 2px;
+  margin-inline-start: var(--yilin-space-1);
 }
 
 .kpi-empty-value {
-  font-size: 20px;
+  font-size: var(--yilin-font-xl);
   font-weight: 600;
   color: var(--yilin-text-muted);
 }
 
 .kpi-foot {
-  font-size: 12px;
+  font-size: var(--yilin-font-xs);
   color: var(--yilin-text-muted);
 }
 
@@ -711,38 +797,80 @@ onUnmounted(() => {
 .charts-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
+  gap: var(--yilin-space-4);
 }
 
 .pending-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
+  gap: var(--yilin-space-4);
 }
 
 .panel-card {
-  padding: 18px 20px;
+  padding: var(--yilin-space-4) var(--yilin-space-5);
   min-inline-size: 0;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
 }
 
 .panel-header {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 12px;
+  gap: var(--yilin-space-2);
+  margin-bottom: var(--yilin-space-3);
 }
 
 .panel-title {
   margin: 0;
-  font-size: 15px;
+  font-size: var(--yilin-font-lg);
   font-weight: 600;
   color: var(--yilin-text-primary);
 }
 
 .panel-sub {
-  font-size: 12px;
+  font-size: var(--yilin-font-xs);
   color: var(--yilin-text-muted);
+}
+
+.pending-title-group {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--yilin-space-2);
+}
+
+.status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.dot-review {
+  background-color: #f59e0b;
+}
+
+.dot-dispatch {
+  background-color: #0284c7;
+}
+
+.status-pill {
+  padding: 2px var(--yilin-space-2);
+  border-radius: 999px;
+  font-size: var(--yilin-font-xs);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.pill-review {
+  background-color: #fffbeb;
+  color: #b45309;
+  border: 1px solid #fde68a;
+}
+
+.pill-dispatch {
+  background-color: #f0f9ff;
+  color: #0369a1;
+  border: 1px solid #bae6fd;
 }
 
 .chart-box {
@@ -762,6 +890,14 @@ onUnmounted(() => {
 
 :deep(.clickable-row) {
   cursor: pointer;
+}
+
+:deep(.clickable-row > td.el-table__cell) {
+  transition: background-color 0.15s ease;
+}
+
+:deep(.clickable-row:hover > td.el-table__cell) {
+  background-color: var(--el-color-primary-light-9) !important;
 }
 
 @media (max-width: 1120px) {

@@ -2,6 +2,7 @@
 import { computed, onMounted, reactive, ref } from 'vue';
 import { ElMessage } from 'element-plus';
 import { Checked, InfoFilled, Refresh, WarningFilled } from '@element-plus/icons-vue';
+import PageContainer from '@/components/PageContainer.vue';
 import {
   AssessmentLevelLabelMap,
   CareLevelLabelMap,
@@ -165,7 +166,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="assessment-page">
+  <PageContainer>
     <el-alert
       type="warning"
       :closable="false"
@@ -478,18 +479,12 @@ onMounted(() => {
         <el-table-column prop="assessmentNote" label="辅助说明" min-width="200" show-overflow-tooltip />
       </el-table>
     </el-card>
-  </div>
+  </PageContainer>
 </template>
 
 <style scoped>
-.assessment-page {
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-}
-
 .disclaimer-banner {
-  border-radius: 8px;
+  border-radius: var(--yilin-radius-md);
 }
 
 .top-row {
@@ -497,7 +492,7 @@ onMounted(() => {
 }
 
 .panel-card {
-  border-radius: 10px;
+  border-radius: var(--yilin-radius-md);
 }
 
 .result-card {
@@ -508,16 +503,16 @@ onMounted(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--yilin-space-3);
 }
 
 .card-title {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  font-size: 15px;
+  gap: var(--yilin-space-2);
+  font-size: var(--yilin-font-lg);
   font-weight: 600;
-  color: #1f2937;
+  color: var(--yilin-text-primary);
 }
 
 .full-width {
@@ -527,14 +522,14 @@ onMounted(() => {
 .elder-summary-box {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 18px;
-  padding: 10px 14px;
-  margin-bottom: 16px;
+  gap: var(--yilin-space-2) var(--yilin-space-4);
+  padding: var(--yilin-space-3) var(--yilin-space-4);
+  margin-bottom: var(--yilin-space-4);
   background-color: #f8fafc;
   border: 1px solid #e2e8f0;
-  border-radius: 8px;
-  font-size: 13px;
-  color: #334155;
+  border-radius: var(--yilin-radius-sm);
+  font-size: var(--yilin-font-sm);
+  color: var(--yilin-text-secondary);
 }
 
 .slider-wrap {
@@ -542,148 +537,148 @@ onMounted(() => {
 }
 
 .field-hint {
-  margin-top: 4px;
-  font-size: 12px;
+  margin-top: var(--yilin-space-1);
+  font-size: var(--yilin-font-xs);
   line-height: 1.5;
-  color: #64748b;
+  color: var(--yilin-text-muted);
 }
 
 .preview-strip {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 12px 24px;
-  padding: 12px 14px;
-  margin-bottom: 18px;
-  background: #f0f9ff;
-  border: 1px solid #bae6fd;
-  border-radius: 8px;
+  gap: var(--yilin-space-3) var(--yilin-space-5);
+  padding: var(--yilin-space-3) var(--yilin-space-4);
+  margin-bottom: var(--yilin-space-4);
+  background: var(--el-color-primary-light-9);
+  border: 1px solid var(--el-color-primary-light-7);
+  border-radius: var(--yilin-radius-sm);
 }
 
 .preview-item {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--yilin-space-2);
 }
 
 .preview-label {
-  font-size: 13px;
-  color: #475569;
+  font-size: var(--yilin-font-sm);
+  color: var(--yilin-text-secondary);
 }
 
 .preview-value {
-  font-size: 18px;
-  color: #0369a1;
+  font-size: var(--yilin-font-xl);
+  color: var(--el-color-primary);
 }
 
 .preview-formula {
   width: 100%;
-  font-size: 12px;
-  color: #64748b;
+  font-size: var(--yilin-font-xs);
+  color: var(--yilin-text-muted);
 }
 
 .form-actions {
   display: flex;
-  gap: 12px;
-  margin-top: 8px;
+  gap: var(--yilin-space-3);
+  margin-top: var(--yilin-space-2);
 }
 
 .result-body {
   min-height: 360px;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--yilin-space-4);
 }
 
 .result-level-row {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 12px;
-  padding: 12px 14px;
+  gap: var(--yilin-space-3);
+  padding: var(--yilin-space-3) var(--yilin-space-4);
   background-color: #f8fafc;
-  border-radius: 8px;
+  border-radius: var(--yilin-radius-sm);
 }
 
 .result-elder {
-  font-size: 16px;
+  font-size: var(--yilin-font-lg);
   font-weight: 600;
-  color: #0f172a;
+  color: var(--yilin-text-primary);
 }
 
 .elder-code-sub {
-  font-size: 13px;
+  font-size: var(--yilin-font-sm);
   font-weight: 400;
-  color: #64748b;
+  color: var(--yilin-text-muted);
 }
 
 .result-meta {
-  margin-top: 4px;
-  font-size: 13px;
-  color: #475569;
+  margin-top: var(--yilin-space-1);
+  font-size: var(--yilin-font-sm);
+  color: var(--yilin-text-secondary);
 }
 
 .level-badge {
   flex-shrink: 0;
-  font-size: 13px;
+  font-size: var(--yilin-font-sm);
 }
 
 .composite-num {
-  font-size: 16px;
-  color: #0f766e;
+  font-size: var(--yilin-font-lg);
+  color: var(--el-color-primary);
 }
 
 .section-label {
-  margin-bottom: 8px;
-  font-size: 13px;
+  margin-bottom: var(--yilin-space-2);
+  font-size: var(--yilin-font-sm);
   font-weight: 600;
-  color: #334155;
+  color: var(--yilin-text-secondary);
 }
 
 .service-tags {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--yilin-space-2);
 }
 
 .note-box {
-  padding: 10px 12px;
+  padding: var(--yilin-space-3);
   background-color: #f8fafc;
   border: 1px solid #e2e8f0;
-  border-radius: 6px;
-  font-size: 13px;
+  border-radius: var(--yilin-radius-sm);
+  font-size: var(--yilin-font-sm);
   line-height: 1.6;
-  color: #334155;
+  color: var(--yilin-text-secondary);
 }
 
 .disclaimer-box {
   margin-top: auto;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 10px 12px;
+  gap: var(--yilin-space-2);
+  padding: var(--yilin-space-3);
   background-color: #fffbeb;
   border: 1px solid #fde68a;
-  border-radius: 6px;
-  font-size: 13px;
+  border-radius: var(--yilin-radius-sm);
+  font-size: var(--yilin-font-sm);
   font-weight: 500;
   color: #92400e;
 }
 
 .disclaimer-icon {
   flex-shrink: 0;
-  font-size: 16px;
+  font-size: var(--yilin-font-lg);
   color: #d97706;
 }
 
 .table-service-tags {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: var(--yilin-space-1);
 }
 
 .muted-text {
-  font-size: 12px;
-  color: #64748b;
+  font-size: var(--yilin-font-xs);
+  color: var(--yilin-text-muted);
 }
 </style>

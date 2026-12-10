@@ -2,6 +2,9 @@
 import { computed, onMounted, reactive, ref } from 'vue';
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus';
 import { Plus, Refresh, Search } from '@element-plus/icons-vue';
+import PageContainer from '@/components/PageContainer.vue';
+import FilterCard from '@/components/FilterCard.vue';
+import DataTableCard from '@/components/DataTableCard.vue';
 import type { ServiceSkillVO } from '@shared/index';
 import {
   createServiceSkillApi,
@@ -133,37 +136,36 @@ onMounted(fetchSkills);
 </script>
 
 <template>
-  <div class="page-wrap">
-    <div class="yilin-card toolbar-card">
-      <div class="filter-row">
-        <el-input
-          v-model="keyword"
-          placeholder="搜索技能编码、名称或描述"
-          clearable
-          style="width: 240px"
-          @keyup.enter="fetchSkills"
-        >
-          <template #prefix>
-            <el-icon><Search /></el-icon>
-          </template>
-        </el-input>
-
-        <el-button type="primary" :icon="Search" @click="fetchSkills">查询</el-button>
-        <el-button :icon="Refresh" @click="handleReset">重置</el-button>
-      </div>
-
-      <el-button
-        v-permission="'staff:profile:write'"
-        type="primary"
-        :icon="Plus"
-        @click="openCreateDialog"
+  <PageContainer>
+    <FilterCard>
+      <el-input
+        v-model="keyword"
+        placeholder="搜索技能编码、名称或描述"
+        clearable
+        style="width: 240px"
+        @keyup.enter="fetchSkills"
       >
-        新增技能
-      </el-button>
-    </div>
+        <template #prefix>
+          <el-icon><Search /></el-icon>
+        </template>
+      </el-input>
 
-    <div class="yilin-card table-card">
-      <el-table v-loading="loading" :data="tableData" stripe style="width: 100%">
+      <el-button type="primary" :icon="Search" @click="fetchSkills">查询</el-button>
+      <el-button :icon="Refresh" @click="handleReset">重置</el-button>
+
+      <template #actions>
+        <el-button
+          v-permission="'staff:profile:write'"
+          type="primary"
+          :icon="Plus"
+          @click="openCreateDialog"
+        >
+          新增技能
+        </el-button>
+      </template>
+    </FilterCard>
+
+    <DataTableCard :data="tableData" :loading="loading" :show-pagination="false">
         <el-table-column prop="skillCode" label="技能编码" width="170" />
         <el-table-column prop="skillName" label="技能名称" min-width="180" />
         <el-table-column prop="description" label="技能描述与资质要求" min-width="280" show-overflow-tooltip />
@@ -195,8 +197,7 @@ onMounted(fetchSkills);
             </el-button>
           </template>
         </el-table-column>
-      </el-table>
-    </div>
+    </DataTableCard>
 
     <el-dialog v-model="dialogVisible" :title="dialogTitle" width="500px" destroy-on-close>
       <el-form ref="formRef" :model="form" :rules="formRules" label-width="96px">
@@ -235,33 +236,5 @@ onMounted(fetchSkills);
         <el-button type="primary" :loading="submitting" @click="handleSubmit">保存</el-button>
       </template>
     </el-dialog>
-  </div>
+  </PageContainer>
 </template>
-
-<style scoped>
-.page-wrap {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.toolbar-card {
-  padding: 16px 20px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px;
-}
-
-.filter-row {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-
-.table-card {
-  padding: 16px 20px;
-}
-</style>

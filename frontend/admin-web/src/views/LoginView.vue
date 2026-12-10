@@ -124,7 +124,7 @@ async function handleSubmit() {
   min-height: 100vh;
   display: grid;
   place-items: center;
-  padding: 24px;
+  padding: var(--yilin-space-5);
   background: radial-gradient(circle at top left, #ecfdf5 0%, #f5f7fa 45%, #f0f9ff 100%);
 }
 
@@ -134,13 +134,13 @@ async function handleSubmit() {
   grid-template-columns: 1fr 1.05fr;
   background: var(--yilin-surface);
   border: 1px solid var(--yilin-border);
-  border-radius: 16px;
+  border-radius: var(--yilin-radius-lg);
   overflow: hidden;
   box-shadow: 0 18px 40px -24px rgba(15, 118, 110, 0.28);
 }
 
 .brand-panel {
-  padding: 44px 36px;
+  padding: var(--yilin-space-6);
   background: linear-gradient(155deg, #0f766e 0%, #115e59 100%);
   color: #ffffff;
   display: flex;
@@ -150,40 +150,40 @@ async function handleSubmit() {
 
 .brand-badge {
   align-self: flex-start;
-  padding: 4px 12px;
+  padding: var(--yilin-space-1) var(--yilin-space-3);
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.16);
-  font-size: 12px;
+  font-size: var(--yilin-font-xs);
   font-weight: 600;
   letter-spacing: 0.5px;
 }
 
 .brand-title {
-  margin: 20px 0 12px;
+  margin: var(--yilin-space-5) 0 var(--yilin-space-3);
   font-size: 24px;
   font-weight: 700;
   line-height: 1.35;
 }
 
 .brand-desc {
-  margin: 0 0 28px;
-  font-size: 14px;
+  margin: 0 0 var(--yilin-space-6);
+  font-size: var(--yilin-font-base);
   line-height: 1.7;
   color: rgba(255, 255, 255, 0.85);
 }
 
 .feature-list {
   margin: 0;
-  padding-left: 18px;
+  padding-left: var(--yilin-space-4);
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  font-size: 13px;
+  gap: var(--yilin-space-2);
+  font-size: var(--yilin-font-sm);
   color: rgba(255, 255, 255, 0.92);
 }
 
 .form-panel {
-  padding: 44px 40px;
+  padding: var(--yilin-space-6);
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -191,41 +191,41 @@ async function handleSubmit() {
 
 .form-heading {
   margin: 0;
-  font-size: 22px;
+  font-size: var(--yilin-font-xl);
   font-weight: 700;
   color: var(--yilin-text-primary);
 }
 
 .form-sub {
-  margin: 6px 0 24px;
-  font-size: 13px;
+  margin: var(--yilin-space-2) 0 var(--yilin-space-5);
+  font-size: var(--yilin-font-sm);
   color: var(--yilin-text-muted);
 }
 
 .login-alert {
-  margin-bottom: 16px;
+  margin-bottom: var(--yilin-space-4);
 }
 
 .login-form {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: var(--yilin-space-4);
 }
 
 .field-group {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--yilin-space-2);
 }
 
 .field-label {
-  font-size: 13px;
+  font-size: var(--yilin-font-sm);
   font-weight: 600;
   color: var(--yilin-text-secondary);
 }
 
 .submit-btn {
-  margin-top: 6px;
+  margin-top: var(--yilin-space-2);
   width: 100%;
   font-weight: 600;
 }
@@ -236,11 +236,11 @@ async function handleSubmit() {
   }
 
   .brand-panel {
-    padding: 28px 24px;
+    padding: var(--yilin-space-5);
   }
 
   .form-panel {
-    padding: 32px 24px;
+    padding: var(--yilin-space-6) var(--yilin-space-5);
   }
 }
 </style>
