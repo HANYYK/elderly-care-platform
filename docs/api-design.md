@@ -90,8 +90,8 @@
 | --- | --- | --- | --- | --- |
 | `GET` | `/api/v1/elders` | `elder:profile:list` | 分页查询老人档案（按 ADMIN/STAFF/ELDER/FAMILY 四级 Data Scope 过滤） | 已实现 |
 | `GET` | `/api/v1/elders/{id}` | `elder:profile:list` | 查询老人档案详情（含 Data Scope 校验） | 已实现 |
-| `POST` | `/api/v1/elders` | `elder:profile:write` | 新增老人档案（自动生成编号与证件号脱敏校验） | 已实现 |
-| `PUT` | `/api/v1/elders/{id}` | `elder:profile:write` | 修改老人档案（STAFF 限本社区） | 已实现 |
+| `POST` | `/api/v1/elders` | `elder:profile:write` | 新增老人档案（自动生成编号与证件号脱敏校验；上门服务人员账号调用返回 403） | 已实现 |
+| `PUT` | `/api/v1/elders/{id}` | `elder:profile:write` | 修改老人档案（STAFF 限本社区；上门服务人员账号调用返回 403） | 已实现 |
 | `DELETE` | `/api/v1/elders/{id}` | `elder:profile:write` | 逻辑删除老人档案 | 已实现 |
 | `GET` | `/api/v1/elders/export` | `elder:profile:list` | 导出老人档案 CSV（UTF-8 BOM 便于 Excel 打开；复用四角色数据范围；手机号仅输出后四位） | 已实现 |
 
@@ -154,9 +154,9 @@
 | `GET` | `/api/v1/orders` | `order:view` | 分页查询服务订单（按四角色数据范围隔离） | 已实现 |
 | `GET` | `/api/v1/orders/{id}` | `order:view` | 查询订单详情（含派单与执行信息） | 已实现 |
 | `POST` | `/api/v1/orders/{id}/cancel` | `order:cancel` | 取消待审核或待派单订单 | 已实现 |
-| `PUT` | `/api/v1/orders/{id}/review` | `order:review` | 社区工作人员审核通过（`PENDING_DISPATCH`）或驳回（`REVIEW_REJECTED`） | 已实现 |
+| `PUT` | `/api/v1/orders/{id}/review` | `order:review` | 社区工作人员审核通过（`PENDING_DISPATCH`）或驳回（`REVIEW_REJECTED`；上门服务人员账号调用返回 403） | 已实现 |
 | `GET` | `/api/v1/orders/{id}/recommend-staff` | `order:dispatch` | 两阶段“约束筛选 + 排序”推荐候选服务人员及明细打分 | 已实现 |
-| `POST` | `/api/v1/orders/{id}/dispatch` | `order:dispatch` | 人工确认派单或改派（乐观锁占用排班名额） | 已实现 |
+| `POST` | `/api/v1/orders/{id}/dispatch` | `order:dispatch` | 人工确认派单或改派（乐观锁占用排班名额；上门服务人员账号调用返回 403） | 已实现 |
 | `POST` | `/api/v1/orders/{id}/dispatch/accept` | `order:execute` | 服务人员接单（`DISPATCHED` → `ACCEPTED`） | 已实现 |
 | `POST` | `/api/v1/orders/{id}/dispatch/reject` | `order:execute` | 服务人员拒单（释放排班名额并回退 `PENDING_DISPATCH`） | 已实现 |
 | `POST` | `/api/v1/orders/{orderId}/execution/check-in` | `order:execute` | 服务人员上门签到（`ACCEPTED` → `IN_SERVICE`） | 已实现 |

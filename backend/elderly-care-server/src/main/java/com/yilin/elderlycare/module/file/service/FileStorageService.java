@@ -6,6 +6,8 @@ import com.yilin.elderlycare.common.constant.RoleCode;
 import com.yilin.elderlycare.common.exception.BusinessException;
 import com.yilin.elderlycare.module.file.config.FileStorageProperties;
 import com.yilin.elderlycare.module.file.dto.FileUploadResponse;
+import com.yilin.elderlycare.module.file.entity.SysFileUpload;
+import com.yilin.elderlycare.module.file.mapper.SysFileUploadMapper;
 import com.yilin.elderlycare.module.order.entity.ServiceExecutionRecord;
 import com.yilin.elderlycare.module.order.entity.ServiceOrder;
 import com.yilin.elderlycare.module.order.mapper.ServiceExecutionRecordMapper;
@@ -32,11 +34,9 @@ import java.time.format.DateTimeFormatter;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
@@ -56,11 +56,10 @@ public class FileStorageService {
     private static final Pattern UUID_KEY_PATTERN = Pattern.compile("^[0-9a-f]{32}$");
     private static final Pattern DATE_DIR_PATTERN = Pattern.compile("^\\d{8}$");
     private static final DateTimeFormatter DATE_DIR_FMT = DateTimeFormatter.BASIC_ISO_DATE;
-
-    /** 记录尚未绑定订单时的临时上传者 ID，用于上传后签到前的鉴权隔离 */
-    private final Map<String, Long> uploaderMap = new ConcurrentHashMap<>();
+    private static final String BIZ_TYPE_CHECKIN = "EXECUTION_CHECKIN";
 
     private final FileStorageProperties properties;
+    private final SysFileUploadMapper sysFileUploadMapper;
     private final ServiceExecutionRecordMapper executionRecordMapper;
     private final ServiceOrderMapper serviceOrderMapper;
 
@@ -111,7 +110,16 @@ public class FileStorageService {
             throw new BusinessException(ResultCode.INTERNAL_ERROR, "保存上传文件失败");
         }
 
-        uploaderMap.put(fileKey, loginUser.getUserId());
+        // 将文件元数据与上传者归属持久化落库（重启后权限校验依然有效）
+        SysFileUpload uploadRecord = new SysFileUpload();
+        uploadRecord.setFileKey(fileKey);
+        uploadRecord.setUploaderUserId(loginUser.getUserId());
+        uploadRecord.setRelativePath(dateDirName + "/" + fileKey + "." + ext);
+        uploadRecord.setContentType(resolveContentType(ext));
+        uploadRecord.setFileSize((long) bytes.length);
+        uploadRecord.setBizType(BIZ_TYPE_CHECKIN);
+        sysFileUploadMapper.insert(uploadRecord);
+
         return new FileUploadResponse(fileKey);
     }
 
@@ -147,13 +155,39 @@ public class FileStorageService {
     }
 
     /**
-     * 查找已落盘文件的规范路径（供服务端内部校验与安全测试核验落盘边界，绝不透出给 HTTP 响应）
+     * 签到落库时将上传凭证持久化关联至对应服务订单 ID
+     */
+    public void bindFileToOrder(String fileKey, Long orderId) {
+        String normalizedKey = normalizeAndValidateFileKey(fileKey);
+        SysFileUpload record = sysFileUploadMapper.selectOne(
+                new LambdaQueryWrapper<SysFileUpload>()
+                        .eq(SysFileUpload::getFileKey, normalizedKey)
+                        .last("LIMIT 1"));
+        if (record != null) {
+            record.setBizType(BIZ_TYPE_CHECKIN);
+            record.setBizId(orderId);
+            sysFileUploadMapper.updateById(record);
+        }
+    }
+
+    /**
+     * 查找已落盘文件的规范路径（优先走持久化元数据 O(1) 定位，并校验路径边界绝不越出 uploadDir）
      */
     public Path locateStoredFile(String fileKey) {
         if (!StringUtils.hasText(fileKey) || !UUID_KEY_PATTERN.matcher(fileKey).matches()) {
             return null;
         }
         Path uploadRoot = resolveUploadRoot();
+        SysFileUpload uploadRecord = sysFileUploadMapper.selectOne(
+                new LambdaQueryWrapper<SysFileUpload>()
+                        .eq(SysFileUpload::getFileKey, fileKey)
+                        .last("LIMIT 1"));
+        if (uploadRecord != null && StringUtils.hasText(uploadRecord.getRelativePath())) {
+            Path candidate = uploadRoot.resolve(uploadRecord.getRelativePath()).normalize();
+            if (candidate.startsWith(uploadRoot) && Files.isRegularFile(candidate)) {
+                return candidate;
+            }
+        }
         if (!Files.isDirectory(uploadRoot)) {
             return null;
         }
@@ -193,9 +227,12 @@ public class FileStorageService {
                         .last("LIMIT 1"));
 
         if (record == null) {
-            // 尚未关联订单时，仅允许原上传者本人（或 ADMIN）访问，禁止他人探测读取
-            Long uploaderId = uploaderMap.get(fileKey);
-            if (uploaderId != null && Objects.equals(uploaderId, loginUser.getUserId())) {
+            // 尚未关联订单时，依据持久化表 sys_file_upload 校验原上传者本人权限（重启不丢失）
+            SysFileUpload uploadRecord = sysFileUploadMapper.selectOne(
+                    new LambdaQueryWrapper<SysFileUpload>()
+                            .eq(SysFileUpload::getFileKey, fileKey)
+                            .last("LIMIT 1"));
+            if (uploadRecord != null && Objects.equals(uploadRecord.getUploaderUserId(), loginUser.getUserId())) {
                 return;
             }
             throw new BusinessException(ResultCode.FORBIDDEN, "无权查看该服务凭证照片");

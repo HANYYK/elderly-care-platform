@@ -6,6 +6,7 @@ import com.yilin.elderlycare.common.api.PageResult;
 import com.yilin.elderlycare.common.api.ResultCode;
 import com.yilin.elderlycare.common.constant.RoleCode;
 import com.yilin.elderlycare.common.exception.BusinessException;
+import com.yilin.elderlycare.common.security.StaffIdentityGuard;
 import com.yilin.elderlycare.common.util.CsvExportUtils;
 import com.yilin.elderlycare.module.elder.dto.ElderProfileCreateRequest;
 import com.yilin.elderlycare.module.elder.dto.ElderProfileQueryRequest;
@@ -53,6 +54,7 @@ public class ElderProfileService {
 
     private final ElderProfileMapper elderProfileMapper;
     private final CommunityInfoMapper communityInfoMapper;
+    private final StaffIdentityGuard staffIdentityGuard;
 
     public PageResult<ElderProfileVO> pageElders(ElderProfileQueryRequest query, LoginUser loginUser) {
         long safePageNum = Math.max(1L, query.getPageNum());
@@ -184,6 +186,7 @@ public class ElderProfileService {
 
     @Transactional(rollbackFor = Exception.class)
     public Long createElder(ElderProfileCreateRequest request, LoginUser loginUser) {
+        staffIdentityGuard.assertSchedulerOnly(loginUser);
         Long targetCommunityId = resolveCreateCommunityId(request.getCommunityId(), loginUser);
         validateEnumAndIdCard(request.getLivingStatus(), request.getCareLevel(), request.getIdCardMasked());
 
@@ -224,6 +227,7 @@ public class ElderProfileService {
 
     @Transactional(rollbackFor = Exception.class)
     public void updateElder(Long id, ElderProfileUpdateRequest request, LoginUser loginUser) {
+        staffIdentityGuard.assertSchedulerOnly(loginUser);
         ElderProfile existing = findAndCheckCommunityAccess(id, loginUser);
         validateEnumAndIdCard(request.getLivingStatus(), request.getCareLevel(), request.getIdCardMasked());
 

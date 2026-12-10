@@ -1,8 +1,11 @@
 package com.yilin.elderlycare;
 
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.yilin.elderlycare.common.constant.OrderStatus;
+import com.yilin.elderlycare.module.file.entity.SysFileUpload;
+import com.yilin.elderlycare.module.file.mapper.SysFileUploadMapper;
 import com.yilin.elderlycare.module.file.service.FileStorageService;
 import com.yilin.elderlycare.module.order.entity.OrderDispatch;
 import com.yilin.elderlycare.module.order.entity.ServiceOrder;
@@ -63,6 +66,9 @@ class FileUploadSecurityTest {
     private FileStorageService fileStorageService;
 
     @Autowired
+    private SysFileUploadMapper sysFileUploadMapper;
+
+    @Autowired
     private ServiceOrderMapper serviceOrderMapper;
 
     @Autowired
@@ -103,6 +109,22 @@ class FileUploadSecurityTest {
         assertNotNull(storedValid, "上传后的文件应真实落盘");
         createdFiles.add(storedValid);
         assertTrue(storedValid.startsWith(fileStorageService.resolveUploadRoot()), "落盘路径必须在 uploadDir 之内");
+
+        // 校验上传者归属已持久化至 sys_file_upload（非内存态）
+        SysFileUpload savedMeta = sysFileUploadMapper.selectOne(
+                new LambdaQueryWrapper<SysFileUpload>().eq(SysFileUpload::getFileKey, fileKey).last("LIMIT 1"));
+        assertNotNull(savedMeta, "上传记录必须持久化写入 sys_file_upload 表");
+        assertEquals(7L, savedMeta.getUploaderUserId(), "uploader_user_id 应精确记录为 worker01(id=7)");
+        assertFalse(savedMeta.getRelativePath().contains(".."), "相对路径不得包含路径穿越片段");
+
+        // 未绑定订单前：上传者本人可读 200，非上传者(elder02)读 403
+        String elder02Token = loginAndGetToken("elder02", "Yilin@2026");
+        mockMvc.perform(get("/api/v1/files/{key}", fileKey)
+                        .header("Authorization", "Bearer " + worker01Token))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/v1/files/{key}", fileKey)
+                        .header("Authorization", "Bearer " + elder02Token))
+                .andExpect(status().isForbidden());
 
         // 2) 上传 .txt 改名为 .jpg（内容非图片）→ 400
         MockMultipartFile fakeJpg = new MockMultipartFile(
@@ -235,6 +257,12 @@ class FileUploadSecurityTest {
                 .andExpect(jsonPath("$.data.checkInPhotoUrl").value("/api/v1/files/" + fileKey))
                 .andExpect(jsonPath("$.data.checkInLng").value(121.473701))
                 .andExpect(jsonPath("$.data.checkInLat").value(31.230416));
+
+        // 校验签到后 sys_file_upload.biz_id 已持久化回填为该订单 ID
+        SysFileUpload boundMeta = sysFileUploadMapper.selectOne(
+                new LambdaQueryWrapper<SysFileUpload>().eq(SysFileUpload::getFileKey, fileKey).last("LIMIT 1"));
+        assertNotNull(boundMeta);
+        assertEquals(order.getId(), boundMeta.getBizId(), "签到成功后 sys_file_upload.biz_id 应回填为订单 ID");
 
         // 4) 未登录访问 /api/v1/files/{key} → 401
         mockMvc.perform(get("/api/v1/files/{key}", fileKey))

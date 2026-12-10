@@ -105,6 +105,9 @@ public class ExecutionRecordService {
             throw new BusinessException(ResultCode.CONFLICT, "该订单已签到");
         }
 
+        // 同步回填 sys_file_upload.biz_id，持久化文件与订单归属绑定
+        fileStorageService.bindFileToOrder(normalizedPhotoKey, orderId);
+
         order.setOrderStatus(OrderStatus.IN_SERVICE.name());
         int updated = serviceOrderMapper.updateById(order);
         if (updated == 0) {

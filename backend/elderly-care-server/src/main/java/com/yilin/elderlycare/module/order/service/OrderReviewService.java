@@ -4,6 +4,7 @@ import com.yilin.elderlycare.common.api.ResultCode;
 import com.yilin.elderlycare.common.constant.OrderStatus;
 import com.yilin.elderlycare.common.constant.RoleCode;
 import com.yilin.elderlycare.common.exception.BusinessException;
+import com.yilin.elderlycare.common.security.StaffIdentityGuard;
 import com.yilin.elderlycare.module.order.dto.ReviewRequest;
 import com.yilin.elderlycare.module.order.entity.ServiceOrder;
 import com.yilin.elderlycare.module.order.mapper.ServiceOrderMapper;
@@ -24,9 +25,11 @@ import java.util.Objects;
 public class OrderReviewService {
 
     private final ServiceOrderMapper serviceOrderMapper;
+    private final StaffIdentityGuard staffIdentityGuard;
 
     @Transactional(rollbackFor = Exception.class)
     public void reviewOrder(Long orderId, ReviewRequest request, LoginUser loginUser) {
+        staffIdentityGuard.assertSchedulerOnly(loginUser);
         ServiceOrder order = serviceOrderMapper.selectById(orderId);
         if (order == null) {
             throw new BusinessException(ResultCode.NOT_FOUND, "服务订单不存在");

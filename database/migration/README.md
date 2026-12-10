@@ -1,10 +1,16 @@
 # 数据库迁移目录说明
 
-本目录用于管理第一阶段基线建立之后的增量数据库结构变更（DDL）与种子数据补丁。
+本目录用于管理第一阶段基线建表（`database/schema.sql`，21 张核心表）之后的增量数据库结构变更（DDL）与种子数据补丁。
 
-## 命名规范
-- 采用顺序版本号命名：`V{序号}__{简短英文描述}.sql`，例如：
-  - `V1__init_stage1_baseline.sql`：第一阶段基线说明占位
-  - `V2__add_service_order_indexes.sql`：第二阶段索引补充
-  - `V3__add_execution_proof_columns.sql`：为 `service_execution_record` 增加 `check_in_photo_url`、`check_in_lng`、`check_in_lat` 三个上门签到凭证字段（默认 `NULL`）
-- 严禁直接修改已发布的迁移文件；所有字段新增必须提供明确 `COMMENT` 和默认值。
+## 命名与演进规范
+- 采用顺序版本号命名：`V{序号}__{简短英文描述}.sql`。
+- 严禁直接修改已发布的迁移文件与 `database/schema.sql` 既有 21 张表结构；所有新增表/字段必须提供明确 `COMMENT` 和默认值。
+
+## 迁移版本台账
+
+| 版本号 | 脚本文件 | 当前状态 | 变更内容与说明 |
+| --- | --- | --- | --- |
+| `V1` | `V1__init_stage1_baseline.sql` | 已应用（基线占位） | 第一阶段 21 张核心业务表由 `database/schema.sql` 一次性建立，`V1` 仅作基线版本锚点 |
+| `V2` | `V2__add_service_order_indexes.sql` | **预留跳号（未执行）** | 原规划用于第二阶段补充订单多维复合索引；实际实施时相关索引（`idx_order_community_status`、`idx_order_elder_status`、`idx_order_appt_date` 等）已直接纳入 `database/schema.sql` 一次性建齐，故保留 `V2` 版本号未生成空脚本，从 `V3` 起继续递增 |
+| `V3` | `V3__add_execution_proof_columns.sql` | 已应用 | 为 `service_execution_record` 新增 `check_in_photo_url`、`check_in_lng`、`check_in_lat` 三个上门签到凭证字段（默认 `NULL`） |
+| `V4` | `V4__add_sys_file_upload_table.sql` | 已应用 | 新增第 22 张表 `sys_file_upload`，将文件上传元数据、相对存储路径及上传者用户归属持久化落库，替代单机内存映射 |

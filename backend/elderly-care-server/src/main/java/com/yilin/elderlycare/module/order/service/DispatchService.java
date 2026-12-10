@@ -5,6 +5,7 @@ import com.yilin.elderlycare.common.api.ResultCode;
 import com.yilin.elderlycare.common.constant.OrderStatus;
 import com.yilin.elderlycare.common.constant.RoleCode;
 import com.yilin.elderlycare.common.exception.BusinessException;
+import com.yilin.elderlycare.common.security.StaffIdentityGuard;
 import com.yilin.elderlycare.module.order.dto.DispatchRejectRequest;
 import com.yilin.elderlycare.module.order.dto.DispatchRequest;
 import com.yilin.elderlycare.module.order.dto.DispatchResultVO;
@@ -47,9 +48,11 @@ public class DispatchService {
     private final ServiceSkillMapper serviceSkillMapper;
     private final StaffSkillRelMapper staffSkillRelMapper;
     private final StaffRecommendService staffRecommendService;
+    private final StaffIdentityGuard staffIdentityGuard;
 
     @Transactional(rollbackFor = Exception.class)
     public DispatchResultVO dispatchOrder(Long orderId, DispatchRequest request, LoginUser loginUser) {
+        staffIdentityGuard.assertSchedulerOnly(loginUser);
         ServiceOrder order = serviceOrderMapper.selectById(orderId);
         if (order == null) {
             throw new BusinessException(ResultCode.NOT_FOUND, "服务订单不存在");

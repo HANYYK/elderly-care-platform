@@ -62,3 +62,6 @@ app:
     review-timeout-cron: ${APP_SCHEDULE_REVIEW_TIMEOUT_CRON:0 */10 * * * ?}
     dispatch-timeout-cron: ${APP_SCHEDULE_DISPATCH_TIMEOUT_CRON:0 */10 * * * ?}
     expired-schedule-cron: ${APP_SCHEDULE_EXPIRED_SCHEDULE_CRON:0 0 2 * * ?}
+  security:
+    # 是否隔离上门服务人员与社区社工的调度/建档写权限（默认开启，置 false 可快速回退）
+    segregate-worker-permissions: ${APP_SECURITY_SEGREGATE_WORKER_PERMISSIONS:true}
