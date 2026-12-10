@@ -1459,6 +1459,78 @@ handler_user_id, handled_at, handle_result, resolved_at
 
 ---
 
+## 缺陷修复任务（31）：管理端整页横向滚动，侧栏跟着横移
+
+```text
+【先粘贴任务 0 的全部约束】
+
+本任务只修布局溢出缺陷，不改任何业务逻辑、不改路由、不改菜单结构、不动移动端。
+
+【复现路径，先自己复现再改】
+1. 启动 admin-web，用 admin 登录
+2. 进入"订单管理"（表格列较多的页面），把浏览器窗口宽度缩到 1200px 左右
+3. 现象：页面底部出现横向滚动条；拖动它时，**左侧导航栏跟着一起横向移动**
+4. 进入"老人档案""服务人员"等列表页，现象相同
+
+【根因，已定位，不要重新猜】
+- `.admin-shell`（MainLayout.vue 第 389 行附近）使用 `min-height: 100vh` 且没有 overflow 约束
+- `.admin-main`（第 622 行附近）只有 `flex: 1` 与 padding，**没有 overflow-x / overflow-y**
+- 因此内容（宽表格）溢出后没有被裁剪，溢出量传导到 body，导致整页横向滚动；而 `.admin-sidebar` 是普通 flex 子项、不是 fixed/sticky，于是跟着横移
+
+【修法：按下面的值改，不要另设计一套】
+.admin-shell {
+  display: flex;
+  height: 100vh;          /* 原 min-height: 100vh 改为固定高度 */
+  overflow: hidden;       /* 新增：整页不滚动 */
+  background-color: var(--yilin-bg);
+}
+
+.admin-workspace {
+  flex: 1;
+  min-width: 0;           /* 已有，保留 */
+  display: flex;
+  flex-direction: column;
+  height: 100vh;          /* 新增 */
+  overflow: hidden;       /* 新增 */
+}
+
+.admin-main {
+  flex: 1;
+  min-width: 0;           /* 新增 */
+  overflow-y: auto;       /* 新增：内容区纵向自滚 */
+  overflow-x: auto;       /* 新增：横向滚动限制在内容区内 */
+  padding: 20px 24px;
+  box-sizing: border-box;
+}
+
+【必须一并检查的三处副作用，改完逐项确认】
+1. **吸顶失效**：改成内容区内部滚动后，原先依赖 window 滚动的 `position: sticky`（顶栏、表头、工具栏）可能失效。若 `.admin-header` 需要始终可见，把它保持在 `.admin-workspace` 的固定区域（不要放进 `.admin-main` 内），或在 `.admin-main` 内用 `position: sticky; top: 0; z-index: 2` 并确认父级没有 `overflow: hidden` 阻断
+2. **双滚动条**：改完后如果内容区出现"外层一个、内层一个"两条纵向滚动条，说明某层多加了 overflow，逐层排查 `.admin-shell` / `.admin-workspace` / `.admin-main`
+3. **高度塌陷**：`height: 100vh` 后，空数据页面（如空列表）必须仍然撑满可视区、背景色连续，不能出现下方留白露出 body 底色
+
+【逐页验证清单，不能只看一个页面】
+依次打开并确认「无整页横向滚动、侧栏不动、无双重滚动条、无高度塌陷」：
+运营看板、老人档案、服务项目、服务人员、技能字典、排班管理、订单管理、待办服务、应急事件、操作日志、角色权限、用户管理、个人资料
+另需检查三类浮层：订单详情抽屉、推荐派单抽屉、新增/编辑弹窗（浮层不能因父级 overflow 被裁剪或错位）
+
+【验收标准】
+1. 窗口缩到 1024px，打开订单管理，横向滚动条只出现在内容区（`.admin-main` 内）
+2. 拖动该滚动条时，左侧导航栏位置完全不动
+3. 侧边栏折叠（点顶部收起按钮）到 64px 后，上述行为仍成立
+4. 打开任一新增弹窗，弹窗完整显示、不被裁切、垂直居中
+5. 18 个管理端页面逐一目视检查通过
+
+【不要做】
+- 不要改移动端 `MobileLayout`（它的滚动是正常行为）
+- 不要顺手调整配色、字号、间距、图标
+- 不要为了"更容易修"去改 DOM 层级或删掉 header 区域
+- 不要给 `.admin-main` 加 `overflow: hidden`（那会把宽表格直接裁掉，用户看不到后面的列）
+
+完成后报告：改了哪几处 CSS、18 个页面的检查结果、是否出现 sticky 失效及如何处理。
+```
+
+---
+
 ## 执行顺序与验收节奏
 
 | 顺序 | 任务 | 产出验收 | 建议 |
