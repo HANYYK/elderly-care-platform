@@ -1531,6 +1531,84 @@ handler_user_id, handled_at, handle_result, resolved_at
 
 ---
 
+## 任务 32：管理端视觉统一与看板升级（组件化 + 刻度 + 首屏）
+
+```text
+【先粘贴任务 0 的全部约束】
+
+**前置条件：任务 31（整页横向滚动修复）已完成并验收通过。** 本任务在同一批文件上改样式，若 31 未做，滚动缺陷会被互相掩盖。
+
+本任务只做视觉与结构统一，**不改任何业务逻辑、不改接口调用、不改路由与菜单、不改表格字段与列**。移动端完全不动。
+
+【背景：现状与要解决的问题】
+- 管理端 18 个页面里，列表页结构高度相似但**靠复制粘贴维持**：同为容器，一处写 `<section class="toolbar-card yilin-card">`、一处写 `<div class="yilin-card toolbar-card">`；搜索框宽度一处 220px、一处 230px，全部硬编码在模板里
+- 已有主题变量（theme.css 的 `--yilin-*`）但缺少间距与字号刻度，页面内大量写死 `padding: 20px 24px`、`font-size: 13px`
+- 运营看板是答辩演示第一屏，但目前视觉平实，缺少层次
+
+【步骤 1：抽三个最小公共组件】
+在 frontend/admin-web/src/components/ 下新建（若目录不存在则创建）：
+
+1. `PageContainer.vue`
+   - 作用：页面最外层容器，统一内边距与区块间距
+   - props：`title?: string`（页面标题，可选）、`description?: string`（副标题，可选）
+   - 默认插槽放内容；有 title 时渲染统一的标题区（标题 + 副标题 + 右侧操作插槽 `actions`）
+   - 内部只用现有 CSS 变量，不要新造视觉风格
+
+2. `FilterCard.vue`
+   - 作用：列表页顶部筛选卡
+   - 默认插槽放筛选控件；具名插槽 `actions` 放右侧按钮组
+   - 统一：控件高度 32px、标签与控件间距、按钮组右对齐、窄屏时自动换行（`flex-wrap: wrap`）
+
+3. `DataTableCard.vue`
+   - 作用：列表页表格卡，封装 el-table 与分页
+   - props：`loading: boolean`、`total: number`、`pageNum: number`、`pageSize: number`、`emptyText?: string`
+   - emits：`update:pageNum`、`update:pageSize`
+   - 默认插槽放 el-table-column；内部统一：loading 骨架、空态文案、分页器位置（右对齐）、表格高度自适应
+   - **只封装结构与样式，不封装业务**：不要接管数据请求、不要内置筛选逻辑
+
+【组件抽象的红线】
+- 三个组件加起来不超过 300 行，做不成就说明抽象过度，退回只做 PageContainer
+- 不要为"通用性"加一堆用不上的 props
+- 不要改造 el-table 的行为（排序、选择、展开行保持原样）
+
+【步骤 2：统一间距与字号刻度】
+1. 在 frontend/admin-web/src/styles/theme.css 的 `:root` 中补充刻度变量（数值按现有页面实际使用归纳，不要凭空定一套）：
+   --yilin-space-1: 4px;  --yilin-space-2: 8px;  --yilin-space-3: 12px;
+   --yilin-space-4: 16px; --yilin-space-5: 24px; --yilin-space-6: 32px;
+   --yilin-font-xs: 12px; --yilin-font-sm: 13px; --yilin-font-base: 14px;
+   --yilin-font-lg: 16px; --yilin-font-xl: 20px;
+   --yilin-radius-sm: 6px; --yilin-radius-md: 10px; --yilin-radius-lg: 14px;
+2. 把 18 个页面里写死的 padding / margin / font-size / border-radius **替换为上述变量**（同类值统一映射，不要逐个改数值造成视觉跳变）
+3. **不要改**：侧栏 220px/64px、顶栏 60px、表格行高、按钮尺寸——这些是布局骨架，改了会连带影响任务 31 的滚动行为
+
+【步骤 3：运营看板视觉升级（只改 DashboardView.vue）】
+1. KPI 卡：加图标、数值层级（数值 28px 加粗、标签 13px 次要色）、卡片微阴影与 1px 边框，四张卡保持等高
+2. 数值变化用 CSS transition 做轻量过渡，**不要引入 countUp、animate.css 等任何新依赖**
+3. 图表统一配色：主色 `#0f766e` 系，辅助色从现有 `--el-color-primary-light-*` 取，不要出现默认 ECharts 蓝
+4. 图表开启 `animation` 与 `grid` 内边距调整，坐标轴文字统一 12px 次要色
+5. 待办列表：状态用色标区分（待审核橙、待派单蓝），条目 hover 有背景变化
+6. 保持现有数据结构与接口调用不变，只改模板与样式
+
+【验收：必须逐项做，不能只看首页】
+1. `npm run typecheck` 与 `npm run build` 均通过
+2. 18 个管理端页面逐一打开，确认：无控制台报错、无双重滚动条、无元素错位、筛选卡与表格卡间距一致、空数据页面布局不塌陷
+3. 侧边栏折叠到 64px 后，页面内容不错位
+4. 打开订单详情抽屉、推荐派单抽屉、新增/编辑弹窗，确认浮层不被裁切
+5. 运营看板截图（1440×900）与改造前对比，说明提升了哪几点
+
+【不要做】
+- 不改任何业务字段、表格列、表单项、按钮文案
+- 不改路由、菜单名称与顺序
+- 不改移动端 frontend/mobile-web
+- 不引入任何 npm 依赖（含图标库、动画库、图表封装库）
+- 不重写页面逻辑，不"顺手优化"接口调用
+
+【交付报告】
+新建了哪些组件、哪些页面替换了容器、刻度变量替换了多少处硬编码、看板改了哪几点、18 个页面检查结果、typecheck/build 结果。
+```
+
+---
+
 ## 执行顺序与验收节奏
 
 | 顺序 | 任务 | 产出验收 | 建议 |
@@ -1556,6 +1634,8 @@ handler_user_id, handled_at, handle_result, resolved_at
 | 28 | 服务凭证 | 上传 + 拍照签到 + 安全测试 | 依赖 27 |
 | 29 | 超时定时任务 | 3 个任务 + 幂等测试 | 可独立做 |
 | 30 | 权限收口 | 3 处接口校验 + 正反向测试 | 补设计缺陷，**改动小收益实** |
+| 31 | 滚动缺陷修复 | 三段 CSS + 18 页验证 | **先做这个**，再动视觉 |
+| 32 | 视觉统一与看板 | 3 组件 + 刻度变量 + 看板 | 改完需重拍截图 v2 |
 
 > 任务 1–16 是主线。**任务 17–24 是补充包**（审计日志、改密、并发一致性、消融极端场景、论文图表、覆盖率、数据导出、容器化），主线跑完再按性价比选修，不必全做。
 > 补充包里 **任务 20 必须在任务 21 之前做**（先重跑消融得到新 CSV，再出图）。
