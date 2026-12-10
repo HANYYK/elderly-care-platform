@@ -5,8 +5,14 @@ import com.yilin.elderlycare.common.api.ResultCode;
 import com.yilin.elderlycare.common.constant.OrderStatus;
 import com.yilin.elderlycare.common.constant.RoleCode;
 import com.yilin.elderlycare.common.exception.BusinessException;
+import com.yilin.elderlycare.module.elder.entity.ElderProfile;
+import com.yilin.elderlycare.module.elder.entity.FamilyRelation;
+import com.yilin.elderlycare.module.elder.mapper.ElderProfileMapper;
+import com.yilin.elderlycare.module.elder.mapper.FamilyRelationMapper;
 import com.yilin.elderlycare.module.file.service.FileStorageService;
 import com.yilin.elderlycare.module.order.dto.CheckInRequest;
+import com.yilin.elderlycare.module.order.dto.DepartRequest;
+import com.yilin.elderlycare.module.order.dto.DepartResultVO;
 import com.yilin.elderlycare.module.order.dto.ExecutionRecordVO;
 import com.yilin.elderlycare.module.order.dto.SubmitExecutionRequest;
 import com.yilin.elderlycare.module.order.entity.OrderDispatch;
@@ -17,10 +23,13 @@ import com.yilin.elderlycare.module.order.mapper.ServiceExecutionRecordMapper;
 import com.yilin.elderlycare.module.order.mapper.ServiceOrderMapper;
 import com.yilin.elderlycare.module.staff.entity.ServiceStaff;
 import com.yilin.elderlycare.module.staff.mapper.ServiceStaffMapper;
+import com.yilin.elderlycare.module.system.entity.SysNotification;
 import com.yilin.elderlycare.module.system.entity.SysUser;
+import com.yilin.elderlycare.module.system.mapper.SysNotificationMapper;
 import com.yilin.elderlycare.module.system.mapper.SysUserMapper;
 import com.yilin.elderlycare.security.LoginUser;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -29,12 +38,19 @@ import org.springframework.util.StringUtils;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 
 /**
- * 服务执行记录业务服务（上门签到、完工提交与执行详情查询）
+ * 服务执行记录业务服务（出发留痕、上门签到、完工提交与执行详情查询）
+ * <p>
+ * 合规说明：行踪轨迹属敏感个人信息，本服务仅记录订单执行期间的“出发”与“到达签到”两个离散工作节点，
+ * 不采集服务中与下班后位置，不存储轨迹点序列；所有经纬度均允许为空。
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class ExecutionRecordService {
@@ -43,13 +59,58 @@ public class ExecutionRecordService {
     private static final BigDecimal LNG_MAX = new BigDecimal("180");
     private static final BigDecimal LAT_MIN = new BigDecimal("-90");
     private static final BigDecimal LAT_MAX = new BigDecimal("90");
+    public static final String DEPART_NOTIFY_TITLE = "服务人员已出发";
+    public static final String DEPART_NOTIFY_CONTENT = "服务人员已出发前往，请留意上门服务";
+    public static final String ARRIVE_NOTIFY_TITLE = "服务人员已到达";
+    public static final String ARRIVE_NOTIFY_CONTENT = "服务人员已到达，即将开始服务";
 
     private final ServiceOrderMapper serviceOrderMapper;
     private final OrderDispatchMapper orderDispatchMapper;
     private final ServiceExecutionRecordMapper executionRecordMapper;
     private final ServiceStaffMapper serviceStaffMapper;
+    private final ElderProfileMapper elderProfileMapper;
+    private final FamilyRelationMapper familyRelationMapper;
+    private final SysNotificationMapper sysNotificationMapper;
     private final SysUserMapper sysUserMapper;
     private final FileStorageService fileStorageService;
+
+    /**
+     * 服务人员出发留痕（幂等）：仅在 ACCEPTED 状态下由被指派人员触发，记录出发时间与可选坐标并通知老人/家属
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public DepartResultVO departOrder(Long orderId, DepartRequest request, LoginUser loginUser) {
+        ServiceOrder order = serviceOrderMapper.selectById(orderId);
+        if (order == null) {
+            throw new BusinessException(ResultCode.NOT_FOUND, "服务订单不存在");
+        }
+        if (!OrderStatus.ACCEPTED.name().equals(order.getOrderStatus())) {
+            throw new BusinessException(ResultCode.CONFLICT, "订单未接单，无法出发");
+        }
+
+        OrderDispatch acceptedDispatch = findAcceptedDispatch(orderId);
+        checkExecutorPermission(order, acceptedDispatch.getStaffId(), loginUser);
+
+        BigDecimal lng = request != null ? request.getLng() : null;
+        BigDecimal lat = request != null ? request.getLat() : null;
+        validateCoordinates(lng, lat);
+
+        // 幂等处理：已记录出发时间则直接返回原值，不重复更新、不重发通知
+        if (order.getDepartTime() != null) {
+            return buildDepartResult(order);
+        }
+
+        // 截断至秒与 MySQL DATETIME 精度对齐，保证首次响应与幂等重试返回值完全一致
+        order.setDepartTime(LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS));
+        order.setDepartLng(lng);
+        order.setDepartLat(lat);
+        int updated = serviceOrderMapper.updateById(order);
+        if (updated == 0) {
+            throw new BusinessException(ResultCode.CONFLICT, "订单状态已变更，请刷新后重试");
+        }
+
+        pushOrderProgressNotifications(order, DEPART_NOTIFY_TITLE, DEPART_NOTIFY_CONTENT);
+        return buildDepartResult(order);
+    }
 
     @Transactional(rollbackFor = Exception.class)
     public ExecutionRecordVO checkIn(Long orderId, CheckInRequest request, LoginUser loginUser) {
@@ -70,16 +131,7 @@ public class ExecutionRecordService {
             throw new BusinessException(ResultCode.CONFLICT, "订单未接单，不能签到");
         }
 
-        OrderDispatch acceptedDispatch = orderDispatchMapper.selectOne(
-                new LambdaQueryWrapper<OrderDispatch>()
-                        .eq(OrderDispatch::getOrderId, orderId)
-                        .eq(OrderDispatch::getDispatchStatus, "ACCEPTED")
-                        .orderByDesc(OrderDispatch::getId)
-                        .last("LIMIT 1"));
-        if (acceptedDispatch == null) {
-            throw new BusinessException(ResultCode.CONFLICT, "未找到已确认接单的派单记录");
-        }
-
+        OrderDispatch acceptedDispatch = findAcceptedDispatch(orderId);
         checkExecutorPermission(order, acceptedDispatch.getStaffId(), loginUser);
 
         // 校验服务签到凭证：照片必填，经纬度可选但须在合法范围内（不做地理围栏比对）
@@ -112,6 +164,11 @@ public class ExecutionRecordService {
         int updated = serviceOrderMapper.updateById(order);
         if (updated == 0) {
             throw new BusinessException(ResultCode.CONFLICT, "订单状态已变更，请刷新后重试");
+        }
+
+        // 若该订单已记录出发，则在签到后向老人及已审批家属推送“已到达”通知（异常隔离不回滚主流程）
+        if (order.getDepartTime() != null) {
+            pushOrderProgressNotifications(order, ARRIVE_NOTIFY_TITLE, ARRIVE_NOTIFY_CONTENT);
         }
 
         return toVO(record);
@@ -169,7 +226,76 @@ public class ExecutionRecordService {
         return record != null ? toVO(record) : null;
     }
 
-    private void checkExecutorPermission(ServiceOrder order, Long assignedStaffId, LoginUser loginUser) {
+    private OrderDispatch findAcceptedDispatch(Long orderId) {
+        OrderDispatch acceptedDispatch = orderDispatchMapper.selectOne(
+                new LambdaQueryWrapper<OrderDispatch>()
+                        .eq(OrderDispatch::getOrderId, orderId)
+                        .eq(OrderDispatch::getDispatchStatus, "ACCEPTED")
+                        .orderByDesc(OrderDispatch::getId)
+                        .last("LIMIT 1"));
+        if (acceptedDispatch == null) {
+            throw new BusinessException(ResultCode.CONFLICT, "未找到已确认接单的派单记录");
+        }
+        return acceptedDispatch;
+    }
+
+    private DepartResultVO buildDepartResult(ServiceOrder order) {
+        DepartResultVO vo = new DepartResultVO();
+        vo.setOrderId(order.getId());
+        vo.setDepartTime(order.getDepartTime());
+        vo.setDepartLng(order.getDepartLng());
+        vo.setDepartLat(order.getDepartLat());
+        return vo;
+    }
+
+    /**
+     * 向老人账号、全部已审批绑定家属及代下单家属/老人去重推送出发/到达通知；
+     * 通知失败仅记录错误日志，绝不回滚出发/签到留痕主事务。
+     */
+    private void pushOrderProgressNotifications(ServiceOrder order, String title, String content) {
+        try {
+            Set<Long> receiverIds = new LinkedHashSet<>();
+            ElderProfile elder = elderProfileMapper.selectById(order.getElderId());
+            if (elder != null && elder.getUserId() != null) {
+                receiverIds.add(elder.getUserId());
+            }
+
+            List<FamilyRelation> approvedRelations = familyRelationMapper.selectList(
+                    new LambdaQueryWrapper<FamilyRelation>()
+                            .eq(FamilyRelation::getElderId, order.getElderId())
+                            .eq(FamilyRelation::getBindStatus, "APPROVED"));
+            for (FamilyRelation rel : approvedRelations) {
+                if (rel.getFamilyUserId() != null) {
+                    receiverIds.add(rel.getFamilyUserId());
+                }
+            }
+
+            // 家属代下单时下单人也应收到通知（若非社工代建则合并去重）
+            if (order.getRequesterUserId() != null && !receiverIds.contains(order.getRequesterUserId())) {
+                SysUser requester = sysUserMapper.selectById(order.getRequesterUserId());
+                if (requester != null
+                        && (RoleCode.FAMILY.equals(requester.getUserType())
+                        || RoleCode.ELDER.equals(requester.getUserType()))) {
+                    receiverIds.add(requester.getId());
+                }
+            }
+
+            for (Long receiverId : receiverIds) {
+                SysNotification notification = new SysNotification();
+                notification.setReceiverUserId(receiverId);
+                notification.setNotifyType("ORDER");
+                notification.setTitle(title);
+                notification.setContent(content);
+                notification.setBizId(order.getId());
+                notification.setIsRead(0);
+                sysNotificationMapper.insert(notification);
+            }
+        } catch (Exception ex) {
+            log.error("推送订单出发/到达节点通知失败, orderId={}, title={}", order.getId(), title, ex);
+        }
+    }
+
+    public void checkExecutorPermission(ServiceOrder order, Long assignedStaffId, LoginUser loginUser) {
         if (isAdmin(loginUser)) {
             return;
         }
@@ -261,10 +387,10 @@ public class ExecutionRecordService {
 
     private void validateCoordinates(BigDecimal lng, BigDecimal lat) {
         if (lng != null && (lng.compareTo(LNG_MIN) < 0 || lng.compareTo(LNG_MAX) > 0)) {
-            throw new BusinessException(ResultCode.BAD_REQUEST, "签到经度超出合法范围（-180 至 180）");
+            throw new BusinessException(ResultCode.BAD_REQUEST, "经度超出合法范围（-180 至 180）");
         }
         if (lat != null && (lat.compareTo(LAT_MIN) < 0 || lat.compareTo(LAT_MAX) > 0)) {
-            throw new BusinessException(ResultCode.BAD_REQUEST, "签到纬度超出合法范围（-90 至 90）");
+            throw new BusinessException(ResultCode.BAD_REQUEST, "纬度超出合法范围（-90 至 90）");
         }
     }
 

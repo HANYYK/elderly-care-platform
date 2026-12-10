@@ -17,8 +17,10 @@ import com.yilin.elderlycare.module.order.dto.OrderDispatchVO;
 import com.yilin.elderlycare.module.order.dto.OrderQueryRequest;
 import com.yilin.elderlycare.module.order.dto.OrderVO;
 import com.yilin.elderlycare.module.order.entity.OrderDispatch;
+import com.yilin.elderlycare.module.order.entity.ServiceExecutionRecord;
 import com.yilin.elderlycare.module.order.entity.ServiceOrder;
 import com.yilin.elderlycare.module.order.mapper.OrderDispatchMapper;
+import com.yilin.elderlycare.module.order.mapper.ServiceExecutionRecordMapper;
 import com.yilin.elderlycare.module.order.mapper.ServiceOrderMapper;
 import com.yilin.elderlycare.module.serviceitem.entity.ServiceItem;
 import com.yilin.elderlycare.module.serviceitem.mapper.ServiceItemMapper;
@@ -42,6 +44,7 @@ import java.io.OutputStream;
 import java.io.OutputStreamWriter;
 import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -73,6 +76,7 @@ public class ServiceOrderService {
 
     private final ServiceOrderMapper serviceOrderMapper;
     private final OrderDispatchMapper orderDispatchMapper;
+    private final ServiceExecutionRecordMapper executionRecordMapper;
     private final ServiceStaffMapper serviceStaffMapper;
     private final ElderProfileMapper elderProfileMapper;
     private final ServiceItemMapper serviceItemMapper;
@@ -313,6 +317,18 @@ public class ServiceOrderService {
         vo.setReviewedAt(order.getReviewedAt());
         vo.setReviewRemark(order.getReviewRemark());
         vo.setCancelReason(order.getCancelReason());
+        vo.setDepartTime(order.getDepartTime());
+        ServiceExecutionRecord execRecord = executionRecordMapper.selectOne(
+                new LambdaQueryWrapper<ServiceExecutionRecord>()
+                        .eq(ServiceExecutionRecord::getOrderId, id)
+                        .last("LIMIT 1"));
+        LocalDateTime checkInTime = execRecord != null ? execRecord.getCheckInTime() : null;
+        vo.setCheckInTime(checkInTime);
+        if (order.getDepartTime() != null && checkInTime != null) {
+            vo.setTravelMinutes(Math.max(0L, Duration.between(order.getDepartTime(), checkInTime).toMinutes()));
+        } else {
+            vo.setTravelMinutes(null);
+        }
         vo.setVersion(order.getVersion());
         vo.setDispatches(dispatches.stream().map(disp -> {
             OrderDispatchVO dVo = new OrderDispatchVO();

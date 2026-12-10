@@ -1,6 +1,6 @@
 # 颐邻云 —— API 接口设计文档
 
-> **核实说明**：本文档接口清单依据 `backend/elderly-care-server/src/main/java/com/yilin/elderlycare/module/**/controller/*Controller.java` 中真实存在的 `@RequestMapping`、`@GetMapping` / `@PostMapping` / `@PutMapping` / `@PatchMapping` / `@DeleteMapping` 与 `@PreAuthorize` 注解逐条生成，共 **17 个 Controller、79 个已实现接口**。
+> **核实说明**：本文档接口清单依据 `backend/elderly-care-server/src/main/java/com/yilin/elderlycare/module/**/controller/*Controller.java` 中真实存在的 `@RequestMapping`、`@GetMapping` / `@PostMapping` / `@PutMapping` / `@PatchMapping` / `@DeleteMapping` 与 `@PreAuthorize` 注解逐条生成，共 **19 个 Controller、87 个已实现接口**。
 
 ## 1. 通用约定
 
@@ -27,7 +27,7 @@
 
 ---
 
-## 2. 已实现全量接口清单（19 个 Controller，86 个端点）
+## 2. 已实现全量接口清单（19 个 Controller，87 个端点）
 
 ### 2.1 认证模块（`AuthController`，5 个）
 
@@ -146,7 +146,7 @@
 | `DELETE` | `/api/v1/staff/schedules/{id}` | `staff:schedule:write` | 删除无人预约的排班记录 | 已实现 |
 | `POST` | `/api/v1/staff/schedules/batch` | `staff:schedule:write` | 批量生成多日多班次排班 | 已实现 |
 
-### 2.12 服务订单、推荐派单、执行与评价闭环（`OrderController` & `ExecutionRecordController`，16 个）
+### 2.12 服务订单、推荐派单、执行与评价闭环（`OrderController` & `ExecutionRecordController`，17 个）
 
 | 方法 | 路径 | 权限码 | 说明 | 状态 |
 | --- | --- | --- | --- | --- |
@@ -159,7 +159,8 @@
 | `POST` | `/api/v1/orders/{id}/dispatch` | `order:dispatch` | 人工确认派单或改派（乐观锁占用排班名额；上门服务人员账号调用返回 403） | 已实现 |
 | `POST` | `/api/v1/orders/{id}/dispatch/accept` | `order:execute` | 服务人员接单（`DISPATCHED` → `ACCEPTED`） | 已实现 |
 | `POST` | `/api/v1/orders/{id}/dispatch/reject` | `order:execute` | 服务人员拒单（释放排班名额并回退 `PENDING_DISPATCH`） | 已实现 |
-| `POST` | `/api/v1/orders/{orderId}/execution/check-in` | `order:execute` | 服务人员上门签到（`ACCEPTED` → `IN_SERVICE`） | 已实现 |
+| `POST` | `/api/v1/orders/{id}/depart` | `order:execute` | 服务人员出发留痕（`ACCEPTED` 幂等记录 `depart_time` 与可选经纬度，向老人及已审批家属推送出发通知） | 已实现 |
+| `POST` | `/api/v1/orders/{orderId}/execution/check-in` | `order:execute` | 服务人员上门签到（`ACCEPTED` → `IN_SERVICE`；若已出发则推送到达通知并在查询详情时计算路程耗时） | 已实现 |
 | `POST` | `/api/v1/orders/{orderId}/execution/submit` | `order:execute` | 提交服务总结并完工（`IN_SERVICE` → `PENDING_CONFIRM`） | 已实现 |
 | `GET` | `/api/v1/orders/{orderId}/execution` | `order:view` | 查询订单执行过程记录 | 已实现 |
 | `POST` | `/api/v1/orders/{id}/confirm` | `order:confirm` 或 `ROLE_STAFF` | 老人/家属/社区确认服务完工（`PENDING_CONFIRM` → `COMPLETED`） | 已实现 |

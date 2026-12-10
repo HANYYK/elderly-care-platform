@@ -281,9 +281,13 @@ erDiagram
 | `order_status` | `VARCHAR(32)` | DEFAULT `'PENDING_REVIEW'` | 10 阶段生命周期状态 |
 | `reviewer_id` / `reviewed_at` / `review_remark` | `BIGINT` / `DATETIME` / `VARCHAR` | NULL | 审核工作人员 ID、审核时间、审核意见/驳回原因 |
 | `cancel_reason` | `VARCHAR(255)` | NULL | 取消原因 |
+| `depart_time` | `DATETIME` | NULL | 服务人员出发时间（由 `V5` 增量迁移新增，仅记录订单执行期出发工作节点，不存轨迹点） |
+| `depart_lng` | `DECIMAL(10,7)` | NULL | 出发位置经度（范围 `-180` ~ `180`，可选，由 `V5` 增量迁移新增） |
+| `depart_lat` | `DECIMAL(10,7)` | NULL | 出发位置纬度（范围 `-90` ~ `90`，可选，由 `V5` 增量迁移新增） |
 | `version` | `INT` | DEFAULT `0` | 乐观锁版本号 |
 | `create_time` / `update_time` / `deleted` | `DATETIME` / `TINYINT` | 通用审计 | 创建、更新与逻辑删除 |
 - **索引**：`uk_order_no`、`idx_order_community_status(community_id, order_status, deleted)`、`idx_order_appt_slot(community_id, appointment_date, appointment_slot)`、`idx_order_create_time(create_time)`、`idx_order_elder(elder_id, appointment_date)`、`idx_order_requester(requester_user_id)`。
+- **增量迁移与合规说明**：`depart_time`、`depart_lng`、`depart_lat` 三列通过 [V5__add_order_departure_columns.sql](file:///d:/project/graduate/database/migration/V5__add_order_departure_columns.sql) 增量扩展，不改动基线 `schema.sql` 及 `service_execution_record`（保护 `uk_exec_order` 签到唯一约束）；行踪轨迹属敏感个人信息，系统仅记录出发与到达两个离散工作节点，位置字段均允许为空。
 
 #### (18) `order_dispatch` —— 派单记录表
 | 字段名 | 类型 | 约束/默认 | 说明 |
@@ -348,9 +352,9 @@ erDiagram
 
 ---
 
-### 3.6 增量迁移演进表（V3 / V4，不改动基线 `schema.sql`）
+### 3.6 增量迁移演进表（V3 / V4 / V5，不改动基线 `schema.sql`）
 
-基线脚本 `database/schema.sql` 维持 21 张核心业务表不变；`V2` 版本号预留跳号（原计划补充的订单复合索引已在基线建齐，详见 [database/migration/README.md](file:///d:/project/graduate/database/migration/README.md)）；`V3` 扩展了 `service_execution_record` 的 3 个签到凭证字段；`V4`（[V4__add_sys_file_upload_table.sql](file:///d:/project/graduate/database/migration/V4__add_sys_file_upload_table.sql)）新增第 22 张表用于持久化文件上传元数据与上传者归属：
+基线脚本 `database/schema.sql` 维持 21 张核心业务表不变；`V2` 版本号预留跳号（原计划补充的订单复合索引已在基线建齐，详见 [database/migration/README.md](file:///d:/project/graduate/database/migration/README.md)）；`V3` 扩展了 `service_execution_record` 的 3 个签到凭证字段；`V4`（[V4__add_sys_file_upload_table.sql](file:///d:/project/graduate/database/migration/V4__add_sys_file_upload_table.sql)）新增第 22 张表用于持久化文件上传元数据与上传者归属；`V5`（[V5__add_order_departure_columns.sql](file:///d:/project/graduate/database/migration/V5__add_order_departure_columns.sql)）为 `service_order` 扩展了 `depart_time`、`depart_lng`、`depart_lat` 三个出发工作节点留痕字段：
 
 #### (22) `sys_file_upload` —— 服务凭证文件上传记录表（V4 增量表）
 | 字段名 | 类型 | 约束/默认 | 说明 |
@@ -397,7 +401,7 @@ erDiagram
    - `service_order` 与 `order_dispatch` 采用 **1:N** 设计，完整留存拒单/改派轨迹；
    - `service_order` 与 `service_execution_record`、`service_evaluation` 分别通过 `uk_exec_order` 和 `uk_eval_order` 保证 **1:1** 唯一性，杜绝重复完工与刷评价。
 4. **后续扩展策略**：
-   - 严禁破坏基线 `schema.sql` 既有 21 张表结构，所有新增字段与新表均通过 [database/migration/](file:///d:/project/graduate/database/migration/README.md) 按版本台账演进（当前已应用 `V1` 基线占位、`V2` 预留跳号、`V3` 签到凭证字段、`V4` 上传元数据表 `sys_file_upload`）。
+   - 严禁破坏基线 `schema.sql` 既有 21 张表结构，所有新增字段与新表均通过 [database/migration/](file:///d:/project/graduate/database/migration/README.md) 按版本台账演进（当前已应用 `V1` 基线占位、`V2` 预留跳号、`V3` 签到凭证字段、`V4` 上传元数据表 `sys_file_upload`、`V5` 订单出发留痕字段）。
 
 ---
 

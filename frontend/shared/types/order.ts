@@ -47,6 +47,9 @@ export interface OrderDetailVO extends OrderVO {
   reviewedAt: string | null;
   reviewRemark: string | null;
   cancelReason: string | null;
+  departTime?: string | null;
+  checkInTime?: string | null;
+  travelMinutes?: number | null;
   version: number;
   dispatches: OrderDispatchVO[];
 }
@@ -122,6 +125,18 @@ export interface CheckInRequest {
   lng?: number;
   lat?: number;
   remark?: string;
+}
+
+export interface DepartRequest {
+  lng?: number;
+  lat?: number;
+}
+
+export interface DepartResultVO {
+  orderId: number;
+  departTime: string;
+  departLng: number | null;
+  departLat: number | null;
 }
 
 export interface SubmitExecutionRequest {

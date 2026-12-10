@@ -144,7 +144,7 @@ flowchart LR
 | 7 | **服务预约** | `module.order`（`OrderController`，表 `service_order`） | 无（本人/已绑定家属预约、取消已闭环） |
 | 8 | **订单审核** | `module.order`（`OrderController`，表 `service_order`） | 无（通过/驳回流转已闭环） |
 | 9 | **辅助派单** | `module.order`（`OrderController`，表 `order_dispatch`/`staff_schedule`） | 无（两阶段约束筛选+排序推荐、派单/接单/拒单/改派已闭环） |
-| 10 | **服务记录** | `module.order`（`ExecutionRecordController`、`OrderController`，表 `service_execution_record`）+ `module.file`（`FileController`，签到照片存取） | 电子签名（当前为现场拍照 + 经纬度签到 + 文字执行总结 + 签到/完工/确认闭环） |
+| 10 | **服务记录** | `module.order`（`ExecutionRecordController`、`OrderController`，表 `service_execution_record`、`service_order` 出发/到达节点留痕）+ `module.file`（`FileController`，签到照片存取） | 电子签名（当前为出发/到达节点留痕 + 现场拍照与经纬度签到 + 文字执行总结 + 签到/完工/确认闭环） |
 | 11 | **服务评价** | `module.order`（`OrderController`，表 `service_evaluation`） | 无（多维评分、终态 `EVALUATED` 及重算人员 `avg_rating` 已闭环） |
 | 12 | **紧急事件处理** | `module.emergency`（`EmergencyEventController`，表 `emergency_event`）+ `module.system`（`SysNotificationController`，表 `sys_notification`） | 同步通知老人已绑定家属（当前上报后批量通知本社区全部在用 STAFF） |
 | 13 | **数据统计与系统支撑** | `module.auth`（登录/登出/me/改密/资料）+ `module.system`（用户/角色/权限/社区、`/dashboard/overview`、`/dashboard/business` ECharts 运营看板、站内通知中心、`/system/logs` 审计日志查询）+ `module.order`（订单超时兜底任务） | 独立 `/api/v1/analytics/**` 报表导出接口 |

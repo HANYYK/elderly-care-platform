@@ -1,6 +1,8 @@
 import type {
   CheckInRequest,
   ConfirmOrderRequest,
+  DepartRequest,
+  DepartResultVO,
   DispatchRejectRequest,
   ElderProfileVO,
   EvaluationCreateRequest,
@@ -56,6 +58,10 @@ export function acceptDispatchApi(id: number) {
 
 export function rejectDispatchApi(id: number, data: DispatchRejectRequest) {
   return http.post<void>(`/orders/${id}/dispatch/reject`, data);
+}
+
+export function departOrderApi(id: number, data?: DepartRequest) {
+  return http.post<DepartResultVO>(`/orders/${id}/depart`, data ?? {});
 }
 
 export function checkInOrderApi(id: number, data: CheckInRequest) {

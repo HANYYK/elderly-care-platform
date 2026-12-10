@@ -4,6 +4,8 @@ import com.yilin.elderlycare.common.api.PageResult;
 import com.yilin.elderlycare.common.api.Result;
 import com.yilin.elderlycare.common.aspect.OperationLog;
 import com.yilin.elderlycare.module.order.dto.ConfirmRequest;
+import com.yilin.elderlycare.module.order.dto.DepartRequest;
+import com.yilin.elderlycare.module.order.dto.DepartResultVO;
 import com.yilin.elderlycare.module.order.dto.DispatchRejectRequest;
 import com.yilin.elderlycare.module.order.dto.DispatchRequest;
 import com.yilin.elderlycare.module.order.dto.DispatchResultVO;
@@ -18,6 +20,7 @@ import com.yilin.elderlycare.module.order.dto.RecommendStaffVO;
 import com.yilin.elderlycare.module.order.dto.ReviewRequest;
 import com.yilin.elderlycare.module.order.service.DispatchService;
 import com.yilin.elderlycare.module.order.service.EvaluationService;
+import com.yilin.elderlycare.module.order.service.ExecutionRecordService;
 import com.yilin.elderlycare.module.order.service.OrderReviewService;
 import com.yilin.elderlycare.module.order.service.ServiceOrderService;
 import com.yilin.elderlycare.module.order.service.StaffRecommendService;
@@ -53,6 +56,7 @@ public class OrderController {
     private final OrderReviewService orderReviewService;
     private final StaffRecommendService staffRecommendService;
     private final DispatchService dispatchService;
+    private final ExecutionRecordService executionRecordService;
     private final EvaluationService evaluationService;
 
     @Operation(summary = "提交服务预约下单")
@@ -148,6 +152,16 @@ public class OrderController {
                                        @AuthenticationPrincipal LoginUser loginUser) {
         dispatchService.rejectDispatch(id, request, loginUser);
         return Result.success("已拒单并退回待派单队列", null);
+    }
+
+    @Operation(summary = "服务人员出发留痕（仅记录出发工作节点，经纬度可选）")
+    @OperationLog(module = "服务订单", action = "服务人员出发")
+    @PreAuthorize("hasAuthority('order:execute')")
+    @PostMapping("/{id}/depart")
+    public Result<DepartResultVO> departOrder(@PathVariable Long id,
+                                              @RequestBody(required = false) DepartRequest request,
+                                              @AuthenticationPrincipal LoginUser loginUser) {
+        return Result.success("已记录出发信息", executionRecordService.departOrder(id, request, loginUser));
     }
 
     @Operation(summary = "确认服务完成（老人/已绑定家属或本社区工作人员代确认）")

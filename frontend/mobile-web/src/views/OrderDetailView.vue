@@ -50,6 +50,57 @@ const canCancel = computed(() => {
 const canConfirm = computed(() => detail.value?.orderStatus === 'PENDING_CONFIRM');
 const canEvaluate = computed(() => detail.value?.orderStatus === 'COMPLETED');
 
+interface ProgressNode {
+  key: string;
+  label: string;
+  time: string | null;
+  extra?: string;
+  done: boolean;
+}
+
+// 服务进度 6 节点：已接单 → 已出发 → 已到达 → 服务中 → 待确认 → 已完成（无时间则灰显）
+const progressNodes = computed<ProgressNode[]>(() => {
+  const d = detail.value;
+  if (!d) return [];
+  const acceptedDispatch = d.dispatches?.find((item) => item.dispatchStatus === 'ACCEPTED');
+  const acceptedTime = acceptedDispatch?.respondedAt || null;
+  const departTime = d.departTime || null;
+  const checkInTime = d.checkInTime || execution.value?.checkInTime || null;
+  const checkOutTime = execution.value?.checkOutTime || null;
+  const confirmedAt = execution.value?.confirmedAt || null;
+  const st = d.orderStatus;
+
+  const reached = new Set<string>();
+  if (['ACCEPTED', 'IN_SERVICE', 'PENDING_CONFIRM', 'COMPLETED', 'EVALUATED'].includes(st)) {
+    reached.add('ACCEPTED');
+  }
+  if (departTime) {
+    reached.add('DEPARTED');
+  }
+  if (checkInTime || ['IN_SERVICE', 'PENDING_CONFIRM', 'COMPLETED', 'EVALUATED'].includes(st)) {
+    reached.add('ARRIVED');
+    reached.add('IN_SERVICE');
+  }
+  if (['PENDING_CONFIRM', 'COMPLETED', 'EVALUATED'].includes(st)) {
+    reached.add('PENDING_CONFIRM');
+  }
+  if (['COMPLETED', 'EVALUATED'].includes(st)) {
+    reached.add('COMPLETED');
+  }
+
+  const travelExtra =
+    d.travelMinutes !== null && d.travelMinutes !== undefined ? `路程 ${d.travelMinutes} 分钟` : undefined;
+
+  return [
+    { key: 'ACCEPTED', label: '已接单', time: acceptedTime, done: reached.has('ACCEPTED') },
+    { key: 'DEPARTED', label: '已出发', time: departTime, done: reached.has('DEPARTED') },
+    { key: 'ARRIVED', label: '已到达', time: checkInTime, extra: travelExtra, done: reached.has('ARRIVED') },
+    { key: 'IN_SERVICE', label: '服务中', time: checkInTime, done: reached.has('IN_SERVICE') },
+    { key: 'PENDING_CONFIRM', label: '待确认', time: checkOutTime, done: reached.has('PENDING_CONFIRM') },
+    { key: 'COMPLETED', label: '已完成', time: confirmedAt, done: reached.has('COMPLETED') },
+  ];
+});
+
 function revokeCheckInPhoto() {
   if (checkInPhotoBlobUrl.value) {
     URL.revokeObjectURL(checkInPhotoBlobUrl.value);
@@ -160,6 +211,30 @@ onBeforeUnmount(revokeCheckInPhoto);
             {{ OrderStatusLabelMap[detail.orderStatus] ?? detail.orderStatus }}
           </div>
           <div class="status-no">订单编号：{{ detail.orderNo }}</div>
+        </section>
+
+        <section
+          v-if="detail.orderStatus !== 'CANCELLED' && detail.orderStatus !== 'REVIEW_REJECTED'"
+          class="elder-card info-card"
+        >
+          <h2 class="card-heading">服务进度</h2>
+          <ol class="progress-list">
+            <li
+              v-for="node in progressNodes"
+              :key="node.key"
+              class="progress-node"
+              :class="{ 'is-done': node.done }"
+            >
+              <span class="progress-dot" aria-hidden="true" />
+              <div class="progress-body">
+                <div class="progress-head">
+                  <span class="progress-label">{{ node.label }}</span>
+                  <span v-if="node.extra" class="progress-extra">{{ node.extra }}</span>
+                </div>
+                <div class="progress-time">{{ node.time || '暂未到达此节点' }}</div>
+              </div>
+            </li>
+          </ol>
         </section>
 
         <section class="elder-card info-card">
@@ -546,6 +621,94 @@ onBeforeUnmount(revokeCheckInPhoto);
 
 .proof-photo-tip {
   font-size: 0.85rem;
+  color: var(--elder-text-secondary);
+}
+
+.progress-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+}
+
+.progress-node {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+  padding-left: 0.15rem;
+  color: var(--elder-text-muted);
+}
+
+.progress-node:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  left: 0.45rem;
+  top: 1.05rem;
+  bottom: -0.65rem;
+  width: 2px;
+  background-color: #e2e8f0;
+}
+
+.progress-node.is-done:not(:last-child)::after {
+  background-color: #99f6e4;
+}
+
+.progress-dot {
+  width: 0.72rem;
+  height: 0.72rem;
+  margin-top: 0.25rem;
+  border-radius: 50%;
+  background-color: #cbd5e1;
+  flex-shrink: 0;
+  position: relative;
+  z-index: 1;
+}
+
+.progress-node.is-done .progress-dot {
+  background-color: #0f766e;
+}
+
+.progress-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.progress-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.progress-label {
+  font-size: var(--elder-scale-body);
+  font-weight: 600;
+}
+
+.progress-node.is-done .progress-label {
+  color: var(--elder-text-primary);
+}
+
+.progress-extra {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #0f766e;
+  background: #f0fdfa;
+  border: 1px solid #99f6e4;
+  border-radius: 999px;
+  padding: 0.08rem 0.5rem;
+}
+
+.progress-time {
+  margin-top: 0.12rem;
+  font-size: 0.84rem;
+  color: var(--elder-text-muted);
+}
+
+.progress-node.is-done .progress-time {
   color: var(--elder-text-secondary);
 }
 </style>

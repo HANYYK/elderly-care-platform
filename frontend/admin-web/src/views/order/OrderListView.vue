@@ -554,6 +554,15 @@ onMounted(async () => {
             <el-descriptions-item label="上门地址">{{ detailData.serviceAddress }}</el-descriptions-item>
             <el-descriptions-item label="联系电话">{{ detailData.contactPhone }}</el-descriptions-item>
             <el-descriptions-item label="特殊说明">{{ detailData.remark || '无' }}</el-descriptions-item>
+            <el-descriptions-item label="出发时间">{{ detailData.departTime || '-' }}</el-descriptions-item>
+            <el-descriptions-item label="到达时间">{{ detailData.checkInTime || '-' }}</el-descriptions-item>
+            <el-descriptions-item label="路程耗时">
+              {{
+                detailData.travelMinutes !== null && detailData.travelMinutes !== undefined
+                  ? `${detailData.travelMinutes} 分钟`
+                  : '-'
+              }}
+            </el-descriptions-item>
             <el-descriptions-item v-if="detailData.reviewedAt" label="审核信息">
               {{ detailData.reviewerName || '-' }} 于 {{ detailData.reviewedAt }}：
               {{ detailData.reviewRemark || '审核通过' }}

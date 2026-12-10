@@ -20,6 +20,9 @@ public class OrderDetailVO extends OrderVO {
     private LocalDateTime reviewedAt;
     private String reviewRemark;
     private String cancelReason;
+    private LocalDateTime departTime;
+    private LocalDateTime checkInTime;
+    private Long travelMinutes;
     private Integer version;
     private List<OrderDispatchVO> dispatches = Collections.emptyList();
 }

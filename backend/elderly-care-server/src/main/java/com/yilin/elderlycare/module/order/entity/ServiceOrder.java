@@ -66,6 +66,18 @@ public class ServiceOrder extends BaseEntity {
     /** 取消原因 */
     private String cancelReason;
 
+    /**
+     * 服务人员出发时间（合规说明：仅记录订单执行期间“出发”与“到达签到”两个离散工作节点，
+     * 不采集服务中与下班后位置，不存储轨迹点序列；位置字段均允许为空）
+     */
+    private LocalDateTime departTime;
+
+    /** 出发位置经度（可选，-180~180） */
+    private BigDecimal departLng;
+
+    /** 出发位置纬度（可选，-90~90） */
+    private BigDecimal departLat;
+
     /** 乐观锁版本号 */
     @Version
     private Integer version;

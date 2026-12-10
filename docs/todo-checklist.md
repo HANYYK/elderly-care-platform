@@ -26,6 +26,7 @@
 | 任务 31 布局缺陷修复 | 修复 `MainLayout.vue` 整页横向滚动与侧栏跟随横移；18 个管理端页面在 1024px 与侧栏 64px 折叠下零溢出、零双滚动条、零浮层裁切 |
 | 任务 32 视觉统一与看板升级 | 抽离 `PageContainer` / `FilterCard` / `DataTableCard`（共 205 行），`theme.css` 补充 14 个间距/字号/圆角刻度并替换 18 页硬编码，`DashboardView` 升级 KPI 层级、青绿图表配色与待办色标 |
 | E5 截图更新 | 重跑 `capture.mjs` 产出 29/29 张新图，将发生变化的 20 张（管理端 01–18 + 移动端 19、25）替换入 `docs/screenshots/v1-20261209/` 并更新 `INDEX.md` |
+| 任务 33 出发与到达留痕 | 新增 `V5__add_order_departure_columns.sql` 与 `POST /api/v1/orders/{id}/depart`（幂等 + 出发/到达通知），`OrderDetailVO` 动态计算 `travelMinutes`，三端展示改造并通过 `OrderDepartureIntegrationTest` |
 
 | 无需修改 / 已知范围限制 | 原因 |
 |---|---|

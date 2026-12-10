@@ -20,6 +20,7 @@ import { fetchAuthorizedFileBlobUrl, uploadPhotoApi } from '@/api/file';
 import {
   acceptDispatchApi,
   checkInOrderApi,
+  departOrderApi,
   getOrderDetailApi,
   getOrderExecutionApi,
   rejectDispatchApi,
@@ -36,6 +37,8 @@ const photoBlobUrl = ref('');
 
 const checkInPopupVisible = ref(false);
 const checkInSubmitting = ref(false);
+const departSubmitting = ref(false);
+const departGeoHint = ref('');
 const uploaderFiles = ref<UploaderFileListItem[]>([]);
 const checkInPhotoKey = ref('');
 const geoStatus = ref<'idle' | 'locating' | 'ok' | 'unavailable'>('idle');
@@ -62,11 +65,73 @@ const telHref = computed(() => {
   return raw ? `tel:${raw}` : '';
 });
 
+function formatHm(dateTime?: string | null): string {
+  if (!dateTime) return '';
+  const match = dateTime.match(/(\d{2}:\d{2})/);
+  return match ? match[1] : dateTime;
+}
+
+const departTimeHm = computed(() => formatHm(detail.value?.departTime));
+const arriveTimeHm = computed(() => formatHm(detail.value?.checkInTime || execution.value?.checkInTime));
+
+const arrivalSummaryText = computed(() => {
+  if (!arriveTimeHm.value) return '';
+  const mins = detail.value?.travelMinutes;
+  if (mins !== null && mins !== undefined) {
+    return `已到达 ${arriveTimeHm.value} · 路程 ${mins} 分钟`;
+  }
+  return `已到达 ${arriveTimeHm.value}`;
+});
+
+// 仅采集出发单次工作节点坐标，不做后台持续定位或轨迹记录
+function getOneShotLocation(): Promise<{ lng?: number; lat?: number; ok: boolean }> {
+  return new Promise((resolve) => {
+    if (!navigator.geolocation) {
+      resolve({ ok: false });
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        resolve({
+          lng: Number(pos.coords.longitude.toFixed(7)),
+          lat: Number(pos.coords.latitude.toFixed(7)),
+          ok: true,
+        });
+      },
+      () => resolve({ ok: false }),
+      { enableHighAccuracy: true, timeout: 5000, maximumAge: 60000 },
+    );
+  });
+}
+
+async function handleDepart() {
+  if (!detail.value || detail.value.departTime) return;
+  departSubmitting.value = true;
+  departGeoHint.value = '';
+  try {
+    const geo = await getOneShotLocation();
+    const payload = geo.ok ? { lng: geo.lng, lat: geo.lat } : {};
+    const res = await departOrderApi(detail.value.id, payload);
+    detail.value.departTime = res.data.departTime;
+    if (!geo.ok) {
+      departGeoHint.value = '未获取位置，仅记录时间';
+      showSuccessToast('已记录出发（未获取位置，仅记录时间）');
+    } else {
+      showSuccessToast('已记录出发时间与位置');
+    }
+    await loadDetail();
+  } finally {
+    departSubmitting.value = false;
+  }
+}
+
 const timelineActiveStep = computed(() => {
-  if (!execution.value) return 0;
-  if (execution.value.confirmedAt) return 2;
-  if (execution.value.checkOutTime) return 1;
-  return 0;
+  const hasDepart = Boolean(detail.value?.departTime);
+  if (!execution.value) return hasDepart ? 0 : -1;
+  const offset = hasDepart ? 1 : 0;
+  if (execution.value.confirmedAt) return 2 + offset;
+  if (execution.value.checkOutTime) return 1 + offset;
+  return offset;
 });
 
 function revokePhotoBlob() {
@@ -299,21 +364,38 @@ onBeforeUnmount(revokePhotoBlob);
           </div>
 
           <van-empty
-            v-if="!execution"
+            v-if="!execution && !detail.departTime"
             image-size="64"
-            description="尚未开始上门签到，签到后将自动记录服务时间线"
+            description="尚未出发或签到，出发与签到后将自动记录服务时间线"
           />
 
           <template v-else>
+            <div v-if="arrivalSummaryText" class="arrival-summary-pill">
+              <van-icon name="checked" />
+              <span>{{ arrivalSummaryText }}</span>
+            </div>
+
             <van-steps
               direction="vertical"
               :active="timelineActiveStep"
               active-color="#0f766e"
             >
-              <van-step>
-                <div class="step-title">上门签到</div>
+              <van-step v-if="detail.departTime">
+                <div class="step-title">已出发</div>
+                <div class="step-time">{{ detail.departTime }}</div>
+                <div class="step-desc">已通知老人与已绑定家属留意上门服务</div>
+              </van-step>
+
+              <van-step v-if="execution">
+                <div class="step-title">上门签到（已到达）</div>
                 <div class="step-time">{{ execution.checkInTime || '-' }}</div>
                 <div class="step-desc">执行人员：{{ execution.staffName }}</div>
+                <div
+                  v-if="detail.travelMinutes !== null && detail.travelMinutes !== undefined"
+                  class="step-desc"
+                >
+                  路程耗时：<strong>{{ detail.travelMinutes }} 分钟</strong>
+                </div>
                 <div
                   v-if="execution.checkInLng !== null && execution.checkInLng !== undefined && execution.checkInLat !== null && execution.checkInLat !== undefined"
                   class="step-desc"
@@ -334,7 +416,7 @@ onBeforeUnmount(revokePhotoBlob);
                 </div>
               </van-step>
 
-              <van-step>
+              <van-step v-if="execution">
                 <div class="step-title">完工提交</div>
                 <div class="step-time">
                   {{ execution.checkOutTime || '服务进行中，尚未完工提交' }}
@@ -350,7 +432,7 @@ onBeforeUnmount(revokePhotoBlob);
                 </div>
               </van-step>
 
-              <van-step v-if="execution.confirmedAt">
+              <van-step v-if="execution?.confirmedAt">
                 <div class="step-title">用户确认完成</div>
                 <div class="step-time">{{ execution.confirmedAt }}</div>
                 <div v-if="execution.confirmedByName" class="step-desc">
@@ -379,16 +461,43 @@ onBeforeUnmount(revokePhotoBlob);
             </van-button>
           </template>
 
-          <van-button
-            v-else-if="detail.orderStatus === OrderStatus.ACCEPTED"
-            type="primary"
-            size="large"
-            block
-            round
-            @click="openCheckInPopup"
-          >
-            上门签到
-          </van-button>
+          <template v-else-if="detail.orderStatus === OrderStatus.ACCEPTED">
+            <van-button
+              v-if="!detail.departTime"
+              type="primary"
+              size="large"
+              block
+              round
+              class="depart-primary-btn"
+              :loading="departSubmitting"
+              @click="handleDepart"
+            >
+              我已出发
+            </van-button>
+            <van-button
+              v-else
+              type="default"
+              size="large"
+              block
+              round
+              disabled
+              class="depart-primary-btn is-departed"
+            >
+              已出发 {{ departTimeHm }}
+            </van-button>
+            <div v-if="departGeoHint" class="depart-geo-hint">{{ departGeoHint }}</div>
+
+            <van-button
+              :type="detail.departTime ? 'primary' : 'default'"
+              :plain="!detail.departTime"
+              size="large"
+              block
+              round
+              @click="openCheckInPopup"
+            >
+              上门签到
+            </van-button>
+          </template>
 
           <van-button
             v-else-if="detail.orderStatus === OrderStatus.IN_SERVICE"
@@ -705,6 +814,38 @@ onBeforeUnmount(revokePhotoBlob);
 
 .geo-text.warn {
   color: #b45309;
+  font-weight: 600;
+}
+
+.depart-primary-btn {
+  height: 54px;
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+.depart-primary-btn.is-departed {
+  background-color: #f0fdfa;
+  border-color: #99f6e4;
+  color: #0f766e;
+  opacity: 1;
+}
+
+.depart-geo-hint {
+  text-align: center;
+  font-size: 0.86rem;
+  color: #b45309;
+}
+
+.arrival-summary-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.45rem 0.75rem;
+  border-radius: 10px;
+  background-color: #f0fdfa;
+  border: 1px solid #99f6e4;
+  color: #0f766e;
+  font-size: 0.92rem;
   font-weight: 600;
 }
 </style>
