@@ -88,10 +88,10 @@
 
 | 方法 | 路径 | 权限码 | 说明 | 状态 |
 | --- | --- | --- | --- | --- |
-| `GET` | `/api/v1/elders` | `elder:profile:list` | 分页查询老人档案（按 ADMIN/STAFF/ELDER/FAMILY 四级 Data Scope 过滤） | 已实现 |
+| `GET` | `/api/v1/elders` | `elder:profile:list` | 分页查询老人档案（按 ADMIN/DISPATCHER/WORKER/ELDER/FAMILY 五级 Data Scope 过滤） | 已实现 |
 | `GET` | `/api/v1/elders/{id}` | `elder:profile:list` | 查询老人档案详情（含 Data Scope 校验） | 已实现 |
 | `POST` | `/api/v1/elders` | `elder:profile:write` | 新增老人档案（自动生成编号与证件号脱敏校验；上门服务人员账号调用返回 403） | 已实现 |
-| `PUT` | `/api/v1/elders/{id}` | `elder:profile:write` | 修改老人档案（STAFF 限本社区；上门服务人员账号调用返回 403） | 已实现 |
+| `PUT` | `/api/v1/elders/{id}` | `elder:profile:write` | 修改老人档案（DISPATCHER 限本社区；上门服务人员账号调用返回 403） | 已实现 |
 | `DELETE` | `/api/v1/elders/{id}` | `elder:profile:write` | 逻辑删除老人档案 | 已实现 |
 | `GET` | `/api/v1/elders/export` | `elder:profile:list` | 导出老人档案 CSV（UTF-8 BOM 便于 Excel 打开；复用四角色数据范围；手机号仅输出后四位） | 已实现 |
 
@@ -100,7 +100,7 @@
 | 方法 | 路径 | 权限码 | 说明 | 状态 |
 | --- | --- | --- | --- | --- |
 | `POST` | `/api/v1/family-bindings` | `elder:family:apply` | 家属通过 `elderCode` 提交绑定申请（初始 `PENDING`） | 已实现 |
-| `GET` | `/api/v1/family-bindings` | `elder:family:review` | 管理端分页查询绑定申请（STAFF 限本社区、ADMIN 全部） | 已实现 |
+| `GET` | `/api/v1/family-bindings` | `elder:family:review` | 管理端分页查询绑定申请（DISPATCHER 限本社区、ADMIN 全部） | 已实现 |
 | `GET` | `/api/v1/family-bindings/mine` | `elder:family:apply` | 家属查询本人提交的全部绑定记录 | 已实现 |
 | `PUT` | `/api/v1/family-bindings/{id}/review` | `elder:family:review` | 社区审核通过/驳回（驳回必填备注；通过时维护第一联系人唯一性） | 已实现 |
 | `DELETE` | `/api/v1/family-bindings/{id}` | `elder:family:review` 或 `elder:family:apply` | 解除已通过（`APPROVED`）的家属绑定关系 | 已实现 |
@@ -163,7 +163,7 @@
 | `POST` | `/api/v1/orders/{orderId}/execution/check-in` | `order:execute` | 服务人员上门签到（`ACCEPTED` → `IN_SERVICE`；若已出发则推送到达通知并在查询详情时计算路程耗时） | 已实现 |
 | `POST` | `/api/v1/orders/{orderId}/execution/submit` | `order:execute` | 提交服务总结并完工（`IN_SERVICE` → `PENDING_CONFIRM`） | 已实现 |
 | `GET` | `/api/v1/orders/{orderId}/execution` | `order:view` | 查询订单执行过程记录 | 已实现 |
-| `POST` | `/api/v1/orders/{id}/confirm` | `order:confirm` 或 `ROLE_STAFF` | 老人/家属/社区确认服务完工（`PENDING_CONFIRM` → `COMPLETED`） | 已实现 |
+| `POST` | `/api/v1/orders/{id}/confirm` | `order:confirm` 或 `DISPATCHER` | 老人/家属/社区确认服务完工（`PENDING_CONFIRM` → `COMPLETED`） | 已实现 |
 | `POST` | `/api/v1/orders/{id}/evaluation` | `order:evaluate` | 提交多维服务评价（`COMPLETED` → `EVALUATED` 并重算人员 `avg_rating`） | 已实现 |
 | `GET` | `/api/v1/orders/{id}/evaluation` | `order:view` | 查询订单服务评价详情 | 已实现 |
 | `GET` | `/api/v1/orders/export` | `order:view` | 导出订单 CSV（复用四角色数据范围过滤，文件名带日期） | 已实现 |
@@ -172,7 +172,7 @@
 
 | 方法 | 路径 | 权限码 | 说明 | 状态 |
 | --- | --- | --- | --- | --- |
-| `POST` | `/api/v1/emergencies` | `emergency:report` | 上报紧急事件（复用绑定归属校验，批量写入本社区全部 STAFF 站内通知） | 已实现 |
+| `POST` | `/api/v1/emergencies` | `emergency:report` | 上报紧急事件（复用绑定归属校验，批量写入本社区全部 DISPATCHER 站内通知） | 已实现 |
 | `GET` | `/api/v1/emergencies` | `emergency:manage` | 管理端分页查询（未结案按 `HIGH` 优先 + 上报时间升序） | 已实现 |
 | `GET` | `/api/v1/emergencies/{id}` | `emergency:manage` | 查询紧急事件详情（限本社区/管理员） | 已实现 |
 | `PUT` | `/api/v1/emergencies/{id}/handle` | `emergency:handle` | 社区受理（`REPORTED`/`DISPATCHED` → `PROCESSING`） | 已实现 |
@@ -185,7 +185,7 @@
 | 方法 | 路径 | 权限码 | 说明 | 状态 |
 | --- | --- | --- | --- | --- |
 | `POST` | `/api/v1/files/upload` | 已登录 | 上传签到照片：扩展名与 `ImageIO` 真实解码格式双白名单（jpg/jpeg/png/webp，禁止 svg）、5MB 上限、服务端 UUID 重命名（不使用客户端文件名）、落盘路径归一化校验；仅返回不可枚举的 `fileKey` | 已实现 |
-| `GET` | `/api/v1/files/{fileKey}` | 已登录 | 读取服务凭证照片：按 `fileKey` 反查执行记录与订单，ADMIN 放行 / 同社区 STAFF / 老人本人 / 已绑定家属方可访问；尚未绑定订单的照片仅原上传者可见 | 已实现 |
+| `GET` | `/api/v1/files/{fileKey}` | 已登录 | 读取服务凭证照片：按 `fileKey` 反查执行记录与订单，ADMIN 放行 / 同社区 DISPATCHER / 老人本人 / 已绑定家属方可访问；尚未绑定订单的照片仅原上传者可见 | 已实现 |
 
 ### 2.15 操作审计日志（`SysOperationLogController`，1 个）
 

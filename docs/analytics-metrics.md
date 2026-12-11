@@ -9,7 +9,7 @@
 | 角色 | 数据范围 | 接口字段差异 | 说明 |
 |---|---|---|---|
 | `ADMIN`（系统管理员） | 全平台（全部未逻辑删除社区） | 返回完整响应体，包含 `communityComparison` | 用于全局监管与跨社区运营横评 |
-| `STAFF`（社区工作人员） | 强制按当前登录账号 `community_id` 在数据库层过滤 | **不返回 `communityComparison` 键**（序列化自动省略） | 防止社区工作人员越权窥探其他社区运营数据 |
+| `DISPATCHER`（社区调度员） | 强制按当前登录账号 `community_id` 在数据库层过滤 | **不返回 `communityComparison` 键**（序列化自动省略） | 防止社区工作人员越权窥探其他社区运营数据 |
 | `ELDER` / `FAMILY` | 无权访问 | 返回 HTTP 403 | 仅限移动用户端履约场景，禁止访问运营看板 |
 
 ---
@@ -36,5 +36,5 @@
 | 7 | `categoryDistribution`（服务类型占比） | 按 `service_item.category` 分组统计有效订单数（`deleted = 0`）并按单量降序排列，映射标准中文标签：`MEAL`（助餐服务）、`CLEANING`（居家保洁）、`BATH`（上门助浴）、`ESCORT`（就医陪诊）、`REHAB`（康复陪伴）、`COMPANION`（关怀陪伴）；无订单时返回空数组 | `service_order`（`service_item_id`、`community_id`、`deleted`）关联 `service_item`（`id`、`category`） | 识别社区老年人高频刚需服务品类，为后续服务项目供给调优与护理员技能培训结构调整提供依据 |
 | 8 | `staffLoadTop`（人员在手负荷 Top 5） | 统计 `order_dispatch` 中 `dispatch_status IN ('PENDING_ACCEPT', 'ACCEPTED')` 且订单与人员均未逻辑删除的在手派单数，按 `staff_id` 分组取前 **5** 名（按单量降序、评分降序），附带 `staffName` 与 `avgRating` | `order_dispatch`（`staff_id`、`dispatch_status`、`deleted`）关联 `service_staff`（`staff_name`、`avg_rating`、`deleted`）与 `service_order`（`community_id`、`deleted`） | 仅统计“待接单”与“已接单”两类占用人员即时精力的在手派单（排除已拒单/改派/取消），用于实时预警护理员工作过载 |
 | 9 | `satisfactionDistribution`（满意度 1–5 分分布） | 按 `service_evaluation.overall_score` 分组统计历史有效评价条数；服务层固定按 `1, 2, 3, 4, 5` 顺序输出 **5 个分值桶**，无评价的分数桶补 `0` | `service_evaluation`（`overall_score`、`deleted`）关联 `service_order`（`community_id`、`deleted`） | 固定 1–5 星全量桶位使柱状图横轴保持标准五星刻度，能够直观看出服务质量是否呈现正向偏态或存在低分异常 |
-| 10 | `communityComparison`（社区运营对比，仅 ADMIN） | 以全部未删除社区为主表，分别独立聚合各社区的总订单数（`orderCount`）、已完成数（`completedCount`）与历史评价平均满意度（`avgSatisfaction`，保留 2 位小数，无评价为 `null`），按订单总数降序排列；**STAFF 角色不返回此字段** | `community_info`（`id`、`community_name`、`deleted`）分别左连接 `service_order` 聚合子查询与 `service_evaluation` 聚合子查询 | 采用“双独立聚合子查询再左连接”避免订单与评价多表直连产生重复计数；仅向平台管理员开放，兼顾跨社区考核与基层数据隔离 |
+| 10 | `communityComparison`（社区运营对比，仅 ADMIN） | 以全部未删除社区为主表，分别独立聚合各社区的总订单数（`orderCount`）、已完成数（`completedCount`）与历史评价平均满意度（`avgSatisfaction`，保留 2 位小数，无评价为 `null`），按订单总数降序排列；**DISPATCHER 角色不返回此字段** | `community_info`（`id`、`community_name`、`deleted`）分别左连接 `service_order` 聚合子查询与 `service_evaluation` 聚合子查询 | 采用“双独立聚合子查询再左连接”避免订单与评价多表直连产生重复计数；仅向平台管理员开放，兼顾跨社区考核与基层数据隔离 |
 | 11 | `pendingPreview`（待办预览列表） | 分别筛选当前未删除的 `PENDING_REVIEW`（待审核）与 `PENDING_DISPATCH`（待派单）订单，各自按 `create_time DESC, id DESC` 取最新 **5** 条，返回 `orderId`、`orderNo`、`elderName`、`serviceItemName`、`createTime` | `service_order` 左连接 `elder_profile`（`name`）与 `service_item`（`item_name`） | 将社区运营人员最关注的两类前置审核/调度待办置于看板首屏，点击可直接携带对应状态参数跳转订单列表处理 |

@@ -5,7 +5,7 @@
 ### 1.1 后端自动化集成测试（JUnit 5 + MockMvc 直连 MySQL 8）
 所有业务集成测试均通过 `@SpringBootTest` + `@AutoConfigureMockMvc` **直连本地真实 MySQL 8（`elderly_care_db`）** 执行，使用 `@Transactional` 在每个测试用例结束后自动回滚，不使用 H2 内存库或对 Mapper 做 Mock 替身。
 
-当前仓库共包含 **21 个集成测试类（64 条活跃用例全部通过）** 与 **2 个 `@Disabled` 离线实验/压测类**（`mvn test` Surefire 汇总为 `Tests run: 65, Failures: 0, Errors: 0, Skipped: 1`）：
+当前仓库共包含 **24 个集成测试类（76 条用例全部通过）** 与 **2 个 `@Disabled` 离线实验/压测类**（`mvn test` Surefire 汇总为 `Tests run: 76, Failures: 0, Errors: 0`）：
 
 | 序号 | 测试类 | 用例数 | 覆盖模块与核心验证点 |
 | --- | --- | ---: | --- |
@@ -20,7 +20,7 @@
 | 9 | `DispatchIntegrationTest` | 3 | 推荐候选人员打分排序、人工派单占排班（乐观锁）、服务人员接单/拒单释放名额与改派 |
 | 10 | `ExecutionIntegrationTest` | 1 | 外勤上门签到（`ACCEPTED`→`IN_SERVICE`）、完工提交（→`PENDING_CONFIRM`）与执行记录查询 |
 | 11 | `ServiceOrderFullLoopTest` | 2 | 预约→审核→派单→接单→签到→提交→用户确认→评价→重算服务人员 `avg_rating` 全闭环 |
-| 12 | `DashboardBusinessIntegrationTest` | 4 | 业务运营看板 KPI、30 日趋势、服务分布、人员负荷、满意度分布与 ADMIN/STAFF 社区隔离 |
+| 12 | `DashboardBusinessIntegrationTest` | 4 | 业务运营看板 KPI、30 日趋势、服务分布、人员负荷、满意度分布与 ADMIN/DISPATCHER 社区隔离 |
 | 13 | `EmergencyIntegrationTest` | 3 | 紧急上报→批量写社区 STAFF 通知→高危优先排序→受理→结案/误报、未填结果 400、跨社区 403、无 DELETE 接口返回 405 |
 | 14 | `NotificationIntegrationTest` | 2 | 站内通知未读计数、联动紧急上报未读递增、单条幂等已读、一键全部已读与越权 403 |
 | 15 | `OperationLogIntegrationTest` | 3 | 操作审计日志只读分页查询、多条件组合筛选（模块/操作人/动作/日期/结果）、非 ADMIN 403 拦截与写方法 405 |

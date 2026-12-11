@@ -96,7 +96,7 @@ erDiagram
 | `gender` | `TINYINT` | DEFAULT `0` | 性别：`0`-未知，`1`-男，`2`-女 |
 | `avatar_url` | `VARCHAR(255)` | NULL | 头像地址 |
 | `community_id` | `BIGINT UNSIGNED` | FK, NULL | 所属社区 ID（`ADMIN` 可为空） |
-| `user_type` | `VARCHAR(20)` | DEFAULT `'ELDER'` | 业务分类：`ADMIN`/`STAFF`/`ELDER`/`FAMILY` |
+| `user_type` | `VARCHAR(20)` | DEFAULT `'ELDER'` | 业务分类：`ADMIN`/`DISPATCHER`/`WORKER`/`ELDER`/`FAMILY` |
 | `status` | `TINYINT` | DEFAULT `1` | 账号状态：`1`-启用，`0`-禁用 |
 | `last_login_time` | `DATETIME` | NULL | 最后登录时间 |
 | `create_time` / `update_time` / `deleted` | `DATETIME` / `TINYINT` | 通用审计 | 创建时间、更新时间、逻辑删除 |
@@ -106,7 +106,7 @@ erDiagram
 | 字段名 | 类型 | 约束/默认 | 说明 |
 | --- | --- | --- | --- |
 | `id` | `BIGINT UNSIGNED` | PK, AI | 角色 ID |
-| `role_code` | `VARCHAR(32)` | NOT NULL, UK | 角色编码：`ADMIN`/`STAFF`/`ELDER`/`FAMILY` |
+| `role_code` | `VARCHAR(32)` | NOT NULL, UK | 角色编码：`ADMIN`/`DISPATCHER`/`WORKER`/`ELDER`/`FAMILY` |
 | `role_name` | `VARCHAR(50)` | NOT NULL | 角色名称 |
 | `data_scope` | `VARCHAR(32)` | DEFAULT `'SELF'` | 数据范围：`ALL`/`COMMUNITY`/`SELF`/`FAMILY_ELDER` |
 | `description` | `VARCHAR(255)` | NULL | 角色职责描述 |
@@ -412,10 +412,10 @@ erDiagram
 | 账号 (`username`) | 角色 (`role_code`) | 所属社区 | 适用端 | 说明 |
 | --- | --- | --- | --- | --- |
 | `admin` | `ADMIN` | 全平台 (`NULL`) | 管理后台 | 拥有全部系统管理与全平台运营监管权限 |
-| `staff01` | `STAFF` | 颐邻·阳光社区 | 管理后台 | 社区调度工作人员，拥有阳光社区档案/审核/派单/应急处置权限 |
-| `staff02` | `STAFF` | 颐邻·翠湖社区 | 管理后台 | 翠湖社区工作人员，验证社区 Data Scope 隔离 |
-| `worker01` | `STAFF` | 颐邻·阳光社区 | 移动端/外勤 | 关联 `service_staff` 工号 `STF202601`（赵春梅，6年经验，评分 5.00） |
-| `worker02` | `STAFF` | 颐邻·阳光社区 | 移动端/外勤 | 关联 `service_staff` 工号 `STF202602`（孙建华，4年经验，评分 4.85） |
+| `staff01` | `DISPATCHER` | 颐邻·阳光社区 | 管理后台 | 社区调度工作人员，拥有阳光社区档案/审核/派单/应急处置权限 |
+| `staff02` | `DISPATCHER` | 颐邻·翠湖社区 | 管理后台 | 翠湖社区工作人员，验证社区 Data Scope 隔离 |
+| `worker01` | `WORKER` | 颐邻·阳光社区 | 移动端/外勤 | 关联 `service_staff` 工号 `STF202601`（赵春梅，6年经验，评分 5.00） |
+| `worker02` | `WORKER` | 颐邻·阳光社区 | 移动端/外勤 | 关联 `service_staff` 工号 `STF202602`（孙建华，4年经验，评分 4.85） |
 | `elder01` | `ELDER` | 颐邻·阳光社区 | 移动用户端 | 关联老人档案 `ELD20260001`（周长青） |
 | `elder02` | `ELDER` | 颐邻·翠湖社区 | 移动用户端 | 关联老人档案 `ELD20260002`（吴秀芳） |
 | `family01` | `FAMILY` | 颐邻·阳光社区 | 移动用户端 | 已审核绑定 `ELD20260001`（`APPROVED`），另有一条对 `ELD20260003` 的 `PENDING` 待审绑定 |
