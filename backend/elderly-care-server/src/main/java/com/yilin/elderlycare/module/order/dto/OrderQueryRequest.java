@@ -24,6 +24,6 @@ public class OrderQueryRequest {
 
     private Long communityId;
 
-    /** 仅对 STAFF 生效：true 时仅返回通过有效派单指派给当前登录服务人员的订单 */
+    /** 仅对 DISPATCHER/WORKER 生效：true 时仅返回通过有效派单指派给当前登录服务人员的订单 */
     private Boolean assignedToMe;
 }

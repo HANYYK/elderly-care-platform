@@ -103,6 +103,7 @@ class AuthAndRbacIntegrationTest {
     void rbacAuthorizationShouldEnforceRoleBoundaries() throws Exception {
         String elderToken = loginAndGetToken("elder01", "Yilin@2026");
         String staffToken = loginAndGetToken("staff01", "Yilin@2026");
+        String workerToken = loginAndGetToken("worker01", "Yilin@2026");
         String adminToken = loginAndGetToken("admin", "Yilin@2026");
 
         // 老人用户无权访问看板与用户管理
@@ -116,7 +117,7 @@ class AuthAndRbacIntegrationTest {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value(403));
 
-        // 社区工作人员可看看板，但无权管理用户账号
+        // 社区调度员(DISPATCHER)可看看板，但无权管理用户账号
         mockMvc.perform(get("/api/v1/dashboard/overview")
                         .header("Authorization", "Bearer " + staffToken))
                 .andExpect(status().isOk())
@@ -125,6 +126,22 @@ class AuthAndRbacIntegrationTest {
 
         mockMvc.perform(get("/api/v1/system/users")
                         .header("Authorization", "Bearer " + staffToken))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(403));
+
+        // 上门服务人员(WORKER)无权访问管理端看板、用户管理与老人档案
+        mockMvc.perform(get("/api/v1/dashboard/overview")
+                        .header("Authorization", "Bearer " + workerToken))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(403));
+
+        mockMvc.perform(get("/api/v1/system/users")
+                        .header("Authorization", "Bearer " + workerToken))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(403));
+
+        mockMvc.perform(get("/api/v1/elders")
+                        .header("Authorization", "Bearer " + workerToken))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value(403));
 
@@ -164,6 +181,25 @@ class AuthAndRbacIntegrationTest {
     void adminShouldPerformUserAndRoleCrudLifecycle() throws Exception {
         String adminToken = loginAndGetToken("admin", "Yilin@2026");
 
+        // 4.0 拒绝旧版 userType = "STAFF"
+        Map<String, Object> legacyUserReq = Map.of(
+                "username", "legacy_staff_01",
+                "password", "Test@2026",
+                "realName", "旧分类测试",
+                "phone", "13800009998",
+                "gender", 1,
+                "communityId", 1L,
+                "userType", "STAFF",
+                "status", 1,
+                "roleIds", List.of(2L)
+        );
+        mockMvc.perform(post("/api/v1/system/users")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(legacyUserReq)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(400));
+
         // 4.1 新增用户
         Map<String, Object> createUserReq = Map.of(
                 "username", "test_user_01",
@@ -172,7 +208,7 @@ class AuthAndRbacIntegrationTest {
                 "phone", "13800009999",
                 "gender", 1,
                 "communityId", 1L,
-                "userType", "STAFF",
+                "userType", "DISPATCHER",
                 "status", 1,
                 "roleIds", List.of(2L)
         );
@@ -198,7 +234,7 @@ class AuthAndRbacIntegrationTest {
                 "phone", "13800008888",
                 "gender", 2,
                 "communityId", 2L,
-                "userType", "STAFF",
+                "userType", "DISPATCHER",
                 "status", 1,
                 "roleIds", List.of(2L)
         );

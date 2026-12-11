@@ -1,12 +1,15 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue';
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus';
-import { Check, CircleCheck, Close, Location, Refresh, View } from '@element-plus/icons-vue';
+import { ArrowDown, CircleCheck, Location, Refresh, View } from '@element-plus/icons-vue';
 import PageContainer from '@/components/PageContainer.vue';
 import DataTableCard from '@/components/DataTableCard.vue';
+import StatusDot from '@/components/StatusDot.vue';
 import {
   ExecStatusLabelMap,
+  formatDateTime,
   OrderStatusLabelMap,
+  OrderStatusToneMap,
   ShiftSlotLabelMap,
   type ExecutionRecordVO,
   type OrderDetailVO,
@@ -69,11 +72,27 @@ async function fetchTasks() {
       pageNum: 1,
       pageSize: 50,
       orderStatus: activeStatus.value,
+      assignedToMe: true,
     });
     taskList.value = res.data.records;
   } finally {
     loading.value = false;
   }
+}
+
+function statusTone(status: string) {
+  return OrderStatusToneMap[status] ?? 'info';
+}
+
+function shiftShortLabel(slot: string): string {
+  if (slot === 'MORNING') return '上午班';
+  if (slot === 'AFTERNOON') return '下午班';
+  if (slot === 'EVENING') return '晚间班';
+  return ShiftSlotLabelMap[slot] ?? slot;
+}
+
+function handleTaskMore(row: OrderVO, cmd: string) {
+  if (cmd === 'reject') openReject(row);
 }
 
 async function handleAccept(row: OrderVO) {
@@ -181,7 +200,11 @@ onMounted(fetchTasks);
 </script>
 
 <template>
-  <PageContainer>
+  <PageContainer title="待办服务" description="处理指派给本人的上门服务派单、签到与完工提交">
+    <template #actions>
+      <el-button :icon="Refresh" @click="fetchTasks">刷新任务</el-button>
+    </template>
+
     <div class="yilin-card header-card">
       <el-tabs v-model="activeStatus" @tab-change="fetchTasks">
         <el-tab-pane
@@ -191,57 +214,79 @@ onMounted(fetchTasks);
           :name="tab.status"
         />
       </el-tabs>
-      <el-button :icon="Refresh" @click="fetchTasks">刷新任务</el-button>
     </div>
 
     <DataTableCard :data="taskList" :loading="loading" :show-pagination="false">
-        <el-table-column prop="orderNo" label="订单编号" min-width="165" />
-        <el-table-column label="老人与联系电话" min-width="140">
+        <el-table-column prop="orderNo" label="订单编号" min-width="155" show-overflow-tooltip>
           <template #default="{ row }">
-            <div class="bold-text">{{ row.elderName }}</div>
-            <div class="sub-text">{{ row.contactPhone }}</div>
+            <span class="mono-code">{{ row.orderNo }}</span>
           </template>
         </el-table-column>
-        <el-table-column prop="serviceItemName" label="服务项目" min-width="150" />
-        <el-table-column label="预约时间" min-width="155">
+        <el-table-column label="老人与联系电话" min-width="145" show-overflow-tooltip>
           <template #default="{ row }">
-            <div>{{ row.appointmentDate }}</div>
-            <div class="sub-text">
-              {{ ShiftSlotLabelMap[row.appointmentSlot] ?? row.appointmentSlot }}
+            <div class="bold-text">{{ row.elderName }}</div>
+            <div class="sub-text num-tabular">{{ row.contactPhone }}</div>
+          </template>
+        </el-table-column>
+        <el-table-column prop="serviceItemName" label="服务项目" min-width="150" show-overflow-tooltip />
+        <el-table-column label="预约时间" min-width="150" show-overflow-tooltip>
+          <template #default="{ row }">
+            <div class="appt-cell">
+              <span class="num-tabular">{{ row.appointmentDate }}</span>
+              <el-tag size="small" type="info" effect="plain">
+                {{ shiftShortLabel(row.appointmentSlot) }}
+              </el-tag>
             </div>
           </template>
         </el-table-column>
         <el-table-column prop="serviceAddress" label="上门服务地址" min-width="200" show-overflow-tooltip />
-        <el-table-column label="当前状态" width="120" align="center">
+        <el-table-column label="当前状态" min-width="115">
           <template #default="{ row }">
-            <el-tag size="small">{{ OrderStatusLabelMap[row.orderStatus] ?? row.orderStatus }}</el-tag>
+            <StatusDot
+              :label="OrderStatusLabelMap[row.orderStatus] ?? row.orderStatus"
+              :tone="statusTone(row.orderStatus)"
+            />
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="215" fixed="right">
+        <el-table-column label="操作" width="205" fixed="right">
           <template #default="{ row }">
-            <el-button link type="primary" :icon="View" @click="openDetail(row)">详情</el-button>
-            <template v-if="row.orderStatus === 'DISPATCHED'">
-              <el-button link type="success" :icon="Check" @click="handleAccept(row)">接单</el-button>
-              <el-button link type="danger" :icon="Close" @click="openReject(row)">拒单</el-button>
-            </template>
-            <el-button
-              v-else-if="row.orderStatus === 'ACCEPTED'"
-              link
-              type="success"
-              :icon="Location"
-              @click="handleCheckIn(row)"
-            >
-              上门签到
-            </el-button>
-            <el-button
-              v-else-if="row.orderStatus === 'IN_SERVICE'"
-              link
-              type="primary"
-              :icon="CircleCheck"
-              @click="openSubmitModal(row)"
-            >
-              完工提交
-            </el-button>
+            <div class="action-links">
+              <el-button link type="primary" :icon="View" @click="openDetail(row)">详情</el-button>
+              <template v-if="row.orderStatus === 'DISPATCHED'">
+                <el-button type="primary" size="small" @click="handleAccept(row)">接单</el-button>
+                <el-dropdown
+                  trigger="click"
+                  @command="(cmd: string) => handleTaskMore(row, cmd)"
+                >
+                  <el-button link type="primary">
+                    更多<el-icon class="el-icon--right"><ArrowDown /></el-icon>
+                  </el-button>
+                  <template #dropdown>
+                    <el-dropdown-menu>
+                      <el-dropdown-item command="reject">拒单</el-dropdown-item>
+                    </el-dropdown-menu>
+                  </template>
+                </el-dropdown>
+              </template>
+              <el-button
+                v-else-if="row.orderStatus === 'ACCEPTED'"
+                link
+                type="primary"
+                :icon="Location"
+                @click="handleCheckIn(row)"
+              >
+                上门签到
+              </el-button>
+              <el-button
+                v-else-if="row.orderStatus === 'IN_SERVICE'"
+                link
+                type="primary"
+                :icon="CircleCheck"
+                @click="openSubmitModal(row)"
+              >
+                完工提交
+              </el-button>
+            </div>
           </template>
         </el-table-column>
     </DataTableCard>
@@ -317,9 +362,14 @@ onMounted(fetchTasks);
               <el-descriptions-item label="执行状态">
                 {{ ExecStatusLabelMap[detailExec.execStatus] || detailExec.execStatus }}
               </el-descriptions-item>
-              <el-descriptions-item label="签到时间">{{ detailExec.checkInTime }}</el-descriptions-item>
+              <el-descriptions-item label="签到时间">
+                <span class="num-tabular">{{ formatDateTime(detailExec.checkInTime) }}</span>
+              </el-descriptions-item>
               <el-descriptions-item v-if="detailExec.checkOutTime" label="签退时间">
-                {{ detailExec.checkOutTime }}（{{ detailExec.serviceMinutes ?? 0 }} 分钟）
+                <span class="num-tabular">{{ formatDateTime(detailExec.checkOutTime) }}</span>（{{
+                  detailExec.serviceMinutes ?? 0
+                }}
+                分钟）
               </el-descriptions-item>
               <el-descriptions-item v-if="detailExec.serviceSummary" label="服务总结">
                 {{ detailExec.serviceSummary }}
@@ -368,5 +418,17 @@ onMounted(fetchTasks);
   margin: 0 0 var(--yilin-space-2);
   font-size: var(--yilin-font-base);
   font-weight: 600;
+}
+
+.appt-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.action-links {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }
 </style>

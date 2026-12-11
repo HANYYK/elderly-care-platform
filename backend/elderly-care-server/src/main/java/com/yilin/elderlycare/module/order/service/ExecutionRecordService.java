@@ -296,10 +296,10 @@ public class ExecutionRecordService {
     }
 
     public void checkExecutorPermission(ServiceOrder order, Long assignedStaffId, LoginUser loginUser) {
-        if (isAdmin(loginUser)) {
-            return;
+        if (loginUser == null || loginUser.getUserId() == null) {
+            throw new BusinessException(ResultCode.UNAUTHORIZED, "未登录或登录状态已失效");
         }
-        Long commId = loginUser != null ? loginUser.getCommunityId() : null;
+        Long commId = loginUser.getCommunityId();
         if (commId == null || !Objects.equals(order.getCommunityId(), commId)) {
             throw new BusinessException(ResultCode.FORBIDDEN, "无权操作其他社区订单执行");
         }
@@ -316,12 +316,37 @@ public class ExecutionRecordService {
         if (isAdmin(loginUser)) {
             return;
         }
-        if (hasRole(loginUser, RoleCode.STAFF)) {
+        if (hasRole(loginUser, RoleCode.DISPATCHER)) {
             Long commId = loginUser != null ? loginUser.getCommunityId() : null;
             if (commId == null || !Objects.equals(order.getCommunityId(), commId)) {
                 throw new BusinessException(ResultCode.FORBIDDEN, "无权查看其他社区订单执行记录");
             }
             return;
+        }
+        if (hasRole(loginUser, RoleCode.WORKER)) {
+            ServiceStaff selfStaff = serviceStaffMapper.selectOne(
+                    new LambdaQueryWrapper<ServiceStaff>()
+                            .eq(ServiceStaff::getUserId, loginUser.getUserId())
+                            .last("LIMIT 1"));
+            if (selfStaff == null) {
+                throw new BusinessException(ResultCode.FORBIDDEN, "无权查看执行记录");
+            }
+            long execCount = executionRecordMapper.selectCount(
+                    new LambdaQueryWrapper<ServiceExecutionRecord>()
+                            .eq(ServiceExecutionRecord::getOrderId, order.getId())
+                            .eq(ServiceExecutionRecord::getStaffId, selfStaff.getId()));
+            if (execCount > 0) {
+                return;
+            }
+            long activeDispatchCount = orderDispatchMapper.selectCount(
+                    new LambdaQueryWrapper<OrderDispatch>()
+                            .eq(OrderDispatch::getOrderId, order.getId())
+                            .eq(OrderDispatch::getStaffId, selfStaff.getId())
+                            .in(OrderDispatch::getDispatchStatus, List.of("PENDING_ACCEPT", "ACCEPTED")));
+            if (activeDispatchCount > 0) {
+                return;
+            }
+            throw new BusinessException(ResultCode.FORBIDDEN, "无权查看他人订单执行记录");
         }
         if (hasRole(loginUser, RoleCode.ELDER)) {
             Long selfElderId = serviceOrderMapper.selectElderIdByUserId(loginUser.getUserId());

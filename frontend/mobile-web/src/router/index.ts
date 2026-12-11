@@ -5,7 +5,7 @@ import { registerMobileUnauthorizedHandler } from '@/api/http';
 import { useMobileAuthStore } from '@/stores/auth';
 
 const ELDER_FAMILY_ROLES: RoleCode[] = [RoleCode.ELDER, RoleCode.FAMILY];
-const STAFF_ROLES: RoleCode[] = [RoleCode.STAFF];
+const WORKER_ROLES: RoleCode[] = [RoleCode.WORKER];
 
 const routes: RouteRecordRaw[] = [
   {
@@ -36,7 +36,7 @@ const routes: RouteRecordRaw[] = [
         path: 'booking',
         name: 'MobileBooking',
         component: () => import('@/views/BookingView.vue'),
-        meta: { title: '服务预约', requiresAuth: true, showBack: true, roles: ELDER_FAMILY_ROLES },
+        meta: { title: '服务预约', requiresAuth: true, showBack: true, hideTabbar: true, roles: ELDER_FAMILY_ROLES },
       },
       {
         path: 'orders',
@@ -66,7 +66,7 @@ const routes: RouteRecordRaw[] = [
         path: 'emergency',
         name: 'MobileEmergency',
         component: () => import('@/views/EmergencyView.vue'),
-        meta: { title: '紧急求助上报', requiresAuth: true, showBack: true, roles: ELDER_FAMILY_ROLES },
+        meta: { title: '紧急求助上报', requiresAuth: true, showBack: true, hideTabbar: true, roles: ELDER_FAMILY_ROLES },
       },
       {
         path: 'notifications',
@@ -78,19 +78,19 @@ const routes: RouteRecordRaw[] = [
         path: 'staff/tasks',
         name: 'StaffTasks',
         component: () => import('@/views/staff/StaffTasksView.vue'),
-        meta: { title: '我的待服务', requiresAuth: true, roles: STAFF_ROLES },
+        meta: { title: '我的待服务', requiresAuth: true, roles: WORKER_ROLES },
       },
       {
         path: 'staff/tasks/:id',
         name: 'StaffTaskDetail',
         component: () => import('@/views/staff/StaffTaskDetailView.vue'),
-        meta: { title: '任务详情', requiresAuth: true, showBack: true, roles: STAFF_ROLES },
+        meta: { title: '任务详情', requiresAuth: true, showBack: true, roles: WORKER_ROLES },
       },
       {
         path: 'staff/profile',
         name: 'StaffProfile',
         component: () => import('@/views/staff/StaffProfileView.vue'),
-        meta: { title: '我的', requiresAuth: true, roles: STAFF_ROLES },
+        meta: { title: '我的', requiresAuth: true, roles: WORKER_ROLES },
       },
     ],
   },
@@ -128,7 +128,7 @@ router.beforeEach(async (to) => {
           return true;
         }
       }
-      if (authStore.isAdmin) {
+      if (authStore.isPortalManager) {
         await authStore.logout();
         showFailToast('请使用管理后台');
         return true;
@@ -150,8 +150,8 @@ router.beforeEach(async (to) => {
         return { path: '/login', query: { redirect: to.fullPath } };
       }
     }
-    // ADMIN 不进入移动端业务页，必须使用管理后台
-    if (authStore.isAdmin) {
+    // ADMIN 与 DISPATCHER 不进入移动端业务页，必须使用管理后台
+    if (authStore.isPortalManager) {
       await authStore.logout();
       showFailToast('请使用管理后台');
       return '/login';

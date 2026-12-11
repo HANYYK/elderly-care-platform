@@ -10,10 +10,11 @@ import {
   Refresh,
   Star,
 } from '@element-plus/icons-vue';
-import type { BusinessDashboard, CommunityComparisonItem } from '@shared/index';
+import { formatDateTime, type BusinessDashboard, type CommunityComparisonItem } from '@shared/index';
 import { getBusinessDashboardApi } from '@/api/system';
 import { useAuthStore } from '@/stores/auth';
 import PageContainer from '@/components/PageContainer.vue';
+import StatusDot from '@/components/StatusDot.vue';
 
 const router = useRouter();
 const authStore = useAuthStore();
@@ -41,9 +42,16 @@ const hasSatisfactionData = computed(() =>
   Boolean(dashboard.value?.satisfactionDistribution.some((item) => item.count > 0))
 );
 
-// 仅当接口明确返回 communityComparison 字段时才渲染社区对比板块（STAFF 角色不返回该键）
+// 仅当接口明确返回 communityComparison 字段时才渲染社区对比板块（DISPATCHER 角色不返回该键）
 const showCommunityComparison = computed(
   () => dashboard.value?.communityComparison !== undefined
+);
+
+const headerDescription = computed(
+  () =>
+    `你好，${authStore.user?.realName || authStore.user?.username || '用户'} · 当前数据范围：${
+      authStore.user?.communityName || '全平台（全部社区）'
+    }`
 );
 
 const completionRateText = computed(() => {
@@ -61,10 +69,10 @@ const growthRateInfo = computed(() => {
     return { text: '上月无基数', cls: 'muted' };
   }
   if (rate > 0) {
-    return { text: `较上月 +${rate.toFixed(1)}%`, cls: 'up' };
+    return { text: `较上月 ↑ ${rate.toFixed(1)}%`, cls: 'neutral' };
   }
   if (rate < 0) {
-    return { text: `较上月 ${rate.toFixed(1)}%`, cls: 'down' };
+    return { text: `较上月 ↓ ${Math.abs(rate).toFixed(1)}%`, cls: 'neutral' };
   }
   return { text: '较上月持平 0.0%', cls: 'muted' };
 });
@@ -90,7 +98,7 @@ function renderTrendChart() {
     animation: true,
     animationDuration: 550,
     animationEasing: 'cubicOut',
-    color: ['#0f766e', '#2dd4bf'],
+    color: ['#0f766e', '#87bbb6'],
     tooltip: {
       trigger: 'axis',
       formatter: (params: unknown) => {
@@ -107,15 +115,14 @@ function renderTrendChart() {
     legend: {
       top: 0,
       right: 8,
-      icon: 'circle',
-      itemWidth: 8,
+      itemWidth: 10,
       itemHeight: 8,
       textStyle: { color: '#4b5563', fontSize: 12 },
     },
     grid: { top: 38, right: 20, bottom: 24, left: 14, containLabel: true },
     xAxis: {
       type: 'category',
-      boundaryGap: false,
+      boundaryGap: true,
       data: xLabels,
       axisLabel: { color: '#4b5563', fontSize: 12 },
       axisLine: { lineStyle: { color: '#e5e7eb' } },
@@ -128,22 +135,23 @@ function renderTrendChart() {
     },
     series: [
       {
-        name: '总订单',
-        type: 'line',
-        smooth: true,
-        symbolSize: 5,
-        lineStyle: { width: 2.5 },
-        areaStyle: { color: 'rgba(15, 118, 110, 0.12)' },
-        data: list.map((item) => item.total),
+        name: '已完成',
+        type: 'bar',
+        barMaxWidth: 14,
+        itemStyle: {
+          color: '#87bbb6',
+          borderRadius: [4, 4, 0, 0],
+        },
+        data: list.map((item) => item.completed),
       },
       {
-        name: '已完成',
+        name: '总订单',
         type: 'line',
-        smooth: true,
+        smooth: false,
         symbolSize: 5,
-        lineStyle: { width: 2.5 },
-        areaStyle: { color: 'rgba(45, 212, 191, 0.10)' },
-        data: list.map((item) => item.completed),
+        lineStyle: { width: 2.5, color: '#0f766e' },
+        itemStyle: { color: '#0f766e' },
+        data: list.map((item) => item.total),
       },
     ],
   });
@@ -166,7 +174,7 @@ function renderCategoryChart() {
     animation: true,
     animationDuration: 550,
     animationEasing: 'cubicOut',
-    color: ['#0f766e', '#14b8a6', '#2dd4bf', '#5eead4', '#115e59', '#99f6e4'],
+    color: ['#0f766e', '#2563eb', '#d97706', '#7c3aed', '#e11d48', '#64748b'],
     tooltip: {
       trigger: 'item',
       formatter: '{b}：{c} 单 ({d}%)',
@@ -254,10 +262,7 @@ function renderStaffChart() {
         barMaxWidth: 22,
         itemStyle: {
           borderRadius: [0, 6, 6, 0],
-          color: new echarts.graphic.LinearGradient(0, 0, 1, 0, [
-            { offset: 0, color: '#0f766e' },
-            { offset: 1, color: '#2dd4bf' },
-          ]),
+          color: '#0f766e',
         },
         label: {
           show: true,
@@ -312,10 +317,7 @@ function renderSatisfactionChart() {
         barMaxWidth: 34,
         itemStyle: {
           borderRadius: [6, 6, 0, 0],
-          color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-            { offset: 0, color: '#0f766e' },
-            { offset: 1, color: '#5eead4' },
-          ]),
+          color: '#0f766e',
         },
         label: {
           show: true,
@@ -400,20 +402,10 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <PageContainer>
-    <section class="welcome-bar yilin-card">
-      <div>
-        <h1 class="welcome-title">
-          你好，{{ authStore.user?.realName || authStore.user?.username }}
-        </h1>
-        <p class="welcome-sub">
-          当前数据范围：{{ authStore.user?.communityName || '全平台（全部社区）' }}
-        </p>
-      </div>
-      <div class="welcome-actions">
-        <el-button :icon="Refresh" :loading="loading" @click="loadData">刷新数据</el-button>
-      </div>
-    </section>
+  <PageContainer title="运营概览" :description="headerDescription">
+    <template #actions>
+      <el-button :icon="Refresh" :loading="loading" @click="loadData">刷新数据</el-button>
+    </template>
 
     <el-skeleton :loading="loading && !dashboard" animated>
       <template #template>
@@ -567,8 +559,7 @@ onUnmounted(() => {
           <div class="panel-card pending-card is-review yilin-card">
             <div class="panel-header">
               <div class="pending-title-group">
-                <span class="status-dot dot-review" aria-hidden="true" />
-                <h2 class="panel-title">待审核订单</h2>
+                <StatusDot label="待审核订单" tone="warning" />
                 <span class="status-pill pill-review">
                   {{ dashboard?.pendingPreview.reviews.length ?? 0 }} 条待审
                 </span>
@@ -585,20 +576,28 @@ onUnmounted(() => {
             <el-table
               v-if="(dashboard?.pendingPreview.reviews.length ?? 0) > 0"
               :data="dashboard?.pendingPreview.reviews ?? []"
-              size="small"
+              size="default"
               row-class-name="clickable-row"
               style="width: 100%"
               @row-click="() => goOrdersWithStatus('PENDING_REVIEW')"
             >
-              <el-table-column prop="orderNo" label="订单编号" min-width="150" />
-              <el-table-column prop="elderName" label="老人姓名" width="96" />
+              <el-table-column prop="orderNo" label="订单编号" min-width="145" show-overflow-tooltip>
+                <template #default="{ row }">
+                  <span class="mono-code">{{ row.orderNo }}</span>
+                </template>
+              </el-table-column>
+              <el-table-column prop="elderName" label="老人姓名" min-width="92" show-overflow-tooltip />
               <el-table-column
                 prop="serviceItemName"
                 label="服务项目"
                 min-width="130"
                 show-overflow-tooltip
               />
-              <el-table-column prop="createTime" label="下单时间" width="158" />
+              <el-table-column label="下单时间" min-width="150" show-overflow-tooltip>
+                <template #default="{ row }">
+                  <span class="num-tabular">{{ formatDateTime(row.createTime) }}</span>
+                </template>
+              </el-table-column>
             </el-table>
             <el-empty v-else description="暂无待审核订单" :image-size="56" />
           </div>
@@ -606,8 +605,7 @@ onUnmounted(() => {
           <div class="panel-card pending-card is-dispatch yilin-card">
             <div class="panel-header">
               <div class="pending-title-group">
-                <span class="status-dot dot-dispatch" aria-hidden="true" />
-                <h2 class="panel-title">待派单订单</h2>
+                <StatusDot label="待派单订单" tone="primary" />
                 <span class="status-pill pill-dispatch">
                   {{ dashboard?.pendingPreview.dispatches.length ?? 0 }} 条待派
                 </span>
@@ -624,20 +622,28 @@ onUnmounted(() => {
             <el-table
               v-if="(dashboard?.pendingPreview.dispatches.length ?? 0) > 0"
               :data="dashboard?.pendingPreview.dispatches ?? []"
-              size="small"
+              size="default"
               row-class-name="clickable-row"
               style="width: 100%"
               @row-click="() => goOrdersWithStatus('PENDING_DISPATCH')"
             >
-              <el-table-column prop="orderNo" label="订单编号" min-width="150" />
-              <el-table-column prop="elderName" label="老人姓名" width="96" />
+              <el-table-column prop="orderNo" label="订单编号" min-width="145" show-overflow-tooltip>
+                <template #default="{ row }">
+                  <span class="mono-code">{{ row.orderNo }}</span>
+                </template>
+              </el-table-column>
+              <el-table-column prop="elderName" label="老人姓名" min-width="92" show-overflow-tooltip />
               <el-table-column
                 prop="serviceItemName"
                 label="服务项目"
                 min-width="130"
                 show-overflow-tooltip
               />
-              <el-table-column prop="createTime" label="下单时间" width="158" />
+              <el-table-column label="下单时间" min-width="150" show-overflow-tooltip>
+                <template #default="{ row }">
+                  <span class="num-tabular">{{ formatDateTime(row.createTime) }}</span>
+                </template>
+              </el-table-column>
             </el-table>
             <el-empty v-else description="暂无待派单订单" :image-size="56" />
           </div>
@@ -784,13 +790,8 @@ onUnmounted(() => {
   color: var(--yilin-text-muted);
 }
 
-.trend-up {
-  color: #059669;
-  font-weight: 500;
-}
-
-.trend-down {
-  color: #dc2626;
+.trend-neutral {
+  color: var(--yilin-text-secondary);
   font-weight: 500;
 }
 
@@ -838,19 +839,10 @@ onUnmounted(() => {
   gap: var(--yilin-space-2);
 }
 
-.status-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  flex-shrink: 0;
-}
-
-.dot-review {
-  background-color: #f59e0b;
-}
-
-.dot-dispatch {
-  background-color: #0284c7;
+.pending-title-group :deep(.status-dot) {
+  font-size: var(--yilin-font-lg);
+  font-weight: 600;
+  color: var(--yilin-text-primary);
 }
 
 .status-pill {

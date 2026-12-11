@@ -18,7 +18,7 @@ const props = withDefaults(
     pageNum: 1,
     pageSize: 10,
     pageSizes: () => [10, 20, 50],
-    emptyText: '暂无数据',
+    emptyText: '暂无相关数据',
     stripe: true,
     border: false,
     showPagination: true,
@@ -50,6 +50,7 @@ function handleSizeChange(val: number) {
     <el-table
       v-else
       v-loading="props.loading"
+      size="default"
       :data="props.data"
       :stripe="props.stripe"
       :border="props.border"
@@ -58,6 +59,20 @@ function handleSizeChange(val: number) {
       style="width: 100%"
     >
       <slot />
+      <template #empty>
+        <el-empty :description="props.emptyText" :image-size="96" class="table-empty">
+          <template #image>
+            <svg viewBox="0 0 120 96" width="120" height="96" fill="none" aria-hidden="true">
+              <rect x="16" y="18" width="88" height="62" rx="10" fill="#f8fafc" stroke="#e2e8f0" stroke-width="2" />
+              <rect x="28" y="30" width="64" height="10" rx="4" fill="#e7f1f0" />
+              <rect x="28" y="47" width="44" height="8" rx="4" fill="#e2e8f0" />
+              <rect x="28" y="61" width="54" height="8" rx="4" fill="#e2e8f0" />
+              <circle cx="88" cy="64" r="14" fill="#ffffff" stroke="#0f766e" stroke-width="2" />
+              <path d="M83 64h10M88 59v10" stroke="#0f766e" stroke-width="2" stroke-linecap="round" />
+            </svg>
+          </template>
+        </el-empty>
+      </template>
     </el-table>
 
     <div v-if="props.showPagination" class="pagination-bar">
@@ -86,6 +101,10 @@ function handleSizeChange(val: number) {
 
 .table-skeleton {
   padding: var(--yilin-space-3) 0;
+}
+
+.table-empty {
+  padding: var(--yilin-space-5) 0;
 }
 
 .pagination-bar {

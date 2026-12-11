@@ -39,14 +39,14 @@ public class BusinessDashboardService {
             throw new BusinessException(ResultCode.FORBIDDEN, "无权访问业务运营看板");
         }
         boolean isAdmin = loginUser.getRoles().contains(RoleCode.ADMIN);
-        boolean isStaff = loginUser.getRoles().contains(RoleCode.STAFF);
-        if (!isAdmin && !isStaff) {
+        boolean isDispatcher = loginUser.getRoles().contains(RoleCode.DISPATCHER);
+        if (!isAdmin && !isDispatcher) {
             throw new BusinessException(ResultCode.FORBIDDEN, "无权访问业务运营看板");
         }
         if (!isAdmin && loginUser.getCommunityId() == null) {
-            throw new BusinessException(ResultCode.FORBIDDEN, "当前工作人员未绑定所属社区");
+            throw new BusinessException(ResultCode.FORBIDDEN, "当前社区调度员未绑定所属社区");
         }
-        // ADMIN 查看全平台(null)，STAFF 强制按本人所属社区过滤
+        // ADMIN 查看全平台(null)，DISPATCHER 强制按本人所属社区过滤
         Long communityFilter = isAdmin ? null : loginUser.getCommunityId();
 
         LocalDate today = LocalDate.now();
@@ -153,7 +153,7 @@ public class BusinessDashboardService {
                     .build());
         }
 
-        // 7. 社区对比：仅 ADMIN 返回；STAFF 保持 null 使其在 JSON 中不出现
+        // 7. 社区对比：仅 ADMIN 返回；DISPATCHER 保持 null 使其在 JSON 中不出现
         List<BusinessDashboardVO.CommunityComparisonItem> communityComparison = null;
         if (isAdmin) {
             List<DashboardAnalyticsMapper.CommunityCompareRow> compareRows =

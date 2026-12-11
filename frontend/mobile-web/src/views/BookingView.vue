@@ -16,18 +16,29 @@ const route = useRoute();
 const router = useRouter();
 const authStore = useMobileAuthStore();
 
-function formatDate(offsetDays = 0): string {
-  const d = new Date();
-  d.setDate(d.getDate() + offsetDays);
+function toDateString(d: Date): string {
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, '0');
   const day = String(d.getDate()).padStart(2, '0');
   return `${y}-${m}-${day}`;
 }
 
+function formatDate(offsetDays = 0): string {
+  const d = new Date();
+  d.setDate(d.getDate() + offsetDays);
+  return toDateString(d);
+}
+
+function formatChipDate(dateStr: string): string {
+  const parts = dateStr.split('-');
+  if (parts.length !== 3) return dateStr;
+  return `${parts[1]}月${parts[2]}日`;
+}
+
 const todayStr = formatDate(0);
 const tomorrowStr = formatDate(1);
 const dayAfterStr = formatDate(2);
+const minCalendarDate = new Date();
 
 const SLOT_OPTIONS: { code: ShiftSlot; label: string; timeText: string }[] = [
   { code: 'MORNING', label: '上午', timeText: '08:00 - 12:00' },
@@ -40,6 +51,7 @@ const submitting = ref(false);
 const elders = ref<ElderProfileVO[]>([]);
 const services = ref<ServiceItemVO[]>([]);
 const servicePickerOpen = ref(false);
+const calendarOpen = ref(false);
 
 const form = reactive({
   elderId: 0,
@@ -64,6 +76,21 @@ const availableServices = computed(() => {
 const selectedService = computed(
   () => availableServices.value.find((s) => s.id === form.serviceItemId) ?? null,
 );
+
+const isCustomDate = computed(
+  () =>
+    form.appointmentDate !== todayStr &&
+    form.appointmentDate !== tomorrowStr &&
+    form.appointmentDate !== dayAfterStr,
+);
+
+function onCalendarConfirm(value: Date | Date[]) {
+  const picked = Array.isArray(value) ? value[0] : value;
+  if (picked) {
+    form.appointmentDate = toDateString(picked);
+  }
+  calendarOpen.value = false;
+}
 
 function selectElder(elder: ElderProfileVO) {
   form.elderId = elder.id;
@@ -222,7 +249,8 @@ onMounted(initBookingData);
               :class="{ 'is-active': form.appointmentDate === todayStr }"
               @click="form.appointmentDate = todayStr"
             >
-              今天 ({{ todayStr.slice(5) }})
+              <span class="chip-day">今天</span>
+              <span class="chip-date">{{ formatChipDate(todayStr) }}</span>
             </button>
             <button
               type="button"
@@ -230,7 +258,8 @@ onMounted(initBookingData);
               :class="{ 'is-active': form.appointmentDate === tomorrowStr }"
               @click="form.appointmentDate = tomorrowStr"
             >
-              明天 ({{ tomorrowStr.slice(5) }})
+              <span class="chip-day">明天</span>
+              <span class="chip-date">{{ formatChipDate(tomorrowStr) }}</span>
             </button>
             <button
               type="button"
@@ -238,18 +267,21 @@ onMounted(initBookingData);
               :class="{ 'is-active': form.appointmentDate === dayAfterStr }"
               @click="form.appointmentDate = dayAfterStr"
             >
-              后天 ({{ dayAfterStr.slice(5) }})
+              <span class="chip-day">后天</span>
+              <span class="chip-date">{{ formatChipDate(dayAfterStr) }}</span>
+            </button>
+            <button
+              type="button"
+              class="date-chip touch-target"
+              :class="{ 'is-active': isCustomDate }"
+              @click="calendarOpen = true"
+            >
+              <span class="chip-day">其他日期</span>
+              <span class="chip-date">
+                {{ isCustomDate ? formatChipDate(form.appointmentDate) : '点击选择' }}
+              </span>
             </button>
           </div>
-
-          <label class="field-label" for="appt-date-input">自定义日期</label>
-          <input
-            id="appt-date-input"
-            v-model="form.appointmentDate"
-            type="date"
-            :min="todayStr"
-            class="elder-input"
-          />
 
           <div class="slot-grid">
             <button
@@ -304,24 +336,34 @@ onMounted(initBookingData);
           />
         </section>
 
-        <div class="submit-bar">
+        <div class="sticky-booking-bar">
+          <div class="bar-price-col">
+            <span class="bar-price-label">参考金额</span>
+            <span class="bar-price-value">
+              {{ selectedService ? `¥${Number(selectedService.price).toFixed(2)}` : '¥0.00' }}
+            </span>
+          </div>
           <van-button
             type="primary"
             size="large"
-            block
             round
+            class="bar-submit-btn"
             :loading="submitting"
             @click="handleSubmit"
           >
-            {{
-              selectedService
-                ? `确认提交预约（¥${Number(selectedService.price).toFixed(2)}）`
-                : '确认提交预约'
-            }}
+            确认提交预约
           </van-button>
         </div>
       </template>
     </van-skeleton>
+
+    <van-calendar
+      v-model:show="calendarOpen"
+      :min-date="minCalendarDate"
+      color="#0f766e"
+      confirm-text="确定日期"
+      @confirm="onCalendarConfirm"
+    />
 
     <van-popup v-model:show="servicePickerOpen" position="bottom" round closeable>
       <div class="picker-sheet">
@@ -354,7 +396,7 @@ onMounted(initBookingData);
   display: flex;
   flex-direction: column;
   gap: 0.9rem;
-  padding-bottom: 1rem;
+  padding-bottom: calc(5.5rem + env(safe-area-inset-bottom, 0px));
 }
 
 .step-card {
@@ -385,7 +427,7 @@ onMounted(initBookingData);
   border-radius: 999px;
   background: var(--elder-brand);
   color: #ffffff;
-  font-size: 0.95rem;
+  font-size: var(--elder-scale-small);
   font-weight: 700;
   display: inline-flex;
   align-items: center;
@@ -444,14 +486,14 @@ onMounted(initBookingData);
 }
 
 .select-tag {
-  font-size: 0.875rem;
+  font-size: var(--elder-scale-small);
   color: var(--elder-brand);
   font-weight: 600;
 }
 
 .select-sub {
   margin: 0.3rem 0 0;
-  font-size: 0.92rem;
+  font-size: var(--elder-scale-small);
   color: var(--elder-text-secondary);
 }
 
@@ -483,24 +525,27 @@ onMounted(initBookingData);
 
 .chosen-meta {
   margin-top: 0.35rem;
-  font-size: 0.95rem;
+  font-size: var(--elder-scale-small);
   color: var(--elder-text-secondary);
 }
 
 .quick-dates {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 0.5rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.55rem;
 }
 
 .date-chip {
-  padding: 0.55rem 0.35rem;
+  padding: 0.55rem 0.45rem;
   border-radius: 10px;
   border: 1.5px solid var(--elder-border);
   background: #ffffff;
   color: var(--elder-text-primary);
-  font-size: 0.95rem;
-  font-weight: 600;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.15rem;
   cursor: pointer;
 }
 
@@ -508,6 +553,18 @@ onMounted(initBookingData);
   border-color: var(--elder-brand);
   background: var(--elder-brand);
   color: #ffffff;
+}
+
+.chip-day {
+  font-size: var(--elder-scale-body);
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.chip-date {
+  font-size: var(--elder-scale-small);
+  opacity: 0.88;
+  line-height: 1.25;
 }
 
 .slot-grid {
@@ -541,7 +598,7 @@ onMounted(initBookingData);
 }
 
 .slot-time {
-  font-size: 0.8rem;
+  font-size: var(--elder-scale-small);
   color: var(--elder-text-muted);
 }
 
@@ -568,8 +625,45 @@ onMounted(initBookingData);
   resize: vertical;
 }
 
-.submit-bar {
-  margin-top: 0.35rem;
+.sticky-booking-bar {
+  position: fixed;
+  left: 50%;
+  bottom: 0;
+  transform: translateX(-50%);
+  width: min(100%, 480px);
+  z-index: 30;
+  padding: 0.75rem 1rem calc(0.75rem + env(safe-area-inset-bottom, 0px));
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(8px);
+  border-top: 1px solid #e2e8f0;
+  box-shadow: 0 -4px 16px rgba(15, 23, 42, 0.08);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.9rem;
+}
+
+.bar-price-col {
+  display: flex;
+  flex-direction: column;
+}
+
+.bar-price-label {
+  font-size: var(--elder-scale-small);
+  color: var(--elder-text-muted);
+}
+
+.bar-price-value {
+  font-size: var(--elder-scale-title);
+  font-weight: 800;
+  color: var(--elder-brand);
+}
+
+.bar-submit-btn {
+  flex: 1;
+  max-width: 240px;
+  font-size: var(--elder-scale-body);
+  font-weight: 700;
 }
 
 .empty-box {

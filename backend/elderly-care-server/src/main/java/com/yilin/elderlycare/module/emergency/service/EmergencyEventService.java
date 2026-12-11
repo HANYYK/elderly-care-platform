@@ -77,11 +77,14 @@ public class EmergencyEventService {
     private final CommunityInfoMapper communityInfoMapper;
 
     /**
-     * 上报紧急求助事件并向所属社区全部 STAFF 写入站内预警通知
+     * 上报紧急求助事件并向所属社区全部 DISPATCHER 写入站内预警通知
      */
     @Transactional(rollbackFor = Exception.class)
     public EmergencyEventVO reportEmergency(EmergencyReportRequest request, LoginUser loginUser) {
-        // 复用任务13的公共归属校验：ELDER 仅本人、FAMILY 仅已审核绑定老人、STAFF 仅本社区、ADMIN 全部
+        if (!hasRole(loginUser, RoleCode.ELDER) && !hasRole(loginUser, RoleCode.FAMILY)) {
+            throw new BusinessException(ResultCode.FORBIDDEN, "仅老年用户或家属用户可上报紧急求助事件");
+        }
+        // 复用公共归属校验：ELDER 仅本人、FAMILY 仅已审核绑定老人
         ElderProfile elder = familyRelationService.assertCanOperateElder(request.getElderId(), loginUser);
 
         String eventType = request.getEventType().trim();
@@ -126,7 +129,7 @@ public class EmergencyEventService {
             throw new BusinessException(ResultCode.INTERNAL_ERROR, "生成事件编号失败，请重试");
         }
 
-        // 直接批量写入社区全部在岗 STAFF 的站内紧急通知
+        // 直接批量写入社区全部在岗 DISPATCHER 的站内紧急通知
         String notifyTitle = "紧急事件待受理：" + eventTypeLabel;
         String notifyContent = String.format(
                 "老人 %s（%s）在 %s 上报%s（编号 %s，紧急程度：%s），请立即受理核查！",
@@ -139,15 +142,15 @@ public class EmergencyEventService {
     }
 
     /**
-     * 管理端分页查询紧急事件（STAFF 仅本社区、ADMIN 全部；未结案按严重程度降序+上报时间升序）
+     * 管理端分页查询紧急事件（DISPATCHER 仅本社区、ADMIN 全部；未结案按严重程度降序+上报时间升序）
      */
     public PageResult<EmergencyEventVO> pageEmergencies(EmergencyQueryRequest query, LoginUser loginUser) {
         long safePageNum = Math.max(1L, query.getPageNum());
         long safePageSize = Math.min(100L, Math.max(1L, query.getPageSize()));
 
         boolean isAdmin = hasRole(loginUser, RoleCode.ADMIN);
-        boolean isStaff = hasRole(loginUser, RoleCode.STAFF);
-        if (!isAdmin && !isStaff) {
+        boolean isDispatcher = hasRole(loginUser, RoleCode.DISPATCHER);
+        if (!isAdmin && !isDispatcher) {
             throw new BusinessException(ResultCode.FORBIDDEN, "无权查看应急事件列表");
         }
 
@@ -189,7 +192,7 @@ public class EmergencyEventService {
     }
 
     /**
-     * 查询单条紧急事件详情（STAFF 仅本社区、ADMIN 全部）
+     * 查询单条紧急事件详情（DISPATCHER 仅本社区、ADMIN 全部）
      */
     public EmergencyEventVO getDetail(Long id, LoginUser loginUser) {
         EmergencyEvent event = requireExistingEvent(id);
@@ -261,7 +264,7 @@ public class EmergencyEventService {
         if (hasRole(loginUser, RoleCode.ADMIN)) {
             return;
         }
-        if (!hasRole(loginUser, RoleCode.STAFF)) {
+        if (!hasRole(loginUser, RoleCode.DISPATCHER)) {
             throw new BusinessException(ResultCode.FORBIDDEN, "无权操作应急事件记录");
         }
         Long staffCommId = requireStaffCommunityId(loginUser);

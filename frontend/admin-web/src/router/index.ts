@@ -258,7 +258,7 @@ router.beforeEach(async (to) => {
 
     if (!authStore.hasAdminPortalAccess) {
       await authStore.logout();
-      ElMessage.warning('仅系统管理员与社区工作人员可进入管理后台');
+      ElMessage.warning('仅系统管理员与社区调度员可进入管理后台');
       return '/login';
     }
 

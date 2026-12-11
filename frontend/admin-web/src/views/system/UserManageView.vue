@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus';
-import { Plus, Refresh, Search } from '@element-plus/icons-vue';
+import { Lock, Plus, Refresh, Search } from '@element-plus/icons-vue';
 import PageContainer from '@/components/PageContainer.vue';
 import FilterCard from '@/components/FilterCard.vue';
 import DataTableCard from '@/components/DataTableCard.vue';
+import StatusDot from '@/components/StatusDot.vue';
 import {
+  formatDateTime,
   RoleLabelMap,
   type CommunityInfo,
   type RoleVO,
@@ -52,7 +54,7 @@ const form = reactive({
   phone: '',
   gender: 0,
   communityId: null as number | null,
-  userType: 'STAFF',
+  userType: 'DISPATCHER',
   status: 1,
   roleIds: [] as number[],
 });
@@ -144,7 +146,7 @@ function openCreate() {
     phone: '',
     gender: 0,
     communityId: communityList.value[0]?.id ?? null,
-    userType: 'STAFF',
+    userType: 'DISPATCHER',
     status: 1,
     roleIds: [],
   });
@@ -242,7 +244,18 @@ onMounted(async () => {
 </script>
 
 <template>
-  <PageContainer>
+  <PageContainer title="用户管理" description="维护系统管理员、社区调度员、上门服务人员及终端用户账号与角色分配">
+    <template #actions>
+      <el-button
+        v-permission="'system:user:create'"
+        type="primary"
+        :icon="Plus"
+        @click="openCreate"
+      >
+        新增用户
+      </el-button>
+    </template>
+
     <FilterCard>
       <el-input
         v-model="query.keyword"
@@ -263,18 +276,10 @@ onMounted(async () => {
         <el-option label="启用" :value="1" />
         <el-option label="禁用" :value="0" />
       </el-select>
-      <el-button type="primary" :icon="Search" @click="handleSearch">查询</el-button>
-      <el-button :icon="Refresh" @click="handleReset">重置</el-button>
 
       <template #actions>
-        <el-button
-          v-permission="'system:user:create'"
-          type="primary"
-          :icon="Plus"
-          @click="openCreate"
-        >
-          新增用户
-        </el-button>
+        <el-button type="primary" :icon="Search" @click="handleSearch">查询</el-button>
+        <el-button :icon="Refresh" @click="handleReset">重置</el-button>
       </template>
     </FilterCard>
 
@@ -287,18 +292,37 @@ onMounted(async () => {
       @update:page-num="fetchUsers"
       @update:page-size="handleSearch"
     >
-        <el-table-column prop="username" label="登录账号" min-width="96" />
-        <el-table-column prop="realName" label="姓名" min-width="88" />
-        <el-table-column prop="phone" label="联系电话" min-width="116">
-          <template #default="{ row }">{{ row.phone || '-' }}</template>
+        <el-table-column prop="username" label="登录账号" min-width="140" show-overflow-tooltip>
+          <template #default="{ row }">
+            <div class="username-cell">
+              <span class="mono-code">{{ row.username }}</span>
+              <el-tooltip
+                v-if="row.username === 'admin'"
+                content="内置系统管理员不可禁用或删除"
+                placement="top"
+              >
+                <span class="builtin-lock">
+                  <el-icon><Lock /></el-icon>
+                  <span>内置</span>
+                </span>
+              </el-tooltip>
+            </div>
+          </template>
         </el-table-column>
-        <el-table-column prop="communityName" label="所属社区" min-width="120" show-overflow-tooltip />
-        <el-table-column label="角色" min-width="118">
+        <el-table-column prop="realName" label="姓名" min-width="96" show-overflow-tooltip />
+        <el-table-column prop="phone" label="联系电话" min-width="126" show-overflow-tooltip>
+          <template #default="{ row }">
+            <span class="num-tabular">{{ row.phone || '-' }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column prop="communityName" label="所属社区" min-width="130" show-overflow-tooltip />
+        <el-table-column label="角色" min-width="140" show-overflow-tooltip>
           <template #default="{ row }">
             <el-tag
               v-for="code in row.roleCodes"
               :key="code"
               size="small"
+              type="info"
               effect="plain"
               style="margin-right: 4px"
             >
@@ -306,23 +330,32 @@ onMounted(async () => {
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="状态" width="76" align="center">
+        <el-table-column label="状态" min-width="105">
           <template #default="{ row }">
-            <el-switch
-              :model-value="row.status === 1"
-              :disabled="
-                !authStore.hasPermission('system:user:update') ||
-                row.username === 'admin' ||
-                row.id === authStore.user?.id
-              "
-              @change="(val: string | number | boolean) => handleStatusChange(row, val ? 1 : 0)"
-            />
+            <div class="status-cell">
+              <StatusDot
+                :label="row.status === 1 ? '启用' : '禁用'"
+                :tone="row.status === 1 ? 'success' : 'info'"
+              />
+              <el-switch
+                size="small"
+                :model-value="row.status === 1"
+                :disabled="
+                  !authStore.hasPermission('system:user:update') ||
+                  row.username === 'admin' ||
+                  row.id === authStore.user?.id
+                "
+                @change="(val: string | number | boolean) => handleStatusChange(row, val ? 1 : 0)"
+              />
+            </div>
           </template>
         </el-table-column>
-        <el-table-column prop="lastLoginTime" label="最近登录时间" width="155">
-          <template #default="{ row }">{{ row.lastLoginTime || '-' }}</template>
+        <el-table-column label="最近登录时间" min-width="150" show-overflow-tooltip>
+          <template #default="{ row }">
+            <span class="num-tabular">{{ formatDateTime(row.lastLoginTime) }}</span>
+          </template>
         </el-table-column>
-        <el-table-column label="操作" width="115">
+        <el-table-column label="操作" width="120" fixed="right">
           <template #default="{ row }">
             <el-button
               v-permission="'system:user:update'"
@@ -345,53 +378,75 @@ onMounted(async () => {
         </el-table-column>
     </DataTableCard>
 
-    <el-dialog v-model="dialogVisible" :title="dialogTitle" width="520px" destroy-on-close>
-      <el-form ref="formRef" :model="form" :rules="formRules" label-width="92px">
-        <el-form-item label="登录账号" prop="username">
-          <el-input v-model="form.username" :disabled="Boolean(editingId)" placeholder="3-50位字母或数字" />
-        </el-form-item>
-        <el-form-item :label="editingId ? '重置密码' : '初始密码'" prop="password">
-          <el-input
-            v-model="form.password"
-            type="password"
-            show-password
-            :placeholder="editingId ? '留空表示不修改密码' : '至少6位密码'"
-          />
-        </el-form-item>
-        <el-form-item label="用户姓名" prop="realName">
-          <el-input v-model="form.realName" placeholder="请输入姓名" />
-        </el-form-item>
-        <el-form-item label="联系电话" prop="phone">
-          <el-input v-model="form.phone" placeholder="选填，11位手机号" />
-        </el-form-item>
-        <el-form-item label="业务类型" prop="userType">
-          <el-select v-model="form.userType" style="width: 100%">
-            <el-option label="系统管理员" value="ADMIN" />
-            <el-option label="社区工作人员" value="STAFF" />
-            <el-option label="老年用户" value="ELDER" />
-            <el-option label="家属用户" value="FAMILY" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="所属社区">
-          <el-select v-model="form.communityId" clearable placeholder="全平台可留空" style="width: 100%">
-            <el-option
-              v-for="c in communityList"
-              :key="c.id"
-              :label="c.communityName"
-              :value="c.id"
-            />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="分配角色" prop="roleIds">
-          <el-select v-model="form.roleIds" multiple placeholder="请选择角色" style="width: 100%">
-            <el-option
-              v-for="r in roleList"
-              :key="r.id"
-              :label="r.roleName"
-              :value="r.id"
-            />
-          </el-select>
-        </el-form-item>
+    <el-dialog v-model="dialogVisible" :title="dialogTitle" width="600px" destroy-on-close>
+      <el-form ref="formRef" :model="form" :rules="formRules" label-width="96px">
+        <div class="form-section-title">账号信息</div>
+        <el-row :gutter="16">
+          <el-col :span="12">
+            <el-form-item label="登录账号" prop="username">
+              <el-input v-model="form.username" :disabled="Boolean(editingId)" placeholder="3-50位字母或数字" />
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item :label="editingId ? '重置密码' : '初始密码'" prop="password">
+              <el-input
+                v-model="form.password"
+                type="password"
+                show-password
+                :placeholder="editingId ? '留空表示不修改密码' : '至少6位密码'"
+              />
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="用户姓名" prop="realName">
+              <el-input v-model="form.realName" placeholder="请输入姓名" />
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="联系电话" prop="phone">
+              <el-input v-model="form.phone" placeholder="选填，11位手机号" />
+            </el-form-item>
+          </el-col>
+        </el-row>
+
+        <div class="form-section-title">身份与所属社区</div>
+        <el-row :gutter="16">
+          <el-col :span="12">
+            <el-form-item label="业务类型" prop="userType">
+              <el-select v-model="form.userType" style="width: 100%">
+                <el-option label="系统管理员" value="ADMIN" />
+                <el-option label="社区调度员" value="DISPATCHER" />
+                <el-option label="上门服务人员" value="WORKER" />
+                <el-option label="老年用户" value="ELDER" />
+                <el-option label="家属用户" value="FAMILY" />
+              </el-select>
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="所属社区">
+              <el-select v-model="form.communityId" clearable placeholder="全平台可留空" style="width: 100%">
+                <el-option
+                  v-for="c in communityList"
+                  :key="c.id"
+                  :label="c.communityName"
+                  :value="c.id"
+                />
+              </el-select>
+            </el-form-item>
+          </el-col>
+          <el-col :span="24">
+            <el-form-item label="分配角色" prop="roleIds">
+              <el-select v-model="form.roleIds" multiple placeholder="请选择角色" style="width: 100%">
+                <el-option
+                  v-for="r in roleList"
+                  :key="r.id"
+                  :label="r.roleName"
+                  :value="r.id"
+                />
+              </el-select>
+            </el-form-item>
+          </el-col>
+        </el-row>
       </el-form>
       <template #footer>
         <el-button @click="dialogVisible = false">取消</el-button>
@@ -400,3 +455,29 @@ onMounted(async () => {
     </el-dialog>
   </PageContainer>
 </template>
+
+<style scoped>
+.username-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.builtin-lock {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background-color: #f1f5f9;
+  color: var(--yilin-text-secondary);
+  font-size: 11px;
+  cursor: help;
+}
+
+.status-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+</style>

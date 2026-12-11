@@ -102,7 +102,7 @@ public interface ServiceOrderMapper extends BaseMapper<ServiceOrder> {
     int revertDispatchedOrderToPending(@Param("orderId") Long orderId);
 
     /**
-     * 查询指定社区在用的 STAFF 用户 ID 列表（用于审核超时提醒推送）
+     * 查询指定社区在用的 DISPATCHER 用户 ID 列表（用于审核超时提醒推送）
      */
     @Select("""
             SELECT DISTINCT u.id
@@ -112,7 +112,7 @@ public interface ServiceOrderMapper extends BaseMapper<ServiceOrder> {
             WHERE u.community_id = #{communityId}
               AND u.status = 1
               AND u.deleted = 0
-              AND r.role_code = 'STAFF'
+              AND r.role_code = 'DISPATCHER'
               AND r.status = 1
               AND r.deleted = 0
             """)

@@ -2,7 +2,7 @@
 import { computed, reactive, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { ElMessage, type FormInstance, type FormRules } from 'element-plus';
-import { RoleLabelMap } from '@shared/index';
+import { formatDateTime, RoleLabelMap } from '@shared/index';
 import { changePasswordApi, updateProfileApi } from '@/api/auth';
 import { useAuthStore } from '@/stores/auth';
 import PageContainer from '@/components/PageContainer.vue';
@@ -33,11 +33,7 @@ const passwordForm = reactive({
 
 const currentUser = computed(() => authStore.user);
 
-const formattedLastLoginTime = computed(() => {
-  const raw = currentUser.value?.lastLoginTime;
-  if (!raw) return '-';
-  return raw.replace('T', ' ').slice(0, 19);
-});
+const formattedLastLoginTime = computed(() => formatDateTime(currentUser.value?.lastLoginTime));
 
 watch(
   () => authStore.user,
@@ -152,14 +148,12 @@ async function handleChangePassword() {
 </script>
 
 <template>
-  <PageContainer class="profile-page">
+  <PageContainer
+    title="个人中心"
+    description="查看当前账号档案、维护个人联系方式或定期更新登录密码"
+    class="profile-page"
+  >
     <section class="yilin-card profile-card">
-      <div class="page-head">
-        <div>
-          <h2 class="page-title">个人中心</h2>
-          <p class="page-sub">查看当前账号档案、维护个人联系方式或定期更新登录密码</p>
-        </div>
-      </div>
 
       <el-tabs v-model="activeTab" class="profile-tabs">
         <el-tab-pane label="个人资料" name="profile">

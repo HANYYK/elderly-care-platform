@@ -175,7 +175,7 @@ class FileUploadSecurityTest {
 
     @Test
     @Transactional
-    @DisplayName("2. 签到不传照片400、经纬度越界400；签到成功后未登录401、elder02越权403、所属老人/家属/本社区STAFF可200读取")
+    @DisplayName("2. 签到不传照片400、经纬度越界400；签到成功后未登录401、elder02越权403、所属老人/家属/本社区DISPATCHER可200读取")
     void checkInProofValidationAndAuthorizedFileAccess() throws Exception {
         String worker01Token = loginAndGetToken("worker01", "Yilin@2026");
         String elder01Token = loginAndGetToken("elder01", "Yilin@2026");

@@ -41,7 +41,7 @@ public class StaffController {
     private final StaffService staffService;
 
     @Operation(summary = "分页查询服务人员档案")
-    @PreAuthorize("hasAuthority('staff:profile:list')")
+    @PreAuthorize("hasAnyAuthority('staff:profile:list', 'order:execute')")
     @GetMapping
     public Result<PageResult<StaffVO>> pageStaff(StaffQueryRequest query,
                                                @AuthenticationPrincipal LoginUser loginUser) {
@@ -49,7 +49,7 @@ public class StaffController {
     }
 
     @Operation(summary = "查询服务人员详情（含技能列表）")
-    @PreAuthorize("hasAuthority('staff:profile:list')")
+    @PreAuthorize("hasAnyAuthority('staff:profile:list', 'order:execute')")
     @GetMapping("/{id}")
     public Result<StaffVO> getStaffDetail(@PathVariable Long id,
                                           @AuthenticationPrincipal LoginUser loginUser) {

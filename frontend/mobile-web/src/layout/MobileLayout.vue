@@ -10,6 +10,7 @@ const authStore = useMobileAuthStore();
 
 const pageTitle = computed(() => (route.meta.title as string) || '颐邻云');
 const showBack = computed(() => Boolean(route.meta.showBack));
+const hideTabbar = computed(() => !authStore.isWorker && Boolean(route.meta.hideTabbar));
 
 function handleBack() {
   if (window.history.length > 1) {
@@ -26,7 +27,7 @@ function handleToggleText() {
 </script>
 
 <template>
-  <div class="mobile-layout">
+  <div class="mobile-layout" :class="{ 'no-tabbar': hideTabbar }">
     <header class="mobile-topbar">
       <div class="topbar-left">
         <button
@@ -36,17 +37,20 @@ function handleToggleText() {
           aria-label="返回上一页"
           @click="handleBack"
         >
-          <van-icon name="arrow-left" size="20" />
+          <van-icon name="arrow-left" size="24" />
         </button>
         <h1 class="topbar-title">{{ pageTitle }}</h1>
       </div>
       <button
         type="button"
         class="font-toggle-btn touch-target"
+        :class="{ 'is-active': authStore.largeText }"
         :aria-pressed="authStore.largeText"
+        aria-label="切换长辈大字版"
+        title="切换长辈大字版"
         @click="handleToggleText"
       >
-        {{ authStore.largeText ? '标准字' : '大字版' }}
+        Aa
       </button>
     </header>
 
@@ -55,7 +59,7 @@ function handleToggleText() {
     </main>
 
     <van-tabbar
-      v-if="authStore.isStaff"
+      v-if="authStore.isWorker"
       route
       fixed
       safe-area-inset-bottom
@@ -67,7 +71,7 @@ function handleToggleText() {
     </van-tabbar>
 
     <van-tabbar
-      v-else
+      v-else-if="!hideTabbar"
       route
       fixed
       safe-area-inset-bottom
@@ -87,7 +91,11 @@ function handleToggleText() {
   min-block-size: 100dvh;
   display: flex;
   flex-direction: column;
-  padding-bottom: calc(4.5rem + env(safe-area-inset-bottom, 0px));
+  padding-bottom: calc(var(--van-tabbar-height) + 0.75rem + env(safe-area-inset-bottom, 0px));
+}
+
+.mobile-layout.no-tabbar {
+  padding-bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
 }
 
 .mobile-topbar {
@@ -129,14 +137,24 @@ function handleToggleText() {
 }
 
 .font-toggle-btn {
-  padding: 0.35rem 0.85rem;
-  border: 1.5px solid var(--elder-brand);
-  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 0.65rem;
+  border: 1.5px solid var(--elder-border);
+  border-radius: 10px;
+  background-color: var(--elder-surface);
+  color: var(--elder-text-secondary);
+  font-size: var(--elder-scale-body);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+}
+
+.font-toggle-btn.is-active {
+  border-color: var(--elder-brand);
   background-color: var(--elder-brand-soft);
   color: var(--elder-brand);
-  font-size: var(--elder-scale-body);
-  font-weight: 600;
-  cursor: pointer;
 }
 
 .mobile-content {

@@ -1,14 +1,18 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
-import { BellFilled, Check, Finished, Refresh, Search, View } from '@element-plus/icons-vue';
+import { Check, Finished, Refresh, Search, View } from '@element-plus/icons-vue';
 import PageContainer from '@/components/PageContainer.vue';
 import FilterCard from '@/components/FilterCard.vue';
 import DataTableCard from '@/components/DataTableCard.vue';
+import StatusDot from '@/components/StatusDot.vue';
 import {
   EmergencySeverityLabelMap,
+  EmergencySeverityToneMap,
   EmergencyStatusLabelMap,
+  EmergencyStatusToneMap,
   EmergencyTypeLabelMap,
+  formatDateTime,
   RoleCode,
   type CommunityInfo,
   type EmergencyEventVO,
@@ -52,18 +56,12 @@ const resolveForm = reactive({
   handleResult: '',
 });
 
-function severityTagType(level: string): 'danger' | 'warning' | 'info' {
-  if (level === 'HIGH') return 'danger';
-  if (level === 'MEDIUM') return 'warning';
-  return 'info';
+function severityTone(level: string) {
+  return EmergencySeverityToneMap[level] ?? 'info';
 }
 
-function statusTagType(status: string): 'danger' | 'warning' | 'primary' | 'success' | 'info' {
-  if (status === 'REPORTED') return 'danger';
-  if (status === 'DISPATCHED') return 'warning';
-  if (status === 'PROCESSING') return 'primary';
-  if (status === 'RESOLVED') return 'success';
-  return 'info';
+function statusTone(status: string) {
+  return EmergencyStatusToneMap[status] ?? 'info';
 }
 
 function isUnresolved(status: string): boolean {
@@ -184,14 +182,10 @@ onMounted(() => {
 </script>
 
 <template>
-  <PageContainer>
-    <el-alert
-      type="error"
-      :closable="false"
-      show-icon
-      title="社区应急处置台（未结案事件按高危优先 + 上报时间升序排列；所有记录受审计留痕保护，不可删除）"
-    />
-
+  <PageContainer
+    title="应急事件处置"
+    description="未结案事件按高危优先与上报时间升序排列；所有记录受审计留痕保护，不可删除"
+  >
     <FilterCard>
       <el-select
         v-if="isAdmin"
@@ -249,12 +243,14 @@ onMounted(() => {
         @change="handleSearch"
       />
 
-      <el-button type="primary" :icon="Search" native-type="button" @click="handleSearch">
-        查询
-      </el-button>
-      <el-button :icon="Refresh" native-type="button" @click="handleReset">
-        重置
-      </el-button>
+      <template #actions>
+        <el-button type="primary" :icon="Search" native-type="button" @click="handleSearch">
+          查询
+        </el-button>
+        <el-button :icon="Refresh" native-type="button" @click="handleReset">
+          重置
+        </el-button>
+      </template>
     </FilterCard>
 
     <DataTableCard
@@ -262,7 +258,6 @@ onMounted(() => {
       :loading="loading"
       :total="total"
       :stripe="false"
-      :border="true"
       :row-class-name="tableRowClassName"
       empty-text="暂无紧急事件记录"
       v-model:page-num="query.pageNum"
@@ -270,54 +265,58 @@ onMounted(() => {
       @update:page-num="fetchEmergencies"
       @update:page-size="handleSearch"
     >
-        <el-table-column prop="eventNo" label="事件编号" width="175" fixed="left" />
-        <el-table-column label="紧急程度" width="115" align="center">
+        <el-table-column prop="eventNo" label="事件编号" min-width="155" show-overflow-tooltip fixed="left">
           <template #default="{ row }">
-            <el-tag
-              :type="severityTagType(row.severityLevel)"
-              :effect="row.severityLevel === 'HIGH' ? 'dark' : 'light'"
-            >
-              <el-icon v-if="row.severityLevel === 'HIGH'" style="margin-right: 2px">
-                <BellFilled />
-              </el-icon>
-              {{ EmergencySeverityLabelMap[row.severityLevel] ?? row.severityLevel }}
-            </el-tag>
+            <span class="mono-code">{{ row.eventNo }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="处置状态" width="105" align="center">
+        <el-table-column label="紧急程度" min-width="105">
           <template #default="{ row }">
-            <el-tag :type="statusTagType(row.eventStatus)" size="small">
-              {{ EmergencyStatusLabelMap[row.eventStatus] ?? row.eventStatus }}
-            </el-tag>
+            <StatusDot
+              :label="EmergencySeverityLabelMap[row.severityLevel] ?? row.severityLevel"
+              :tone="severityTone(row.severityLevel)"
+            />
           </template>
         </el-table-column>
-        <el-table-column label="事件类型" width="120">
+        <el-table-column label="处置状态" min-width="100">
+          <template #default="{ row }">
+            <StatusDot
+              :label="EmergencyStatusLabelMap[row.eventStatus] ?? row.eventStatus"
+              :tone="statusTone(row.eventStatus)"
+            />
+          </template>
+        </el-table-column>
+        <el-table-column label="事件类型" min-width="120" show-overflow-tooltip>
           <template #default="{ row }">
             {{ row.eventTypeLabel || EmergencyTypeLabelMap[row.eventType] || row.eventType }}
           </template>
         </el-table-column>
-        <el-table-column v-if="isAdmin" prop="communityName" label="所属社区" width="145" />
-        <el-table-column label="涉事老人" width="150">
+        <el-table-column v-if="isAdmin" prop="communityName" label="所属社区" min-width="135" show-overflow-tooltip />
+        <el-table-column label="涉事老人" min-width="145" show-overflow-tooltip>
           <template #default="{ row }">
             <div class="cell-primary">{{ row.elderName }}</div>
-            <div class="cell-sub">{{ row.elderPhone || row.elderCode }}</div>
+            <div class="cell-sub num-tabular">{{ row.elderPhone || row.elderCode }}</div>
           </template>
         </el-table-column>
-        <el-table-column label="上报人" width="135">
+        <el-table-column label="上报人" min-width="130" show-overflow-tooltip>
           <template #default="{ row }">
             <div class="cell-primary">{{ row.reporterName }}</div>
-            <div class="cell-sub">{{ row.reporterPhone || '-' }}</div>
+            <div class="cell-sub num-tabular">{{ row.reporterPhone || '-' }}</div>
           </template>
         </el-table-column>
         <el-table-column prop="locationText" label="发生地点" min-width="180" show-overflow-tooltip />
         <el-table-column prop="description" label="情况说明" min-width="200" show-overflow-tooltip />
-        <el-table-column label="受理人" width="105">
+        <el-table-column label="受理人" min-width="100" show-overflow-tooltip>
           <template #default="{ row }">
             {{ row.handlerName || '-' }}
           </template>
         </el-table-column>
-        <el-table-column prop="createTime" label="上报时间" width="170" />
-        <el-table-column label="操作" width="210" fixed="right">
+        <el-table-column label="上报时间" min-width="150" show-overflow-tooltip>
+          <template #default="{ row }">
+            <span class="num-tabular">{{ formatDateTime(row.createTime) }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="145" fixed="right">
           <template #default="{ row }">
             <div class="action-btns">
               <el-button link type="primary" :icon="View" @click="openDetail(row)">
@@ -326,7 +325,7 @@ onMounted(() => {
               <el-button
                 v-if="canHandle && (row.eventStatus === 'REPORTED' || row.eventStatus === 'DISPATCHED')"
                 link
-                type="danger"
+                type="primary"
                 :icon="Check"
                 @click="handleAccept(row)"
               >
@@ -335,7 +334,7 @@ onMounted(() => {
               <el-button
                 v-if="canHandle && row.eventStatus === 'PROCESSING'"
                 link
-                type="success"
+                type="primary"
                 :icon="Finished"
                 @click="openResolveDialog(row)"
               >
@@ -350,27 +349,30 @@ onMounted(() => {
     <el-dialog v-model="detailVisible" title="紧急事件详情" width="640px" destroy-on-close>
       <div v-loading="detailLoading">
         <el-descriptions v-if="detailData" :column="2" border>
-          <el-descriptions-item label="事件编号">{{ detailData.eventNo }}</el-descriptions-item>
+          <el-descriptions-item label="事件编号">
+            <span class="mono-code">{{ detailData.eventNo }}</span>
+          </el-descriptions-item>
           <el-descriptions-item label="所属社区">{{ detailData.communityName }}</el-descriptions-item>
           <el-descriptions-item label="紧急程度">
-            <el-tag
-              :type="severityTagType(detailData.severityLevel)"
-              :effect="detailData.severityLevel === 'HIGH' ? 'dark' : 'light'"
-            >
-              {{ EmergencySeverityLabelMap[detailData.severityLevel] ?? detailData.severityLevel }}
-            </el-tag>
+            <StatusDot
+              :label="EmergencySeverityLabelMap[detailData.severityLevel] ?? detailData.severityLevel"
+              :tone="severityTone(detailData.severityLevel)"
+            />
           </el-descriptions-item>
           <el-descriptions-item label="当前状态">
-            <el-tag :type="statusTagType(detailData.eventStatus)">
-              {{ EmergencyStatusLabelMap[detailData.eventStatus] ?? detailData.eventStatus }}
-            </el-tag>
+            <StatusDot
+              :label="EmergencyStatusLabelMap[detailData.eventStatus] ?? detailData.eventStatus"
+              :tone="statusTone(detailData.eventStatus)"
+            />
           </el-descriptions-item>
           <el-descriptions-item label="涉事老人">
             {{ detailData.elderName }}（{{ detailData.elderCode }}）
           </el-descriptions-item>
           <el-descriptions-item label="老人电话">{{ detailData.elderPhone || '-' }}</el-descriptions-item>
           <el-descriptions-item label="上报人">{{ detailData.reporterName }}</el-descriptions-item>
-          <el-descriptions-item label="上报时间">{{ detailData.createTime }}</el-descriptions-item>
+          <el-descriptions-item label="上报时间">
+            <span class="num-tabular">{{ formatDateTime(detailData.createTime) }}</span>
+          </el-descriptions-item>
           <el-descriptions-item label="事件类型" :span="2">
             {{ detailData.eventTypeLabel }}
           </el-descriptions-item>
@@ -381,9 +383,13 @@ onMounted(() => {
             {{ detailData.description }}
           </el-descriptions-item>
           <el-descriptions-item label="受理人">{{ detailData.handlerName || '暂未受理' }}</el-descriptions-item>
-          <el-descriptions-item label="受理时间">{{ detailData.handledAt || '-' }}</el-descriptions-item>
+          <el-descriptions-item label="受理时间">
+            <span class="num-tabular">{{ formatDateTime(detailData.handledAt) }}</span>
+          </el-descriptions-item>
           <el-descriptions-item label="结案时间" :span="2">
-            {{ detailData.resolvedAt || '尚未结案' }}
+            <span class="num-tabular">
+              {{ detailData.resolvedAt ? formatDateTime(detailData.resolvedAt) : '尚未结案' }}
+            </span>
           </el-descriptions-item>
           <el-descriptions-item label="处置过程与结果" :span="2">
             {{ detailData.handleResult || '暂无处置结案记录' }}
@@ -407,8 +413,8 @@ onMounted(() => {
       <el-form label-position="top" @submit.prevent="submitResolve">
         <el-form-item label="结案结论" required>
           <el-radio-group v-model="resolveForm.resultStatus">
-            <el-radio value="RESOLVED">已处置结案（RESOLVED）</el-radio>
-            <el-radio value="FALSE_ALARM">确认为误报（FALSE_ALARM）</el-radio>
+            <el-radio value="RESOLVED">已处置结案</el-radio>
+            <el-radio value="FALSE_ALARM">确认为误报</el-radio>
           </el-radio-group>
         </el-form-item>
 

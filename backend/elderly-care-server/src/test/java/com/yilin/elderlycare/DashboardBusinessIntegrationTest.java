@@ -96,7 +96,7 @@ class DashboardBusinessIntegrationTest {
     }
 
     @Test
-    @DisplayName("2. STAFF 返回体不出现 communityComparison 且两社区 monthOrderCount 隔离生效")
+    @DisplayName("2. DISPATCHER 返回体不出现 communityComparison 且两社区 monthOrderCount 隔离生效")
     void staffShouldBeScopedToOwnCommunityAndHideCommunityComparison() throws Exception {
         String staff01Token = loginAndGetToken("staff01", "Yilin@2026");
         String staff02Token = loginAndGetToken("staff02", "Yilin@2026");

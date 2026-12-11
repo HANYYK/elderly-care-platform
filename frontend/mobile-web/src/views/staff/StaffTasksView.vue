@@ -248,23 +248,32 @@ onMounted(fetchTasks);
 
 <template>
   <div class="staff-tasks-page">
-    <section class="tabs-wrap elder-card">
-      <van-tabs
-        v-model:active="activeTab"
-        color="#0f766e"
-        title-active-color="#0f766e"
-        @change="fetchTasks"
-      >
-        <van-tab title="待接单" name="DISPATCHED" />
-        <van-tab title="服务中" name="IN_SERVICE" />
-        <van-tab title="待确认" name="PENDING_CONFIRM" />
-      </van-tabs>
-    </section>
+    <van-tabs
+      v-model:active="activeTab"
+      sticky
+      offset-top="54"
+      color="#0f766e"
+      title-active-color="#0f766e"
+      class="tasks-tabs"
+      @change="fetchTasks"
+    >
+      <van-tab title="待接单" name="DISPATCHED" />
+      <van-tab title="服务中" name="IN_SERVICE" />
+      <van-tab title="待确认" name="PENDING_CONFIRM" />
+    </van-tabs>
 
     <van-skeleton title :row="5" :loading="loading">
       <div v-if="taskList.length === 0" class="elder-card empty-card">
-        <van-empty description="今日暂无待服务订单" />
-        <van-button plain type="primary" round size="small" @click="fetchTasks">
+        <van-empty description="今日暂无待服务订单">
+          <template #image>
+            <svg viewBox="0 0 120 100" width="96" height="80" fill="none" aria-hidden="true">
+              <circle cx="60" cy="50" r="38" fill="#e7f1f0" />
+              <rect x="38" y="28" width="44" height="48" rx="6" fill="#ffffff" stroke="#0f766e" stroke-width="2.5" />
+              <path d="M50 48L57 55L71 41" stroke="#0f766e" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </template>
+        </van-empty>
+        <van-button plain type="primary" round @click="fetchTasks">
           刷新列表
         </van-button>
       </div>
@@ -302,15 +311,15 @@ onMounted(fetchTasks);
           </div>
 
           <div class="card-actions">
-            <van-button plain size="small" round @click="goDetail(item.id)">
+            <van-button plain round class="task-btn" @click="goDetail(item.id)">
               查看详情
             </van-button>
 
             <template v-if="item.orderStatus === OrderStatus.DISPATCHED">
-              <van-button plain type="danger" size="small" round @click="openRejectPopup(item)">
+              <van-button plain type="danger" round class="task-btn" @click="openRejectPopup(item)">
                 拒单
               </van-button>
-              <van-button type="primary" size="small" round @click="handleAccept(item)">
+              <van-button type="primary" round class="task-btn" @click="handleAccept(item)">
                 接单
               </van-button>
             </template>
@@ -318,8 +327,8 @@ onMounted(fetchTasks);
             <van-button
               v-else-if="item.orderStatus === OrderStatus.ACCEPTED"
               type="primary"
-              size="small"
               round
+              class="task-btn"
               @click="openCheckInPopup(item)"
             >
               上门签到
@@ -328,8 +337,8 @@ onMounted(fetchTasks);
             <van-button
               v-else-if="item.orderStatus === OrderStatus.IN_SERVICE"
               type="success"
-              size="small"
               round
+              class="task-btn"
               @click="openSubmitPopup(item)"
             >
               完工提交
@@ -462,8 +471,10 @@ onMounted(fetchTasks);
   gap: 0.85rem;
 }
 
-.tabs-wrap {
-  padding: 0.25rem 0.4rem;
+.tasks-tabs {
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
 }
 
 .empty-card {
@@ -491,14 +502,14 @@ onMounted(fetchTasks);
   justify-content: space-between;
   gap: 0.5rem;
   padding-bottom: 0.55rem;
-  border-bottom: 1px solid var(--elder-border);
+  border-bottom: 1px solid #f1f5f9;
   cursor: pointer;
 }
 
 .order-no {
-  font-size: 0.9rem;
+  font-size: var(--elder-scale-small);
   font-weight: 600;
-  color: var(--elder-text-secondary);
+  color: var(--elder-text-muted);
 }
 
 .card-body {
@@ -539,12 +550,17 @@ onMounted(fetchTasks);
 }
 
 .card-actions {
-  display: flex;
-  justify-content: flex-end;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  padding-top: 0.55rem;
-  border-top: 1px dashed var(--elder-border);
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 0.55rem;
+  padding-top: 0.65rem;
+  border-top: 1px dashed #e2e8f0;
+}
+
+.task-btn {
+  font-size: var(--elder-scale-body);
+  font-weight: 600;
 }
 
 .sheet-wrap {
@@ -563,12 +579,12 @@ onMounted(fetchTasks);
 
 .sheet-sub {
   margin: 0;
-  font-size: 0.9rem;
+  font-size: var(--elder-scale-small);
   color: var(--elder-text-secondary);
 }
 
 .field-label {
-  font-size: 0.92rem;
+  font-size: var(--elder-scale-small);
   font-weight: 600;
   color: var(--elder-text-primary);
 }
@@ -605,7 +621,7 @@ onMounted(fetchTasks);
   padding: 0.55rem 0.75rem;
   border-radius: 10px;
   background-color: #f8fafc;
-  font-size: 0.88rem;
+  font-size: var(--elder-scale-small);
 }
 
 .geo-text {

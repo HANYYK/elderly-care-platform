@@ -6,6 +6,7 @@ import {
   OrderStatusLabelMap,
   ServiceCategoryLabelMap,
   ShiftSlotLabelMap,
+  formatDateTime,
   type EvaluationVO,
   type ExecutionRecordVO,
   type OrderDetailVO,
@@ -22,6 +23,19 @@ import {
 
 const route = useRoute();
 const router = useRouter();
+
+const SCORE_TEXT_MAP: Record<number, string> = {
+  5: '非常满意',
+  4: '满意',
+  3: '一般',
+  2: '较差',
+  1: '不满意',
+};
+
+function scoreFeedbackText(score?: number | null): string {
+  if (!score) return '';
+  return SCORE_TEXT_MAP[score] ?? '';
+}
 
 const loading = ref(false);
 const detail = ref<OrderDetailVO | null>(null);
@@ -217,7 +231,7 @@ onBeforeUnmount(revokeCheckInPhoto);
           v-if="detail.orderStatus !== 'CANCELLED' && detail.orderStatus !== 'REVIEW_REJECTED'"
           class="elder-card info-card"
         >
-          <h2 class="card-heading">服务进度</h2>
+          <h2 class="elder-section-heading card-heading">服务进度</h2>
           <ol class="progress-list">
             <li
               v-for="node in progressNodes"
@@ -231,14 +245,16 @@ onBeforeUnmount(revokeCheckInPhoto);
                   <span class="progress-label">{{ node.label }}</span>
                   <span v-if="node.extra" class="progress-extra">{{ node.extra }}</span>
                 </div>
-                <div class="progress-time">{{ node.time || '暂未到达此节点' }}</div>
+                <div class="progress-time">
+                  {{ node.time ? formatDateTime(node.time) : '暂未到达此节点' }}
+                </div>
               </div>
             </li>
           </ol>
         </section>
 
         <section class="elder-card info-card">
-          <h2 class="card-heading">服务内容与费用</h2>
+          <h2 class="elder-section-heading card-heading">服务内容与费用</h2>
           <div class="kv-row">
             <span class="kv-key">服务项目</span>
             <span class="kv-val strong">{{ detail.serviceItemName }}</span>
@@ -263,7 +279,7 @@ onBeforeUnmount(revokeCheckInPhoto);
         </section>
 
         <section class="elder-card info-card">
-          <h2 class="card-heading">老人与联系信息</h2>
+          <h2 class="elder-section-heading card-heading">老人与联系信息</h2>
           <div class="kv-row">
             <span class="kv-key">被服务老人</span>
             <span class="kv-val">{{ detail.elderName }}</span>
@@ -276,41 +292,41 @@ onBeforeUnmount(revokeCheckInPhoto);
             <span class="kv-key">联系电话</span>
             <span class="kv-val">{{ detail.contactPhone }}</span>
           </div>
-          <div class="kv-row">
+          <div class="kv-row-vertical">
             <span class="kv-key">上门地址</span>
-            <span class="kv-val">{{ detail.serviceAddress }}</span>
+            <span class="kv-val-left">{{ detail.serviceAddress }}</span>
           </div>
-          <div v-if="detail.remark" class="kv-row">
+          <div v-if="detail.remark" class="kv-row-vertical">
             <span class="kv-key">预约说明</span>
-            <span class="kv-val">{{ detail.remark }}</span>
+            <span class="kv-val-left">{{ detail.remark }}</span>
           </div>
         </section>
 
         <section v-if="detail.reviewRemark || detail.cancelReason" class="elder-card info-card">
-          <h2 class="card-heading">处理与变更记录</h2>
-          <div v-if="detail.reviewRemark" class="kv-row">
+          <h2 class="elder-section-heading card-heading">处理与变更记录</h2>
+          <div v-if="detail.reviewRemark" class="kv-row-vertical">
             <span class="kv-key">审核意见</span>
-            <span class="kv-val">{{ detail.reviewRemark }}</span>
+            <span class="kv-val-left">{{ detail.reviewRemark }}</span>
           </div>
-          <div v-if="detail.cancelReason" class="kv-row">
+          <div v-if="detail.cancelReason" class="kv-row-vertical">
             <span class="kv-key">取消原因</span>
-            <span class="kv-val danger">{{ detail.cancelReason }}</span>
+            <span class="kv-val-left danger">{{ detail.cancelReason }}</span>
           </div>
         </section>
 
         <section v-if="execution" class="elder-card info-card">
-          <h2 class="card-heading">上门服务签到凭证</h2>
+          <h2 class="elder-section-heading card-heading">上门服务签到凭证</h2>
           <div class="kv-row">
             <span class="kv-key">服务人员</span>
             <span class="kv-val strong">{{ execution.staffName }}</span>
           </div>
           <div class="kv-row">
             <span class="kv-key">签到时间</span>
-            <span class="kv-val">{{ execution.checkInTime || '-' }}</span>
+            <span class="kv-val">{{ formatDateTime(execution.checkInTime) }}</span>
           </div>
           <div v-if="execution.checkOutTime" class="kv-row">
             <span class="kv-key">完工时间</span>
-            <span class="kv-val">{{ execution.checkOutTime }}</span>
+            <span class="kv-val">{{ formatDateTime(execution.checkOutTime) }}</span>
           </div>
           <div v-if="checkInPhotoBlobUrl" class="proof-photo-box">
             <van-image
@@ -328,7 +344,7 @@ onBeforeUnmount(revokeCheckInPhoto);
 
         <!-- 待用户确认：显示确认完成操作卡片 -->
         <section v-if="canConfirm" class="elder-card info-card confirm-card">
-          <h2 class="card-heading">服务已完成，请您核对确认</h2>
+          <h2 class="elder-section-heading card-heading">服务已完成，请您核对确认</h2>
           <p class="hint-text">服务人员已提交完工记录，如本次上门服务无误，请点击下方按钮确认完成。</p>
           <van-button
             type="primary"
@@ -342,21 +358,52 @@ onBeforeUnmount(revokeCheckInPhoto);
           </van-button>
         </section>
 
-        <!-- 已完成待评价：显示多维评价表单（3 个 van-rate + 文本域） -->
+        <!-- 已完成待评价：显示多维评价表单（3 个 34px van-rate + 文字反馈 + 文本域） -->
         <section v-if="canEvaluate" class="elder-card info-card eval-card">
-          <h2 class="card-heading">请对本次服务进行评价</h2>
-          <div class="rate-row">
-            <span class="rate-label">综合满意度</span>
-            <van-rate v-model="evalForm.overallScore" :size="26" color="#f59e0b" void-color="#cbd5e1" />
+          <h2 class="elder-section-heading card-heading">请对本次服务进行评价</h2>
+
+          <div class="rate-block">
+            <div class="rate-head">
+              <span class="rate-label">综合满意度</span>
+              <span class="rate-feedback">{{ scoreFeedbackText(evalForm.overallScore) }}</span>
+            </div>
+            <van-rate
+              v-model="evalForm.overallScore"
+              :size="34"
+              gutter="8"
+              color="#f59e0b"
+              void-color="#cbd5e1"
+            />
           </div>
-          <div class="rate-row">
-            <span class="rate-label">准时到达</span>
-            <van-rate v-model="evalForm.punctualityScore" :size="26" color="#f59e0b" void-color="#cbd5e1" />
+
+          <div class="rate-block">
+            <div class="rate-head">
+              <span class="rate-label">准时到达</span>
+              <span class="rate-feedback">{{ scoreFeedbackText(evalForm.punctualityScore) }}</span>
+            </div>
+            <van-rate
+              v-model="evalForm.punctualityScore"
+              :size="34"
+              gutter="8"
+              color="#f59e0b"
+              void-color="#cbd5e1"
+            />
           </div>
-          <div class="rate-row">
-            <span class="rate-label">服务态度</span>
-            <van-rate v-model="evalForm.attitudeScore" :size="26" color="#f59e0b" void-color="#cbd5e1" />
+
+          <div class="rate-block">
+            <div class="rate-head">
+              <span class="rate-label">服务态度</span>
+              <span class="rate-feedback">{{ scoreFeedbackText(evalForm.attitudeScore) }}</span>
+            </div>
+            <van-rate
+              v-model="evalForm.attitudeScore"
+              :size="34"
+              gutter="8"
+              color="#f59e0b"
+              void-color="#cbd5e1"
+            />
           </div>
+
           <textarea
             v-model="evalForm.commentText"
             rows="3"
@@ -379,26 +426,35 @@ onBeforeUnmount(revokeCheckInPhoto);
         <!-- 已评价：展示感谢评价卡片与只读星级 -->
         <section v-if="evaluation" class="elder-card info-card eval-done-card">
           <div class="eval-done-head">
-            <h2 class="card-heading" style="margin: 0">感谢评价</h2>
+            <h2 class="elder-section-heading card-heading" style="margin: 0">感谢评价</h2>
             <van-tag type="success" size="large">已完成评价</van-tag>
           </div>
           <div class="rate-row">
             <span class="rate-label">综合满意度</span>
-            <van-rate :model-value="evaluation.overallScore" readonly :size="22" color="#f59e0b" />
+            <div class="rate-readonly-right">
+              <van-rate :model-value="evaluation.overallScore" readonly :size="22" color="#f59e0b" />
+              <span class="rate-feedback">{{ scoreFeedbackText(evaluation.overallScore) }}</span>
+            </div>
           </div>
           <div class="rate-row">
             <span class="rate-label">准时到达</span>
-            <van-rate :model-value="evaluation.punctualityScore" readonly :size="22" color="#f59e0b" />
+            <div class="rate-readonly-right">
+              <van-rate :model-value="evaluation.punctualityScore" readonly :size="22" color="#f59e0b" />
+              <span class="rate-feedback">{{ scoreFeedbackText(evaluation.punctualityScore) }}</span>
+            </div>
           </div>
           <div class="rate-row">
             <span class="rate-label">服务态度</span>
-            <van-rate :model-value="evaluation.attitudeScore" readonly :size="22" color="#f59e0b" />
+            <div class="rate-readonly-right">
+              <van-rate :model-value="evaluation.attitudeScore" readonly :size="22" color="#f59e0b" />
+              <span class="rate-feedback">{{ scoreFeedbackText(evaluation.attitudeScore) }}</span>
+            </div>
           </div>
           <div v-if="evaluation.commentText" class="comment-box">
             “{{ evaluation.commentText }}”
           </div>
           <div class="eval-meta">
-            评价人：{{ evaluation.evaluatorName }} · {{ evaluation.createTime }}
+            评价人：{{ evaluation.evaluatorName }} · {{ formatDateTime(evaluation.createTime) }}
           </div>
         </section>
 
@@ -457,12 +513,12 @@ onBeforeUnmount(revokeCheckInPhoto);
 .status-banner {
   border-radius: 16px;
   padding: 1.15rem 1.1rem;
-  background: linear-gradient(135deg, #0f766e, #0d9488);
+  background: var(--elder-hero-gradient);
   color: #ffffff;
 }
 
 .status-label {
-  font-size: 0.9rem;
+  font-size: var(--elder-scale-small);
   opacity: 0.9;
 }
 
@@ -474,7 +530,7 @@ onBeforeUnmount(revokeCheckInPhoto);
 
 .status-no {
   margin-top: 0.35rem;
-  font-size: 0.9rem;
+  font-size: var(--elder-scale-small);
   opacity: 0.92;
 }
 
@@ -486,9 +542,6 @@ onBeforeUnmount(revokeCheckInPhoto);
 
 .card-heading {
   margin: 0 0 0.2rem;
-  font-size: var(--elder-scale-title);
-  font-weight: 700;
-  color: var(--elder-text-primary);
 }
 
 .kv-row {
@@ -496,6 +549,16 @@ onBeforeUnmount(revokeCheckInPhoto);
   justify-content: space-between;
   gap: 0.75rem;
   font-size: var(--elder-scale-body);
+}
+
+.kv-row-vertical {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.25rem;
+  font-size: var(--elder-scale-body);
+  padding-top: 0.25rem;
+  border-top: 1px solid #f1f5f9;
 }
 
 .kv-key {
@@ -508,6 +571,13 @@ onBeforeUnmount(revokeCheckInPhoto);
   text-align: right;
 }
 
+.kv-val-left {
+  color: var(--elder-text-primary);
+  text-align: left;
+  line-height: 1.5;
+  word-break: break-word;
+}
+
 .kv-val.strong {
   font-weight: 700;
 }
@@ -517,7 +587,8 @@ onBeforeUnmount(revokeCheckInPhoto);
   color: var(--elder-brand);
 }
 
-.kv-val.danger {
+.kv-val.danger,
+.kv-val-left.danger {
   color: var(--elder-urgent);
 }
 
@@ -573,17 +644,46 @@ onBeforeUnmount(revokeCheckInPhoto);
   line-height: 1.5;
 }
 
+.rate-block {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.55rem 0.7rem;
+  border-radius: 12px;
+  background: #ffffff;
+}
+
+.rate-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
 .rate-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.75rem;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.rate-readonly-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
 }
 
 .rate-label {
   font-size: var(--elder-scale-body);
   font-weight: 600;
   color: var(--elder-text-primary);
+}
+
+.rate-feedback {
+  font-size: var(--elder-scale-small);
+  font-weight: 600;
+  color: #b45309;
 }
 
 .eval-done-head {
@@ -602,7 +702,7 @@ onBeforeUnmount(revokeCheckInPhoto);
 }
 
 .eval-meta {
-  font-size: 0.85rem;
+  font-size: var(--elder-scale-small);
   color: var(--elder-text-muted);
 }
 
@@ -620,7 +720,7 @@ onBeforeUnmount(revokeCheckInPhoto);
 }
 
 .proof-photo-tip {
-  font-size: 0.85rem;
+  font-size: var(--elder-scale-small);
   color: var(--elder-text-secondary);
 }
 
@@ -693,7 +793,7 @@ onBeforeUnmount(revokeCheckInPhoto);
 }
 
 .progress-extra {
-  font-size: 0.82rem;
+  font-size: var(--elder-scale-small);
   font-weight: 600;
   color: #0f766e;
   background: #f0fdfa;
@@ -704,7 +804,7 @@ onBeforeUnmount(revokeCheckInPhoto);
 
 .progress-time {
   margin-top: 0.12rem;
-  font-size: 0.84rem;
+  font-size: var(--elder-scale-small);
   color: var(--elder-text-muted);
 }
 

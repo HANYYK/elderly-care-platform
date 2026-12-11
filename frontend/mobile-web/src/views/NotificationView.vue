@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue';
 import { showSuccessToast } from 'vant';
-import { NotifyTypeLabelMap, type NotificationVO } from '@shared/index';
+import { NotifyTypeLabelMap, formatDateTime, type NotificationVO } from '@shared/index';
 import {
   getUnreadCountApi,
   markAllNotificationsReadApi,
@@ -46,6 +46,7 @@ async function handleReadItem(item: NotificationVO) {
 }
 
 async function handleMarkAllRead() {
+  if (unreadCount.value <= 0) return;
   const res = await markAllNotificationsReadApi();
   showSuccessToast(res.data > 0 ? `已将 ${res.data} 条消息标为已读` : '暂无未读消息');
   await loadData();
@@ -64,6 +65,17 @@ onMounted(loadData);
 <template>
   <div class="notify-page">
     <section class="elder-card toolbar-card">
+      <div class="toolbar-head">
+        <span class="toolbar-label">消息筛选</span>
+        <button
+          type="button"
+          class="mark-all-btn touch-target"
+          :disabled="unreadCount <= 0"
+          @click="handleMarkAllRead"
+        >
+          全部已读
+        </button>
+      </div>
       <div class="filter-row">
         <button
           type="button"
@@ -82,21 +94,25 @@ onMounted(loadData);
           仅未读（{{ unreadCount }}）
         </button>
       </div>
-      <van-button
-        type="primary"
-        plain
-        round
-        block
-        :disabled="unreadCount <= 0"
-        @click="handleMarkAllRead"
-      >
-        全部标记为已读
-      </van-button>
     </section>
 
     <van-skeleton title :row="5" :loading="loading">
       <div v-if="list.length === 0" class="elder-card empty-box">
-        暂无站内消息通知
+        <van-empty description="暂无站内消息通知">
+          <template #image>
+            <svg viewBox="0 0 120 100" width="96" height="80" fill="none" aria-hidden="true">
+              <circle cx="60" cy="50" r="38" fill="#e7f1f0" />
+              <path
+                d="M42 56C42 46 49 38 60 38C71 38 78 46 78 56V63L82 68H38L42 63V56Z"
+                fill="#ffffff"
+                stroke="#0f766e"
+                stroke-width="2.5"
+                stroke-linejoin="round"
+              />
+              <path d="M54 71C55.5 73.5 57.6 75 60 75C62.4 75 64.5 73.5 66 71" stroke="#0f766e" stroke-width="2.5" stroke-linecap="round" />
+            </svg>
+          </template>
+        </van-empty>
       </div>
 
       <div v-else class="msg-list">
@@ -119,7 +135,7 @@ onMounted(loadData);
           <p class="msg-content">{{ item.content }}</p>
 
           <div class="msg-foot">
-            <span class="msg-time">{{ item.createTime }}</span>
+            <span class="msg-time">{{ formatDateTime(item.createTime) }}</span>
             <van-button
               v-if="item.isRead === 0"
               type="primary"
@@ -146,7 +162,35 @@ onMounted(loadData);
 .toolbar-card {
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
+  gap: 0.65rem;
+}
+
+.toolbar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.toolbar-label {
+  font-size: var(--elder-scale-body);
+  font-weight: 700;
+  color: var(--elder-text-primary);
+}
+
+.mark-all-btn {
+  border: none;
+  background: transparent;
+  padding: 0 0.35rem;
+  color: var(--elder-brand);
+  font-size: var(--elder-scale-small);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.mark-all-btn:disabled {
+  color: var(--elder-text-muted);
+  cursor: not-allowed;
 }
 
 .filter-row {
@@ -174,7 +218,7 @@ onMounted(loadData);
 
 .empty-box {
   text-align: center;
-  padding: 2rem 1rem;
+  padding: 1.5rem 1rem;
   color: var(--elder-text-muted);
   font-size: var(--elder-scale-body);
 }
@@ -203,7 +247,7 @@ onMounted(loadData);
 }
 
 .msg-status {
-  font-size: 0.92rem;
+  font-size: var(--elder-scale-small);
   font-weight: 600;
   color: #64748b;
 }
@@ -235,7 +279,7 @@ onMounted(loadData);
 }
 
 .msg-time {
-  font-size: 0.9rem;
+  font-size: var(--elder-scale-small);
   color: #64748b;
 }
 </style>

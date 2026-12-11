@@ -161,7 +161,7 @@ class StaffIntegrationTest {
 
     @Test
     @Transactional
-    @DisplayName("2. STAFF社区隔离、手机号格式校验与在岗状态修改")
+    @DisplayName("2. DISPATCHER社区隔离、手机号格式校验与在岗状态修改")
     void staffCommunityIsolationAndValidationShouldHold() throws Exception {
         String staff01Token = loginAndGetToken("staff01", "Yilin@2026");
 

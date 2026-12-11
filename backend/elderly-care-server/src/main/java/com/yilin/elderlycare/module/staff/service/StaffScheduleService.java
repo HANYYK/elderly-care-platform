@@ -66,14 +66,28 @@ public class StaffScheduleService {
             if (query.getCommunityId() != null) {
                 wrapper.eq(StaffSchedule::getCommunityId, query.getCommunityId());
             }
-        } else {
-            // STAFF 强制锁定本社区数据范围
+            if (query.getStaffId() != null) {
+                wrapper.eq(StaffSchedule::getStaffId, query.getStaffId());
+            }
+        } else if (hasRole(loginUser, RoleCode.DISPATCHER)) {
+            // DISPATCHER 强制锁定本社区数据范围
             Long staffCommunityId = requireStaffCommunityId(loginUser);
             wrapper.eq(StaffSchedule::getCommunityId, staffCommunityId);
-        }
-
-        if (query.getStaffId() != null) {
-            wrapper.eq(StaffSchedule::getStaffId, query.getStaffId());
+            if (query.getStaffId() != null) {
+                wrapper.eq(StaffSchedule::getStaffId, query.getStaffId());
+            }
+        } else if (hasRole(loginUser, RoleCode.WORKER)) {
+            // WORKER 仅可查看本人排班，忽略前端传入的 staffId / communityId
+            ServiceStaff selfStaff = serviceStaffMapper.selectOne(
+                    new LambdaQueryWrapper<ServiceStaff>()
+                            .eq(ServiceStaff::getUserId, loginUser.getUserId())
+                            .last("LIMIT 1"));
+            if (selfStaff == null) {
+                return new PageResult<>(0, safePageNum, safePageSize, Collections.emptyList());
+            }
+            wrapper.eq(StaffSchedule::getStaffId, selfStaff.getId());
+        } else {
+            throw new BusinessException(ResultCode.FORBIDDEN, "无权查看人员排班");
         }
         if (query.getWorkDateFrom() != null) {
             wrapper.ge(StaffSchedule::getWorkDate, query.getWorkDateFrom());
@@ -316,7 +330,11 @@ public class StaffScheduleService {
     }
 
     private boolean isAdmin(LoginUser loginUser) {
-        return loginUser != null && loginUser.getRoles() != null && loginUser.getRoles().contains(RoleCode.ADMIN);
+        return hasRole(loginUser, RoleCode.ADMIN);
+    }
+
+    private boolean hasRole(LoginUser loginUser, String roleCode) {
+        return loginUser != null && loginUser.getRoles() != null && loginUser.getRoles().contains(roleCode);
     }
 
     private Long requireStaffCommunityId(LoginUser loginUser) {

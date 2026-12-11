@@ -44,10 +44,11 @@ class EmergencyIntegrationTest {
 
     @Test
     @Transactional
-    @DisplayName("1. 全链路：上报→REPORTED+批量写入社区STAFF通知→受理→PROCESSING→结案→RESOLVED")
+    @DisplayName("1. 全链路：上报→REPORTED+仅向社区DISPATCHER发通知→受理→PROCESSING→结案→RESOLVED")
     void reportNotifyHandleAndResolveFullFlow() throws Exception {
         String elder01Token = loginAndGetToken("elder01", "Yilin@2026");
         String staff01Token = loginAndGetToken("staff01", "Yilin@2026");
+        String worker01Token = loginAndGetToken("worker01", "Yilin@2026");
 
         // 1.1 elder01 上报跌倒求助（不传 severityLevel 默认 HIGH）
         MvcResult reportRes = mockMvc.perform(post("/api/v1/emergencies")
@@ -71,11 +72,36 @@ class EmergencyIntegrationTest {
         String eventNo = created.path("eventNo").asText();
         assertTrue(eventNo.matches("^EM\\d{17}$"), "事件编号应符合 EM + yyyyMMddHHmmss + 3位随机格式");
 
-        // 1.2 验证已向社区1全部在用 STAFF（staff01/worker01/worker02 共3人）写入 EMERGENCY 站内通知
+        // 1.2 验证仅向社区1在用 DISPATCHER（staff01 共1人）写入 EMERGENCY 站内通知，不通知 WORKER（worker01/worker02）
         Integer notifyCount = jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM sys_notification WHERE notify_type = 'EMERGENCY' AND biz_id = ? AND title = ?",
                 Integer.class, eventId, "紧急事件待受理：跌倒求助");
-        assertEquals(3, notifyCount, "社区1的3名在用STAFF应全部收到紧急预警通知");
+        assertEquals(1, notifyCount, "社区1仅DISPATCHER(staff01)应收到紧急预警通知");
+
+        Integer workerNotifyCount = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM sys_notification WHERE notify_type = 'EMERGENCY' AND biz_id = ? AND receiver_user_id IN (7, 8)",
+                Integer.class, eventId);
+        assertEquals(0, workerNotifyCount, "WORKER(worker01/worker02)不应收到应急调度通知");
+
+        // worker01 无权上报、查看列表或受理应急事件 -> 403
+        mockMvc.perform(post("/api/v1/emergencies")
+                        .header("Authorization", "Bearer " + worker01Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "elderId", 1,
+                                "eventType", "FALL",
+                                "locationText", "阳光花园1号楼101室",
+                                "description", "服务人员尝试越权上报"
+                        ))))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/api/v1/emergencies")
+                        .header("Authorization", "Bearer " + worker01Token))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(put("/api/v1/emergencies/" + eventId + "/handle")
+                        .header("Authorization", "Bearer " + worker01Token))
+                .andExpect(status().isForbidden());
 
         // 1.3 未受理前直接结案 -> 409 CONFLICT
         mockMvc.perform(put("/api/v1/emergencies/" + eventId + "/resolve")

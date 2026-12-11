@@ -116,7 +116,12 @@ class ServiceOrderFullLoopTest {
                 .andReturn();
         long serviceItemId = readDataAsLong(itemRes);
 
-        // 在同一事务内建立测试服务人员账号并赋予 STAFF 角色(role_id=2)
+        // 在同一事务内建立测试服务人员账号并动态绑定 WORKER 角色
+        Long workerRoleId = jdbcTemplate.queryForObject(
+                "SELECT id FROM sys_role WHERE role_code = 'WORKER' AND deleted = 0 LIMIT 1",
+                Long.class);
+        assertNotNull(workerRoleId, "WORKER 角色必须存在");
+
         SysUser workerUser = new SysUser();
         workerUser.setUsername("worker_e2e");
         workerUser.setPasswordHash(passwordEncoder.encode("Yilin@2026"));
@@ -124,10 +129,10 @@ class ServiceOrderFullLoopTest {
         workerUser.setPhone("13988887777");
         workerUser.setGender(2);
         workerUser.setCommunityId(1L);
-        workerUser.setUserType("STAFF");
+        workerUser.setUserType("WORKER");
         workerUser.setStatus(1);
         sysUserMapper.insert(workerUser);
-        jdbcTemplate.update("INSERT INTO sys_user_role (user_id, role_id) VALUES (?, ?)", workerUser.getId(), 2L);
+        jdbcTemplate.update("INSERT INTO sys_user_role (user_id, role_id) VALUES (?, ?)", workerUser.getId(), workerRoleId);
 
         Map<String, Object> staffPayload = new LinkedHashMap<>();
         staffPayload.put("userId", workerUser.getId());
@@ -374,7 +379,7 @@ class ServiceOrderFullLoopTest {
 
     @Test
     @Transactional
-    @DisplayName("2. 确认与评价边界校验：未完工评价409、非待确认确认409、重复评价409、越界评分400、同社区STAFF代确认及多人评价均值回写")
+    @DisplayName("2. 确认与评价边界校验：未完工评价409、非待确认确认409、重复评价409、越界评分400、同社区DISPATCHER代确认及多人评价均值回写")
     void confirmAndEvaluationGuardsShouldWork() throws Exception {
         String staff01Token = loginAndGetToken("staff01", "Yilin@2026");
         String worker01Token = loginAndGetToken("worker01", "Yilin@2026");

@@ -65,7 +65,7 @@ public interface EmergencyEventMapper extends BaseMapper<EmergencyEvent> {
                                               @Param("endTimeExclusive") LocalDateTime endTimeExclusive);
 
     /**
-     * 紧急事件上报成功后，直接批量向所属社区全部在用 STAFF 写入 EMERGENCY 站内通知
+     * 紧急事件上报成功后，直接批量向所属社区全部在用 DISPATCHER 写入 EMERGENCY 站内通知
      */
     @Insert("""
             INSERT INTO sys_notification (receiver_user_id, notify_type, title, content, biz_id, is_read, deleted)
@@ -76,7 +76,8 @@ public interface EmergencyEventMapper extends BaseMapper<EmergencyEvent> {
             WHERE u.community_id = #{communityId}
               AND u.status = 1
               AND u.deleted = 0
-              AND r.role_code = 'STAFF'
+              AND r.role_code = 'DISPATCHER'
+              AND r.status = 1
               AND r.deleted = 0
             """)
     int insertEmergencyNotificationsForCommunityStaff(@Param("communityId") Long communityId,

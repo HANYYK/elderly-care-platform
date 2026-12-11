@@ -59,32 +59,40 @@ public class StaffService {
         long safePageSize = Math.min(100L, Math.max(1L, query.getPageSize()));
 
         LambdaQueryWrapper<ServiceStaff> wrapper = new LambdaQueryWrapper<>();
+        boolean isManager = isAdmin(loginUser) || hasRole(loginUser, RoleCode.DISPATCHER);
         if (isAdmin(loginUser)) {
             if (query.getCommunityId() != null) {
                 wrapper.eq(ServiceStaff::getCommunityId, query.getCommunityId());
             }
-        } else {
-            // STAFF 强制锁定本社区数据，不信任前端传入的 communityId
+        } else if (hasRole(loginUser, RoleCode.DISPATCHER)) {
+            // DISPATCHER 强制锁定本社区数据，不信任前端传入的 communityId
             Long staffCommunityId = requireStaffCommunityId(loginUser);
             wrapper.eq(ServiceStaff::getCommunityId, staffCommunityId);
+        } else if (hasRole(loginUser, RoleCode.WORKER)) {
+            // WORKER 仅可查询本人绑定的服务人员档案，忽略 communityId 等探测参数
+            wrapper.eq(ServiceStaff::getUserId, loginUser.getUserId());
+        } else {
+            throw new BusinessException(ResultCode.FORBIDDEN, "无权查询服务人员档案");
         }
 
-        if (StringUtils.hasText(query.getKeyword())) {
-            String kw = query.getKeyword().trim();
-            wrapper.and(w -> w.like(ServiceStaff::getStaffName, kw)
-                    .or().like(ServiceStaff::getStaffCode, kw)
-                    .or().like(ServiceStaff::getPhone, kw)
-                    .or().like(ServiceStaff::getJobTitle, kw));
-        }
-        if (StringUtils.hasText(query.getServiceStatus())) {
-            wrapper.eq(ServiceStaff::getServiceStatus, query.getServiceStatus().trim());
-        }
-        if (StringUtils.hasText(query.getSkillCode())) {
-            List<Long> matchedIds = serviceStaffMapper.selectStaffIdsBySkillCode(query.getSkillCode().trim());
-            if (matchedIds.isEmpty()) {
-                return new PageResult<>(0, safePageNum, safePageSize, Collections.emptyList());
+        if (isManager) {
+            if (StringUtils.hasText(query.getKeyword())) {
+                String kw = query.getKeyword().trim();
+                wrapper.and(w -> w.like(ServiceStaff::getStaffName, kw)
+                        .or().like(ServiceStaff::getStaffCode, kw)
+                        .or().like(ServiceStaff::getPhone, kw)
+                        .or().like(ServiceStaff::getJobTitle, kw));
             }
-            wrapper.in(ServiceStaff::getId, matchedIds);
+            if (StringUtils.hasText(query.getServiceStatus())) {
+                wrapper.eq(ServiceStaff::getServiceStatus, query.getServiceStatus().trim());
+            }
+            if (StringUtils.hasText(query.getSkillCode())) {
+                List<Long> matchedIds = serviceStaffMapper.selectStaffIdsBySkillCode(query.getSkillCode().trim());
+                if (matchedIds.isEmpty()) {
+                    return new PageResult<>(0, safePageNum, safePageSize, Collections.emptyList());
+                }
+                wrapper.in(ServiceStaff::getId, matchedIds);
+            }
         }
         wrapper.orderByDesc(ServiceStaff::getId);
 
@@ -106,7 +114,7 @@ public class StaffService {
     }
 
     public StaffVO getStaffDetail(Long id, LoginUser loginUser) {
-        ServiceStaff staff = findAndCheckCommunityAccess(id, loginUser);
+        ServiceStaff staff = findAndCheckReadAccess(id, loginUser);
         Map<Long, String> communityMap = loadCommunityNameMap();
         List<StaffSkillVO> skills = staffSkillRelMapper.selectSkillsByStaffId(id);
         return toVO(staff, communityMap, skills);
@@ -221,16 +229,44 @@ public class StaffService {
         return staffSkillRelMapper.selectSkillsByStaffId(id);
     }
 
+    private ServiceStaff findAndCheckReadAccess(Long id, LoginUser loginUser) {
+        ServiceStaff staff = serviceStaffMapper.selectById(id);
+        if (staff == null) {
+            throw new BusinessException(ResultCode.NOT_FOUND, "服务人员档案不存在");
+        }
+        if (isAdmin(loginUser)) {
+            return staff;
+        }
+        if (hasRole(loginUser, RoleCode.DISPATCHER)) {
+            Long staffCommunityId = requireStaffCommunityId(loginUser);
+            if (!Objects.equals(staff.getCommunityId(), staffCommunityId)) {
+                throw new BusinessException(ResultCode.FORBIDDEN, "无权访问其他社区服务人员");
+            }
+            return staff;
+        }
+        if (hasRole(loginUser, RoleCode.WORKER)) {
+            if (!Objects.equals(staff.getUserId(), loginUser.getUserId())) {
+                throw new BusinessException(ResultCode.FORBIDDEN, "无权查看其他服务人员档案");
+            }
+            return staff;
+        }
+        throw new BusinessException(ResultCode.FORBIDDEN, "无权查看服务人员档案");
+    }
+
     private ServiceStaff findAndCheckCommunityAccess(Long id, LoginUser loginUser) {
         ServiceStaff staff = serviceStaffMapper.selectById(id);
         if (staff == null) {
             throw new BusinessException(ResultCode.NOT_FOUND, "服务人员档案不存在");
         }
-        if (!isAdmin(loginUser)) {
-            Long staffCommunityId = requireStaffCommunityId(loginUser);
-            if (!Objects.equals(staff.getCommunityId(), staffCommunityId)) {
-                throw new BusinessException(ResultCode.FORBIDDEN, "无权访问或修改其他社区服务人员");
-            }
+        if (isAdmin(loginUser)) {
+            return staff;
+        }
+        if (!hasRole(loginUser, RoleCode.DISPATCHER)) {
+            throw new BusinessException(ResultCode.FORBIDDEN, "无权访问或修改服务人员档案");
+        }
+        Long staffCommunityId = requireStaffCommunityId(loginUser);
+        if (!Objects.equals(staff.getCommunityId(), staffCommunityId)) {
+            throw new BusinessException(ResultCode.FORBIDDEN, "无权访问或修改其他社区服务人员");
         }
         return staff;
     }
@@ -299,7 +335,11 @@ public class StaffService {
     }
 
     private boolean isAdmin(LoginUser loginUser) {
-        return loginUser != null && loginUser.getRoles() != null && loginUser.getRoles().contains(RoleCode.ADMIN);
+        return hasRole(loginUser, RoleCode.ADMIN);
+    }
+
+    private boolean hasRole(LoginUser loginUser, String roleCode) {
+        return loginUser != null && loginUser.getRoles() != null && loginUser.getRoles().contains(roleCode);
     }
 
     private Long requireStaffCommunityId(LoginUser loginUser) {

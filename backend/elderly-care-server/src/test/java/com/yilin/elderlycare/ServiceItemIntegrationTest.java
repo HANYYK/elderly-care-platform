@@ -151,7 +151,7 @@ class ServiceItemIntegrationTest {
 
     @Test
     @Transactional
-    @DisplayName("3. STAFF 修改全平台通用项目或其他社区项目应返回 403，修改本社区项目允许")
+    @DisplayName("3. DISPATCHER 修改全平台通用项目或其他社区项目应返回 403，修改本社区项目允许")
     void staffShouldBeForbiddenFromModifyingCommonOrOtherCommunityItems() throws Exception {
         String staff01Token = loginAndGetToken("staff01", "Yilin@2026");
 

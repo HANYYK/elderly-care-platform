@@ -13,6 +13,7 @@ import {
   OrderStatus,
   OrderStatusLabelMap,
   ShiftSlotLabelMap,
+  formatDateTime,
   type ExecutionRecordVO,
   type OrderDetailVO,
 } from '@shared/index';
@@ -316,7 +317,7 @@ onBeforeUnmount(revokePhotoBlob);
 
         <!-- 老人与上门地址（支持点击拨号） -->
         <section class="elder-card info-card">
-          <h2 class="card-heading">老人信息与上门地址</h2>
+          <h2 class="elder-section-heading card-heading">老人信息与上门地址</h2>
           <div class="kv-row">
             <span class="kv-key">服务老人</span>
             <span class="kv-val strong">{{ detail.elderName }}</span>
@@ -357,7 +358,7 @@ onBeforeUnmount(revokePhotoBlob);
         <!-- 执行记录时间线 -->
         <section class="elder-card info-card">
           <div class="timeline-head">
-            <h2 class="card-heading" style="margin: 0">执行记录时间线</h2>
+            <h2 class="elder-section-heading card-heading" style="margin: 0">执行记录时间线</h2>
             <van-tag v-if="execution" type="primary" plain size="medium">
               {{ ExecStatusLabelMap[execution.execStatus] ?? execution.execStatus }}
             </van-tag>
@@ -365,9 +366,16 @@ onBeforeUnmount(revokePhotoBlob);
 
           <van-empty
             v-if="!execution && !detail.departTime"
-            image-size="64"
             description="尚未出发或签到，出发与签到后将自动记录服务时间线"
-          />
+          >
+            <template #image>
+              <svg viewBox="0 0 120 100" width="96" height="80" fill="none" aria-hidden="true">
+                <circle cx="60" cy="50" r="38" fill="#e7f1f0" />
+                <circle cx="60" cy="50" r="20" fill="#ffffff" stroke="#0f766e" stroke-width="2.5" />
+                <path d="M60 39V51L68 56" stroke="#0f766e" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </template>
+          </van-empty>
 
           <template v-else>
             <div v-if="arrivalSummaryText" class="arrival-summary-pill">
@@ -382,13 +390,13 @@ onBeforeUnmount(revokePhotoBlob);
             >
               <van-step v-if="detail.departTime">
                 <div class="step-title">已出发</div>
-                <div class="step-time">{{ detail.departTime }}</div>
+                <div class="step-time">{{ formatDateTime(detail.departTime) }}</div>
                 <div class="step-desc">已通知老人与已绑定家属留意上门服务</div>
               </van-step>
 
               <van-step v-if="execution">
                 <div class="step-title">上门签到（已到达）</div>
-                <div class="step-time">{{ execution.checkInTime || '-' }}</div>
+                <div class="step-time">{{ formatDateTime(execution.checkInTime) }}</div>
                 <div class="step-desc">执行人员：{{ execution.staffName }}</div>
                 <div
                   v-if="detail.travelMinutes !== null && detail.travelMinutes !== undefined"
@@ -419,7 +427,11 @@ onBeforeUnmount(revokePhotoBlob);
               <van-step v-if="execution">
                 <div class="step-title">完工提交</div>
                 <div class="step-time">
-                  {{ execution.checkOutTime || '服务进行中，尚未完工提交' }}
+                  {{
+                    execution.checkOutTime
+                      ? formatDateTime(execution.checkOutTime)
+                      : '服务进行中，尚未完工提交'
+                  }}
                 </div>
                 <div v-if="execution.serviceMinutes !== null && execution.serviceMinutes !== undefined" class="step-desc">
                   服务时长：<strong>{{ execution.serviceMinutes }} 分钟</strong>
@@ -434,7 +446,7 @@ onBeforeUnmount(revokePhotoBlob);
 
               <van-step v-if="execution?.confirmedAt">
                 <div class="step-title">用户确认完成</div>
-                <div class="step-time">{{ execution.confirmedAt }}</div>
+                <div class="step-time">{{ formatDateTime(execution.confirmedAt) }}</div>
                 <div v-if="execution.confirmedByName" class="step-desc">
                   确认人：{{ execution.confirmedByName }}
                 </div>
@@ -618,12 +630,12 @@ onBeforeUnmount(revokePhotoBlob);
 .status-banner {
   padding: 1.15rem 1.2rem;
   border-radius: 16px;
-  background: linear-gradient(145deg, #0f766e 0%, #115e59 100%);
+  background: var(--elder-hero-gradient);
   color: #ffffff;
 }
 
 .status-label {
-  font-size: 0.88rem;
+  font-size: var(--elder-scale-small);
   opacity: 0.88;
 }
 
@@ -635,7 +647,7 @@ onBeforeUnmount(revokePhotoBlob);
 
 .status-no {
   margin-top: 0.45rem;
-  font-size: 0.9rem;
+  font-size: var(--elder-scale-small);
   opacity: 0.9;
 }
 
@@ -647,9 +659,6 @@ onBeforeUnmount(revokePhotoBlob);
 
 .card-heading {
   margin: 0 0 0.25rem;
-  font-size: var(--elder-scale-title);
-  font-weight: 700;
-  color: var(--elder-text-primary);
 }
 
 .timeline-head {
@@ -702,13 +711,13 @@ onBeforeUnmount(revokePhotoBlob);
 
 .step-time {
   margin-top: 0.15rem;
-  font-size: 0.88rem;
+  font-size: var(--elder-scale-small);
   color: var(--elder-text-secondary);
 }
 
 .step-desc {
   margin-top: 0.25rem;
-  font-size: 0.92rem;
+  font-size: var(--elder-scale-small);
   color: var(--elder-text-primary);
 }
 
@@ -717,7 +726,7 @@ onBeforeUnmount(revokePhotoBlob);
   padding: 0.55rem 0.7rem;
   border-radius: 8px;
   background-color: #f8fafc;
-  font-size: 0.9rem;
+  font-size: var(--elder-scale-small);
   color: var(--elder-text-primary);
   line-height: 1.5;
 }
@@ -776,7 +785,7 @@ onBeforeUnmount(revokePhotoBlob);
 }
 
 .photo-hint {
-  font-size: 0.82rem;
+  font-size: var(--elder-scale-small);
   color: var(--elder-text-secondary);
 }
 
@@ -787,7 +796,7 @@ onBeforeUnmount(revokePhotoBlob);
 }
 
 .proof-label {
-  font-size: 0.92rem;
+  font-size: var(--elder-scale-small);
   font-weight: 600;
   color: var(--elder-text-primary);
 }
@@ -800,7 +809,7 @@ onBeforeUnmount(revokePhotoBlob);
   padding: 0.55rem 0.75rem;
   border-radius: 10px;
   background-color: #f8fafc;
-  font-size: 0.88rem;
+  font-size: var(--elder-scale-small);
 }
 
 .geo-text {
@@ -819,7 +828,7 @@ onBeforeUnmount(revokePhotoBlob);
 
 .depart-primary-btn {
   height: 54px;
-  font-size: 1.05rem;
+  font-size: var(--elder-scale-body);
   font-weight: 700;
 }
 
@@ -832,7 +841,7 @@ onBeforeUnmount(revokePhotoBlob);
 
 .depart-geo-hint {
   text-align: center;
-  font-size: 0.86rem;
+  font-size: var(--elder-scale-small);
   color: #b45309;
 }
 
@@ -845,7 +854,7 @@ onBeforeUnmount(revokePhotoBlob);
   background-color: #f0fdfa;
   border: 1px solid #99f6e4;
   color: #0f766e;
-  font-size: 0.92rem;
+  font-size: var(--elder-scale-small);
   font-weight: 600;
 }
 </style>

@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.yilin.elderlycare.common.api.PageResult;
 import com.yilin.elderlycare.common.api.ResultCode;
+import com.yilin.elderlycare.common.constant.RoleCode;
 import com.yilin.elderlycare.common.exception.BusinessException;
 import com.yilin.elderlycare.module.system.dto.UserCreateRequest;
 import com.yilin.elderlycare.module.system.dto.UserUpdateRequest;
@@ -28,6 +29,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -37,6 +39,14 @@ import java.util.stream.Collectors;
 @Service
 @RequiredArgsConstructor
 public class SysUserService {
+
+    private static final Set<String> VALID_USER_TYPES = Set.of(
+            RoleCode.ADMIN,
+            RoleCode.DISPATCHER,
+            RoleCode.WORKER,
+            RoleCode.ELDER,
+            RoleCode.FAMILY
+    );
 
     private final SysUserMapper sysUserMapper;
     private final SysRoleMapper sysRoleMapper;
@@ -122,6 +132,7 @@ public class SysUserService {
 
         validateCommunityExists(request.getCommunityId());
         validateRolesExist(request.getRoleIds());
+        String userType = validateUserType(request.getUserType());
 
         SysUser user = new SysUser();
         user.setUsername(username);
@@ -130,7 +141,7 @@ public class SysUserService {
         user.setPhone(StringUtils.hasText(request.getPhone()) ? request.getPhone().trim() : null);
         user.setGender(request.getGender() != null ? request.getGender() : 0);
         user.setCommunityId(request.getCommunityId());
-        user.setUserType(request.getUserType().trim());
+        user.setUserType(userType);
         user.setStatus(request.getStatus() != null ? request.getStatus() : 1);
         sysUserMapper.insert(user);
 
@@ -153,12 +164,13 @@ public class SysUserService {
 
         validateCommunityExists(request.getCommunityId());
         validateRolesExist(request.getRoleIds());
+        String userType = validateUserType(request.getUserType());
 
         user.setRealName(request.getRealName().trim());
         user.setPhone(StringUtils.hasText(request.getPhone()) ? request.getPhone().trim() : null);
         user.setGender(request.getGender() != null ? request.getGender() : 0);
         user.setCommunityId(request.getCommunityId());
-        user.setUserType(request.getUserType().trim());
+        user.setUserType(userType);
         if (request.getStatus() != null) {
             user.setStatus(request.getStatus());
         }
@@ -208,6 +220,15 @@ public class SysUserService {
         if (communityId != null && communityInfoMapper.selectById(communityId) == null) {
             throw new BusinessException("所选社区不存在");
         }
+    }
+
+    private String validateUserType(String rawUserType) {
+        String normalized = rawUserType != null ? rawUserType.trim() : "";
+        if (!VALID_USER_TYPES.contains(normalized)) {
+            throw new BusinessException(ResultCode.BAD_REQUEST,
+                    "不支持的账号业务分类，请选择 ADMIN/DISPATCHER/WORKER/ELDER/FAMILY");
+        }
+        return normalized;
     }
 
     private void validateRolesExist(List<Long> roleIds) {

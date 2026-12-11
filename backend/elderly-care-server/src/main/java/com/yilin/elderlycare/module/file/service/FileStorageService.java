@@ -12,6 +12,8 @@ import com.yilin.elderlycare.module.order.entity.ServiceExecutionRecord;
 import com.yilin.elderlycare.module.order.entity.ServiceOrder;
 import com.yilin.elderlycare.module.order.mapper.ServiceExecutionRecordMapper;
 import com.yilin.elderlycare.module.order.mapper.ServiceOrderMapper;
+import com.yilin.elderlycare.module.staff.entity.ServiceStaff;
+import com.yilin.elderlycare.module.staff.mapper.ServiceStaffMapper;
 import com.yilin.elderlycare.security.LoginUser;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -62,6 +64,7 @@ public class FileStorageService {
     private final SysFileUploadMapper sysFileUploadMapper;
     private final ServiceExecutionRecordMapper executionRecordMapper;
     private final ServiceOrderMapper serviceOrderMapper;
+    private final ServiceStaffMapper serviceStaffMapper;
 
     public FileUploadResponse uploadImage(MultipartFile file, LoginUser loginUser) {
         if (loginUser == null || loginUser.getUserId() == null) {
@@ -243,11 +246,22 @@ public class FileStorageService {
             throw new BusinessException(ResultCode.FORBIDDEN, "无权查看该服务凭证照片");
         }
 
-        if (hasRole(loginUser, RoleCode.STAFF)) {
+        if (hasRole(loginUser, RoleCode.DISPATCHER)) {
             if (loginUser.getCommunityId() != null && Objects.equals(order.getCommunityId(), loginUser.getCommunityId())) {
                 return;
             }
             throw new BusinessException(ResultCode.FORBIDDEN, "无权查看其他社区的服务凭证照片");
+        }
+
+        if (hasRole(loginUser, RoleCode.WORKER)) {
+            ServiceStaff selfStaff = serviceStaffMapper.selectOne(
+                    new LambdaQueryWrapper<ServiceStaff>()
+                            .eq(ServiceStaff::getUserId, loginUser.getUserId())
+                            .last("LIMIT 1"));
+            if (selfStaff != null && Objects.equals(record.getStaffId(), selfStaff.getId())) {
+                return;
+            }
+            throw new BusinessException(ResultCode.FORBIDDEN, "无权查看其他服务人员的服务凭证照片");
         }
 
         if (hasRole(loginUser, RoleCode.ELDER)) {

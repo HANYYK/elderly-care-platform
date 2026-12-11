@@ -1,14 +1,16 @@
 /** 系统核心角色编码 */
 export enum RoleCode {
   ADMIN = 'ADMIN',
-  STAFF = 'STAFF',
+  DISPATCHER = 'DISPATCHER',
+  WORKER = 'WORKER',
   ELDER = 'ELDER',
   FAMILY = 'FAMILY',
 }
 
 export const RoleLabelMap: Record<string, string> = {
   ADMIN: '系统管理员',
-  STAFF: '社区工作人员',
+  DISPATCHER: '社区调度员',
+  WORKER: '上门服务人员',
   ELDER: '老年用户',
   FAMILY: '家属用户',
 };
@@ -158,4 +160,74 @@ export const NotifyTypeLabelMap: Record<string, string> = {
   DISPATCH: '派单提醒',
   EMERGENCY: '应急预警',
   SYSTEM: '系统通知',
+};
+
+/** 通用语义色阶 */
+export type ToneType = 'primary' | 'success' | 'warning' | 'danger' | 'info';
+
+/** 订单状态语义色映射 */
+export const OrderStatusToneMap: Record<string, ToneType> = {
+  PENDING_REVIEW: 'warning',
+  REVIEW_REJECTED: 'danger',
+  PENDING_DISPATCH: 'warning',
+  DISPATCHED: 'primary',
+  ACCEPTED: 'primary',
+  IN_SERVICE: 'primary',
+  PENDING_CONFIRM: 'warning',
+  COMPLETED: 'success',
+  EVALUATED: 'success',
+  CANCELLED: 'danger',
+};
+
+/** 老人照护等级语义色映射 */
+export const CareLevelToneMap: Record<string, ToneType> = {
+  SELF_CARE: 'success',
+  MILD: 'info',
+  MODERATE: 'warning',
+  SEVERE: 'danger',
+};
+
+/** 紧急事件严重程度语义色映射 */
+export const EmergencySeverityToneMap: Record<string, ToneType> = {
+  HIGH: 'danger',
+  MEDIUM: 'warning',
+  LOW: 'info',
+};
+
+/** 紧急事件处置状态语义色映射 */
+export const EmergencyStatusToneMap: Record<string, ToneType> = {
+  REPORTED: 'danger',
+  DISPATCHED: 'warning',
+  PROCESSING: 'primary',
+  RESOLVED: 'success',
+  FALSE_ALARM: 'info',
+};
+
+/** 家属绑定审核状态语义色映射 */
+export const BindStatusToneMap: Record<string, ToneType> = {
+  PENDING: 'warning',
+  APPROVED: 'success',
+  REJECTED: 'danger',
+};
+
+/** 服务人员在岗状态语义色映射 */
+export const StaffServiceStatusToneMap: Record<string, ToneType> = {
+  ACTIVE: 'success',
+  LEAVE: 'warning',
+  INACTIVE: 'info',
+};
+
+/** 排班状态语义色映射 */
+export const ScheduleStatusToneMap: Record<string, ToneType> = {
+  AVAILABLE: 'success',
+  FULL: 'warning',
+  OFF: 'info',
+};
+
+/** 站内通知类型语义色映射 */
+export const NotifyTypeToneMap: Record<string, ToneType> = {
+  EMERGENCY: 'danger',
+  DISPATCH: 'warning',
+  ORDER: 'primary',
+  SYSTEM: 'info',
 };

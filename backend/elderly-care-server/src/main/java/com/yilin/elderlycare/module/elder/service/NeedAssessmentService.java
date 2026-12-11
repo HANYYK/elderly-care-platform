@@ -165,8 +165,8 @@ public class NeedAssessmentService {
      */
     @Transactional(rollbackFor = Exception.class)
     public AssessmentVO submitAssessment(Long elderId, AssessmentSubmitRequest request, LoginUser loginUser) {
-        if (!hasRole(loginUser, RoleCode.ADMIN) && !hasRole(loginUser, RoleCode.STAFF)) {
-            throw new BusinessException(ResultCode.FORBIDDEN, "仅管理员或社区工作人员可执行需求辅助评估");
+        if (!hasRole(loginUser, RoleCode.ADMIN) && !hasRole(loginUser, RoleCode.DISPATCHER)) {
+            throw new BusinessException(ResultCode.FORBIDDEN, "仅管理员或社区调度员可执行需求辅助评估");
         }
 
         // 校验老人存在且在当前操作人的社区数据权限范围内

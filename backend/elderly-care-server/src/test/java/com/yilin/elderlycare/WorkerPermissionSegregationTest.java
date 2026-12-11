@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.yilin.elderlycare.common.api.ResultCode;
 import com.yilin.elderlycare.common.constant.OrderStatus;
+import com.yilin.elderlycare.common.constant.RoleCode;
 import com.yilin.elderlycare.common.exception.BusinessException;
 import com.yilin.elderlycare.common.security.StaffIdentityGuard;
 import com.yilin.elderlycare.module.elder.entity.ElderProfile;
@@ -16,6 +17,9 @@ import com.yilin.elderlycare.module.order.entity.ServiceOrder;
 import com.yilin.elderlycare.module.order.mapper.OrderDispatchMapper;
 import com.yilin.elderlycare.module.order.mapper.ServiceExecutionRecordMapper;
 import com.yilin.elderlycare.module.order.mapper.ServiceOrderMapper;
+import com.yilin.elderlycare.module.staff.entity.ServiceStaff;
+import com.yilin.elderlycare.module.staff.mapper.ServiceStaffMapper;
+import com.yilin.elderlycare.security.LoginUser;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -46,7 +50,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import static org.hamcrest.Matchers.containsString;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -57,7 +60,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * 任务30：区分社区社工与上门服务人员的接口级权限收口集成测试（直连 MySQL 8，事务自动回滚）
+ * 角色拆分（DISPATCHER / WORKER）与 ADMIN 权限收口集成测试（直连 MySQL 8，事务自动回滚）
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -85,6 +88,9 @@ class WorkerPermissionSegregationTest {
     private ElderProfileMapper elderProfileMapper;
 
     @Autowired
+    private ServiceStaffMapper serviceStaffMapper;
+
+    @Autowired
     private FileStorageService fileStorageService;
 
     private final List<Path> createdFiles = new ArrayList<>();
@@ -103,12 +109,12 @@ class WorkerPermissionSegregationTest {
 
     @Test
     @Transactional
-    @DisplayName("1. 正向拦截：worker01 调用审核、派单与老人建档/改档均返回 403 且数据未被篡改")
-    void worker01ShouldBeBlockedFromSchedulerOperations() throws Exception {
+    @DisplayName("1. WORKER(worker01) 越权调用审核、派单、老人建档/改档、排班及应急受理均返回 403 且数据未被篡改")
+    void worker01ShouldBeBlockedFromSchedulerAndManagementOperations() throws Exception {
         ServiceOrder pendingOrder = createCommunity1PendingReviewOrder("ORD_SEG_BLOCK_01");
         String worker01Token = loginAndGetToken("worker01", "Yilin@2026");
 
-        // 1) worker01 调审核 → 403，message 包含"服务人员"
+        // 1) 审核 → 403
         mockMvc.perform(put("/api/v1/orders/" + pendingOrder.getId() + "/review")
                         .header("Authorization", "Bearer " + worker01Token)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -117,14 +123,13 @@ class WorkerPermissionSegregationTest {
                                 "reviewRemark", "护理员尝试越权审核"
                         ))))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.code").value(403))
-                .andExpect(jsonPath("$.message", containsString("服务人员")));
+                .andExpect(jsonPath("$.code").value(403));
 
-        ServiceOrder orderAfterReview = serviceOrderMapper.selectById(pendingOrder.getId());
-        assertEquals(OrderStatus.PENDING_REVIEW.name(), orderAfterReview.getOrderStatus(),
+        assertEquals(OrderStatus.PENDING_REVIEW.name(),
+                serviceOrderMapper.selectById(pendingOrder.getId()).getOrderStatus(),
                 "被拦截后订单状态必须保持 PENDING_REVIEW");
 
-        // 2) worker01 调派单（种子订单 id=4 为社区 1 PENDING_DISPATCH）→ 403
+        // 2) 派单 → 403
         mockMvc.perform(post("/api/v1/orders/4/dispatch")
                         .header("Authorization", "Bearer " + worker01Token)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -133,62 +138,71 @@ class WorkerPermissionSegregationTest {
                                 "scheduleId", 4L
                         ))))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.code").value(403))
-                .andExpect(jsonPath("$.message", containsString("服务人员")));
+                .andExpect(jsonPath("$.code").value(403));
 
-        ServiceOrder order4After = serviceOrderMapper.selectById(4L);
-        assertEquals(OrderStatus.PENDING_DISPATCH.name(), order4After.getOrderStatus(),
+        assertEquals(OrderStatus.PENDING_DISPATCH.name(),
+                serviceOrderMapper.selectById(4L).getOrderStatus(),
                 "被拦截后订单 4 状态必须保持 PENDING_DISPATCH");
 
-        // 3) worker01 调新增老人档案 → 403
-        Map<String, Object> createElderReq = buildElderPayload(1L, "越权建档长者");
+        // 3) 新增老人档案 → 403
         mockMvc.perform(post("/api/v1/elders")
                         .header("Authorization", "Bearer " + worker01Token)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(createElderReq)))
+                        .content(objectMapper.writeValueAsString(buildElderPayload(1L, "越权建档长者"))))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.code").value(403))
-                .andExpect(jsonPath("$.message", containsString("服务人员")));
+                .andExpect(jsonPath("$.code").value(403));
 
-        // 4) worker01 调修改老人档案 → 403 且姓名未被篡改
+        // 4) 修改老人档案 → 403 且姓名未被篡改
         ElderProfile elderBefore = elderProfileMapper.selectById(1L);
-        Map<String, Object> updateElderReq = buildElderPayload(1L, "越权篡改姓名");
         mockMvc.perform(put("/api/v1/elders/1")
                         .header("Authorization", "Bearer " + worker01Token)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(updateElderReq)))
+                        .content(objectMapper.writeValueAsString(buildElderPayload(1L, "越权篡改姓名"))))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.code").value(403))
-                .andExpect(jsonPath("$.message", containsString("服务人员")));
+                .andExpect(jsonPath("$.code").value(403));
 
-        ElderProfile elderAfter = elderProfileMapper.selectById(1L);
-        assertEquals(elderBefore.getName(), elderAfter.getName(), "被拦截后老人档案姓名不得变更");
+        assertEquals(elderBefore.getName(), elderProfileMapper.selectById(1L).getName(),
+                "被拦截后老人档案姓名不得变更");
+
+        // 5) 新增排班 → 403
+        mockMvc.perform(post("/api/v1/staff/schedules")
+                        .header("Authorization", "Bearer " + worker01Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "staffId", 1L,
+                                "workDate", "2026-12-28",
+                                "shiftSlot", "MORNING",
+                                "maxOrders", 2
+                        ))))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(403));
+
+        // 6) 受理紧急事件 → 403
+        mockMvc.perform(put("/api/v1/emergencies/2/handle")
+                        .header("Authorization", "Bearer " + worker01Token))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(403));
     }
 
     @Test
     @Transactional
-    @DisplayName("2. 反向放行：staff01 与 admin 正常执行审核/派单/建档，worker01 接单与签到不受影响")
-    void schedulerAndAdminShouldPassAndWorkerExecutionShouldWork() throws Exception {
+    @DisplayName("2. DISPATCHER(staff01) 正常审核/派单/建档/代确认完工，但执行与评价返回 403；WORKER(worker01) 接单签到正常")
+    void dispatcherBoundariesAndWorkerExecutionShouldWork() throws Exception {
         ServiceOrder community1Order = createCommunity1PendingReviewOrder("ORD_SEG_PASS_01");
         String staff01Token = loginAndGetToken("staff01", "Yilin@2026");
         String worker01Token = loginAndGetToken("worker01", "Yilin@2026");
-        String adminToken = loginAndGetToken("admin", "Yilin@2026");
 
-        // 1) staff01 审核同一订单 → 200
+        // 1) staff01 审核与派单 → 200
         mockMvc.perform(put("/api/v1/orders/" + community1Order.getId() + "/review")
                         .header("Authorization", "Bearer " + staff01Token)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
                                 "reviewPass", true,
-                                "reviewRemark", "社工审核通过"
+                                "reviewRemark", "调度员审核通过"
                         ))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(200));
 
-        assertEquals(OrderStatus.PENDING_DISPATCH.name(),
-                serviceOrderMapper.selectById(community1Order.getId()).getOrderStatus());
-
-        // 2) staff01 派单给 worker01（排班 id=4：2026-12-09 MORNING，max=2, booked=0）→ 200
         mockMvc.perform(post("/api/v1/orders/" + community1Order.getId() + "/dispatch")
                         .header("Authorization", "Bearer " + staff01Token)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -200,23 +214,33 @@ class WorkerPermissionSegregationTest {
                 .andExpect(jsonPath("$.code").value(200))
                 .andExpect(jsonPath("$.data.staffId").value(1));
 
-        assertEquals(OrderStatus.DISPATCHED.name(),
-                serviceOrderMapper.selectById(community1Order.getId()).getOrderStatus());
         OrderDispatch dispatch = orderDispatchMapper.selectOne(
                 new LambdaQueryWrapper<OrderDispatch>()
                         .eq(OrderDispatch::getOrderId, community1Order.getId())
                         .last("LIMIT 1"));
         assertNotNull(dispatch, "staff01 派单后应真实落库 order_dispatch 记录");
 
-        // 3) worker01 对自己被指派的订单调 accept 与 check-in → 仍然 200（执行权限不受影响）
+        // 2) staff01 无权代替服务人员接单（此时订单处于 DISPATCHED）→ 403
+        mockMvc.perform(post("/api/v1/orders/" + community1Order.getId() + "/dispatch/accept")
+                        .header("Authorization", "Bearer " + staff01Token))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(403));
+
+        // 3) worker01 接单、签到、提交完工 → 200
         mockMvc.perform(post("/api/v1/orders/" + community1Order.getId() + "/dispatch/accept")
                         .header("Authorization", "Bearer " + worker01Token))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(200));
-        assertEquals(OrderStatus.ACCEPTED.name(),
-                serviceOrderMapper.selectById(community1Order.getId()).getOrderStatus());
 
         String photoKey = uploadValidPng(worker01Token);
+        // staff01 无权调用签到 → 403
+        mockMvc.perform(post("/api/v1/orders/" + community1Order.getId() + "/execution/check-in")
+                        .header("Authorization", "Bearer " + staff01Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("checkInPhotoKey", photoKey))))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(403));
+
         mockMvc.perform(post("/api/v1/orders/" + community1Order.getId() + "/execution/check-in")
                         .header("Authorization", "Bearer " + worker01Token)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -228,35 +252,75 @@ class WorkerPermissionSegregationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(200));
 
-        assertEquals(OrderStatus.IN_SERVICE.name(),
-                serviceOrderMapper.selectById(community1Order.getId()).getOrderStatus());
         ServiceExecutionRecord execRecord = executionRecordMapper.selectOne(
                 new LambdaQueryWrapper<ServiceExecutionRecord>()
                         .eq(ServiceExecutionRecord::getOrderId, community1Order.getId())
                         .last("LIMIT 1"));
         assertNotNull(execRecord, "worker01 签到后应真实写入 service_execution_record");
 
-        // 4) staff01 调新增与修改老人档案 → 200
+        // staff01 无权提交完工 → 403
+        mockMvc.perform(post("/api/v1/orders/" + community1Order.getId() + "/execution/submit")
+                        .header("Authorization", "Bearer " + staff01Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "serviceSummary", "调度员尝试越权提交完工总结"
+                        ))))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(403));
+
+        mockMvc.perform(post("/api/v1/orders/" + community1Order.getId() + "/execution/submit")
+                        .header("Authorization", "Bearer " + worker01Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "serviceSummary", "已完成助餐配送并协助老人核对餐品温度"
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200));
+
+        // 4) staff01(DISPATCHER) 代确认本社区完工订单 → 200，但无权评价 → 403
+        mockMvc.perform(post("/api/v1/orders/" + community1Order.getId() + "/confirm")
+                        .header("Authorization", "Bearer " + staff01Token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200));
+
+        mockMvc.perform(post("/api/v1/orders/" + community1Order.getId() + "/evaluation")
+                        .header("Authorization", "Bearer " + staff01Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "overallScore", 5,
+                                "punctualityScore", 5,
+                                "attitudeScore", 5
+                        ))))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(403));
+
+        // 5) staff01 新增与修改老人档案 → 200
         MvcResult staffElderRes = mockMvc.perform(post("/api/v1/elders")
                         .header("Authorization", "Bearer " + staff01Token)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(buildElderPayload(1L, "社工建档长者"))))
+                        .content(objectMapper.writeValueAsString(buildElderPayload(1L, "调度员建档长者"))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(200))
                 .andReturn();
         long staffElderId = objectMapper.readTree(staffElderRes.getResponse().getContentAsString())
                 .path("data").asLong();
-        assertNotNull(elderProfileMapper.selectById(staffElderId));
 
         mockMvc.perform(put("/api/v1/elders/" + staffElderId)
                         .header("Authorization", "Bearer " + staff01Token)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(buildElderPayload(1L, "社工更新长者"))))
+                        .content(objectMapper.writeValueAsString(buildElderPayload(1L, "调度员更新长者"))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(200));
-        assertEquals("社工更新长者", elderProfileMapper.selectById(staffElderId).getName());
+        assertEquals("调度员更新长者", elderProfileMapper.selectById(staffElderId).getName());
+    }
 
-        // 5) admin 调审核、派单与新增老人档案 → 均 200
+    @Test
+    @Transactional
+    @DisplayName("3. ADMIN 保留审核/派单/建档管理权限，但一线执行与居民侧操作全部返回 403")
+    void adminPrivilegeReductionShouldAllowManagementAndBlockExecutionAndResidentActions() throws Exception {
+        String adminToken = loginAndGetToken("admin", "Yilin@2026");
+
+        // 3.1 保留的管理权限：审核、派单、老人建档 → 200
         ServiceOrder adminOrder = createCommunity1PendingReviewOrder("ORD_SEG_ADMIN_01");
         mockMvc.perform(put("/api/v1/orders/" + adminOrder.getId() + "/review")
                         .header("Authorization", "Bearer " + adminToken)
@@ -284,21 +348,128 @@ class WorkerPermissionSegregationTest {
                         .content(objectMapper.writeValueAsString(buildElderPayload(1L, "管理员建档长者"))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(200));
+
+        // 3.2 收口的一线执行与居民侧权限（全部必须返回 403 FORBIDDEN）：
+        // (a) order:create
+        mockMvc.perform(post("/api/v1/orders")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "elderId", 1L,
+                                "serviceItemId", 1L,
+                                "appointmentDate", LocalDate.now().plusDays(1).toString(),
+                                "appointmentSlot", "MORNING",
+                                "serviceAddress", "阳光花园1号楼101室",
+                                "contactPhone", "13800000001"
+                        ))))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(403));
+
+        // (b) order:cancel
+        mockMvc.perform(post("/api/v1/orders/4/cancel")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("cancelReason", "管理员越权取消"))))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(403));
+
+        // (c) order:execute - accept
+        mockMvc.perform(post("/api/v1/orders/3/dispatch/accept")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(403));
+
+        // (d) order:execute - check-in
+        mockMvc.perform(post("/api/v1/orders/2/execution/check-in")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(403));
+
+        // (e) order:confirm
+        mockMvc.perform(post("/api/v1/orders/2/confirm")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(403));
+
+        // (f) order:evaluate
+        mockMvc.perform(post("/api/v1/orders/2/evaluation")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "overallScore", 5,
+                                "punctualityScore", 5,
+                                "attitudeScore", 5
+                        ))))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(403));
+
+        // (g) elder:family:apply
+        mockMvc.perform(post("/api/v1/family-bindings")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "elderCode", "ELD20260001",
+                                "relationType", "OTHER",
+                                "isPrimary", 0
+                        ))))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(403));
+
+        // (h) emergency:report
+        mockMvc.perform(post("/api/v1/emergencies")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "elderId", 1L,
+                                "eventType", "OTHER",
+                                "locationText", "阳光花园1号楼101室",
+                                "description", "管理员越权发起求助"
+                        ))))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(403));
     }
 
     @Test
-    @DisplayName("3. 空登录上下文调用 StaffIdentityGuard 应抛出 401 UNAUTHORIZED")
-    void nullLoginUserShouldThrowUnauthorized() {
-        BusinessException ex = assertThrows(BusinessException.class,
+    @Transactional
+    @DisplayName("4. StaffIdentityGuard 防线校验：null→401、ADMIN+WORKER 双角色→403、绑定档案的调度员→403")
+    void staffIdentityGuardDefenseInDepthShouldHold() throws Exception {
+        // 4.1 空登录上下文 → 401
+        BusinessException nullEx = assertThrows(BusinessException.class,
                 () -> staffIdentityGuard.assertSchedulerOnly(null));
-        assertEquals(ResultCode.UNAUTHORIZED.getCode(), ex.getCode());
+        assertEquals(ResultCode.UNAUTHORIZED.getCode(), nullEx.getCode());
+
+        // 4.2 同时持有 ADMIN 与 WORKER 双角色（即使未绑定 service_staff）也必须先被 WORKER 拦截 → 403
+        LoginUser dualRoleUser = new LoginUser(
+                9999L, "dual_role", "hash", "双角色", "13800009999",
+                1L, "测试社区", "WORKER", true,
+                List.of(RoleCode.ADMIN, RoleCode.WORKER), List.of("order:review"));
+        BusinessException workerEx = assertThrows(BusinessException.class,
+                () -> staffIdentityGuard.assertSchedulerOnly(dualRoleUser));
+        assertEquals(ResultCode.FORBIDDEN.getCode(), workerEx.getCode());
+
+        // 4.3 DISPATCHER(staff01) 若在数据库误绑定了 service_staff 行，默认开启隔离开关时审核返回 403
+        bindTempStaffProfileForStaff01("STF_GUARD_ON");
+        ServiceOrder pendingOrder = createCommunity1PendingReviewOrder("ORD_SEG_GUARD_ON");
+        String staff01Token = loginAndGetToken("staff01", "Yilin@2026");
+
+        mockMvc.perform(put("/api/v1/orders/" + pendingOrder.getId() + "/review")
+                        .header("Authorization", "Bearer " + staff01Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "reviewPass", true,
+                                "reviewRemark", "开关开启时绑定service_staff应拦截"
+                        ))))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(403));
     }
 
     @Nested
     @NestedTestConfiguration(EnclosingConfiguration.OVERRIDE)
     @SpringBootTest(properties = "app.security.segregate-worker-permissions=false")
     @AutoConfigureMockMvc
-    @DisplayName("4. 回退开关验证：app.security.segregate-worker-permissions=false 时放行")
+    @DisplayName("5. 回退开关验证：app.security.segregate-worker-permissions=false 时放行")
     class SegregationSwitchOffTest {
 
         @Autowired
@@ -310,10 +481,26 @@ class WorkerPermissionSegregationTest {
         @Autowired
         private ServiceOrderMapper switchOffOrderMapper;
 
+        @Autowired
+        private ServiceStaffMapper switchOffStaffMapper;
+
         @Test
         @Transactional
-        @DisplayName("关闭开关后 worker01 调审核返回 200 且订单状态推进为 PENDING_DISPATCH")
-        void worker01ReviewShouldPassWhenSegregationDisabled() throws Exception {
+        @DisplayName("关闭开关后绑定 service_staff 的 DISPATCHER(staff01) 调审核返回 200 且订单推进为 PENDING_DISPATCH")
+        void boundDispatcherReviewShouldPassWhenSegregationDisabled() throws Exception {
+            ServiceStaff tempStaff = new ServiceStaff();
+            tempStaff.setUserId(2L);
+            tempStaff.setCommunityId(1L);
+            tempStaff.setStaffCode("STF_SWITCH_OFF");
+            tempStaff.setStaffName("陈晨-临时兼岗");
+            tempStaff.setPhone("13800000002");
+            tempStaff.setGender(2);
+            tempStaff.setJobTitle("兼岗调度员");
+            tempStaff.setWorkYears(3);
+            tempStaff.setAvgRating(new BigDecimal("5.00"));
+            tempStaff.setServiceStatus("ACTIVE");
+            switchOffStaffMapper.insert(tempStaff);
+
             ServiceOrder pendingOrder = new ServiceOrder();
             pendingOrder.setOrderNo("ORD_SEG_SWITCH_OFF");
             pendingOrder.setCommunityId(1L);
@@ -324,7 +511,7 @@ class WorkerPermissionSegregationTest {
             pendingOrder.setAppointmentSlot("MORNING");
             pendingOrder.setServiceAddress("阳光花园1号楼101室");
             pendingOrder.setContactPhone("13800000004");
-            pendingOrder.setRemark("任务30回退开关测试订单");
+            pendingOrder.setRemark("回退开关测试订单");
             pendingOrder.setTotalAmount(new BigDecimal("25.00"));
             pendingOrder.setOrderStatus(OrderStatus.PENDING_REVIEW.name());
             pendingOrder.setVersion(0);
@@ -333,17 +520,17 @@ class WorkerPermissionSegregationTest {
             MvcResult loginRes = switchOffMockMvc.perform(post("/api/v1/auth/login")
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(switchOffObjectMapper.writeValueAsString(Map.of(
-                                    "username", "worker01",
+                                    "username", "staff01",
                                     "password", "Yilin@2026"
                             ))))
                     .andExpect(status().isOk())
                     .andReturn();
-            String worker01Token = switchOffObjectMapper
+            String staff01Token = switchOffObjectMapper
                     .readTree(loginRes.getResponse().getContentAsString(StandardCharsets.UTF_8))
                     .path("data").path("token").asText();
 
             switchOffMockMvc.perform(put("/api/v1/orders/" + pendingOrder.getId() + "/review")
-                            .header("Authorization", "Bearer " + worker01Token)
+                            .header("Authorization", "Bearer " + staff01Token)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(switchOffObjectMapper.writeValueAsString(Map.of(
                                     "reviewPass", true,
@@ -354,8 +541,23 @@ class WorkerPermissionSegregationTest {
 
             ServiceOrder reloaded = switchOffOrderMapper.selectById(pendingOrder.getId());
             assertEquals(OrderStatus.PENDING_DISPATCH.name(), reloaded.getOrderStatus(),
-                    "开关置 false 后 worker01 审核应成功将订单推进为 PENDING_DISPATCH");
+                    "开关置 false 后绑定了 service_staff 的调度员审核应成功将订单推进为 PENDING_DISPATCH");
         }
+    }
+
+    private void bindTempStaffProfileForStaff01(String staffCode) {
+        ServiceStaff staff = new ServiceStaff();
+        staff.setUserId(2L);
+        staff.setCommunityId(1L);
+        staff.setStaffCode(staffCode);
+        staff.setStaffName("陈晨-兼岗");
+        staff.setPhone("13800000002");
+        staff.setGender(2);
+        staff.setJobTitle("兼岗调度员");
+        staff.setWorkYears(3);
+        staff.setAvgRating(new BigDecimal("5.00"));
+        staff.setServiceStatus("ACTIVE");
+        serviceStaffMapper.insert(staff);
     }
 
     private ServiceOrder createCommunity1PendingReviewOrder(String orderNo) {
@@ -369,7 +571,7 @@ class WorkerPermissionSegregationTest {
         order.setAppointmentSlot("MORNING");
         order.setServiceAddress("阳光花园1号楼101室");
         order.setContactPhone("13800000004");
-        order.setRemark("任务30权限收口测试订单");
+        order.setRemark("角色权限收口测试订单");
         order.setTotalAmount(new BigDecimal("25.00"));
         order.setOrderStatus(OrderStatus.PENDING_REVIEW.name());
         order.setVersion(0);

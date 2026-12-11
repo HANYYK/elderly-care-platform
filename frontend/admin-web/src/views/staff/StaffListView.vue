@@ -1,14 +1,16 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
 import { ElMessage, type FormInstance, type FormRules } from 'element-plus';
-import { Plus, Refresh, Search } from '@element-plus/icons-vue';
+import { ArrowDown, Plus, Refresh, Search, StarFilled } from '@element-plus/icons-vue';
 import PageContainer from '@/components/PageContainer.vue';
 import FilterCard from '@/components/FilterCard.vue';
 import DataTableCard from '@/components/DataTableCard.vue';
+import StatusDot from '@/components/StatusDot.vue';
 import {
   CertLevelLabelMap,
   RoleCode,
   StaffServiceStatusLabelMap,
+  StaffServiceStatusToneMap,
   type CommunityInfo,
   type ServiceSkillVO,
   type StaffCreateRequest,
@@ -81,29 +83,24 @@ const skillTargetStaff = ref<StaffVO | null>(null);
 const selectedSkillIds = ref<number[]>([]);
 const skillCertLevelMap = ref<Record<number, string>>({});
 
-const selectedSkillItems = computed(() => {
-  const skillById = new Map(enabledSkillList.value.map((item) => [item.id, item]));
-  return selectedSkillIds.value
-    .map((id) => skillById.get(id))
-    .filter((item): item is ServiceSkillVO => Boolean(item));
-});
-
 const CERT_LEVEL_OPTIONS = [
-  { value: 'JUNIOR', label: 'JUNIOR · 初级' },
-  { value: 'STANDARD', label: 'STANDARD · 标准' },
-  { value: 'SENIOR', label: 'SENIOR · 高级' },
-  { value: 'EXPERT', label: 'EXPERT · 资深专家' },
+  { value: 'JUNIOR', label: '初级' },
+  { value: 'STANDARD', label: '标准' },
+  { value: 'SENIOR', label: '高级' },
+  { value: 'EXPERT', label: '资深专家' },
 ];
 
-function statusTagType(status: string): 'success' | 'warning' | 'info' {
-  if (status === 'ACTIVE') return 'success';
-  if (status === 'LEAVE') return 'warning';
-  return 'info';
+function statusTone(status: string) {
+  return StaffServiceStatusToneMap[status] ?? 'info';
 }
 
 function formatSkillTag(skill: StaffSkillVO): string {
   const levelLabel = CertLevelLabelMap[skill.certLevel] || skill.certLevel || '标准';
   return `${skill.skillName}（${levelLabel}）`;
+}
+
+function formatAllSkillsTooltip(skills: StaffSkillVO[]): string {
+  return skills.map((s) => formatSkillTag(s)).join('、');
 }
 
 async function loadOptions() {
@@ -277,7 +274,18 @@ onMounted(async () => {
 </script>
 
 <template>
-  <PageContainer>
+  <PageContainer title="服务人员" description="管理社区上门服务人员的岗位信息、资质技能及在岗状态">
+    <template #actions>
+      <el-button
+        v-permission="'staff:profile:write'"
+        type="primary"
+        :icon="Plus"
+        @click="openCreateDialog"
+      >
+        新增服务人员
+      </el-button>
+    </template>
+
     <FilterCard>
       <el-input
         v-model="query.keyword"
@@ -337,18 +345,9 @@ onMounted(async () => {
         />
       </el-select>
 
-      <el-button type="primary" :icon="Search" @click="handleSearch">查询</el-button>
-      <el-button :icon="Refresh" @click="handleReset">重置</el-button>
-
       <template #actions>
-        <el-button
-          v-permission="'staff:profile:write'"
-          type="primary"
-          :icon="Plus"
-          @click="openCreateDialog"
-        >
-          新增服务人员
-        </el-button>
+        <el-button type="primary" :icon="Search" @click="handleSearch">查询</el-button>
+        <el-button :icon="Refresh" @click="handleReset">重置</el-button>
       </template>
     </FilterCard>
 
@@ -361,70 +360,93 @@ onMounted(async () => {
       @update:page-num="fetchStaffList"
       @update:page-size="handleSearch"
     >
-        <el-table-column prop="staffCode" label="工号" width="120" />
-        <el-table-column label="姓名" min-width="115">
+        <el-table-column prop="staffCode" label="工号" min-width="140" show-overflow-tooltip>
+          <template #default="{ row }">
+            <span class="mono-code">{{ row.staffCode }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="姓名" min-width="115" show-overflow-tooltip>
           <template #default="{ row }">
             <div class="name-cell">
               <span class="staff-name">{{ row.staffName }}</span>
-              <el-tag size="small" type="info" effect="plain">
-                {{ row.gender === 1 ? '男' : '女' }}
-              </el-tag>
+              <span class="sub-text">{{ row.gender === 1 ? '男' : '女' }}</span>
             </div>
           </template>
         </el-table-column>
-        <el-table-column label="所属社区与电话" min-width="155">
+        <el-table-column label="所属社区与电话" min-width="160" show-overflow-tooltip>
           <template #default="{ row }">
             <div>{{ row.communityName }}</div>
-            <div class="sub-text">{{ row.phone }}</div>
+            <div class="sub-text num-tabular">{{ row.phone }}</div>
           </template>
         </el-table-column>
-        <el-table-column prop="jobTitle" label="岗位" min-width="135" />
+        <el-table-column prop="jobTitle" label="岗位" min-width="135" show-overflow-tooltip />
         <el-table-column label="从业年限" width="95" align="center">
-          <template #default="{ row }">{{ row.workYears }} 年</template>
-        </el-table-column>
-        <el-table-column label="综合评分" width="100" align="center">
           <template #default="{ row }">
-            <span class="rating-score">{{ Number(row.avgRating ?? 5).toFixed(2) }}</span>
+            <span class="num-tabular">{{ row.workYears }} 年</span>
           </template>
         </el-table-column>
-        <el-table-column label="在岗状态" width="120" align="center">
+        <el-table-column label="综合评分" width="105" align="center">
           <template #default="{ row }">
-            <el-select
+            <span class="rating-cell">
+              <el-icon class="rating-star"><StarFilled /></el-icon>
+              <span class="rating-score num-tabular">{{ Number(row.avgRating ?? 5).toFixed(2) }}</span>
+            </span>
+          </template>
+        </el-table-column>
+        <el-table-column label="在岗状态" min-width="110">
+          <template #default="{ row }">
+            <el-dropdown
               v-if="canWrite"
-              :model-value="row.serviceStatus"
-              size="small"
-              style="width: 92px"
-              @change="(val: string) => handleStatusChange(row, val)"
+              trigger="click"
+              @command="(val: string) => handleStatusChange(row, val)"
             >
-              <el-option
-                v-for="(label, code) in StaffServiceStatusLabelMap"
-                :key="code"
-                :label="label"
-                :value="code"
-              />
-            </el-select>
-            <el-tag v-else :type="statusTagType(row.serviceStatus)" size="small">
-              {{ StaffServiceStatusLabelMap[row.serviceStatus] || row.serviceStatus }}
-            </el-tag>
+              <button type="button" class="status-switch-trigger" title="点击切换在岗状态">
+                <StatusDot
+                  :label="StaffServiceStatusLabelMap[row.serviceStatus] || row.serviceStatus"
+                  :tone="statusTone(row.serviceStatus)"
+                />
+                <el-icon class="status-arrow"><ArrowDown /></el-icon>
+              </button>
+              <template #dropdown>
+                <el-dropdown-menu>
+                  <el-dropdown-item
+                    v-for="(label, code) in StaffServiceStatusLabelMap"
+                    :key="code"
+                    :command="code"
+                    :disabled="code === row.serviceStatus"
+                  >
+                    {{ label }}
+                  </el-dropdown-item>
+                </el-dropdown-menu>
+              </template>
+            </el-dropdown>
+            <StatusDot
+              v-else
+              :label="StaffServiceStatusLabelMap[row.serviceStatus] || row.serviceStatus"
+              :tone="statusTone(row.serviceStatus)"
+            />
           </template>
         </el-table-column>
-        <el-table-column label="技能标签组" min-width="240">
+        <el-table-column label="持有技能" min-width="190">
           <template #default="{ row }">
             <div v-if="row.skills && row.skills.length" class="skill-tags">
-              <el-tag
-                v-for="sk in row.skills"
-                :key="sk.skillId"
-                size="small"
-                type="primary"
-                effect="light"
-              >
-                {{ formatSkillTag(sk) }}
+              <el-tag size="small" type="info" effect="plain">
+                {{ formatSkillTag(row.skills[0]) }}
               </el-tag>
+              <el-tooltip
+                v-if="row.skills.length > 1"
+                :content="formatAllSkillsTooltip(row.skills)"
+                placement="top"
+              >
+                <el-tag size="small" type="info" effect="light" class="skill-more-tag">
+                  +{{ row.skills.length - 1 }}
+                </el-tag>
+              </el-tooltip>
             </div>
             <span v-else class="sub-text">暂未配置技能</span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="155" fixed="right">
+        <el-table-column label="操作" width="150" fixed="right">
           <template #default="{ row }">
             <el-button
               v-permission="'staff:profile:write'"
@@ -437,7 +459,7 @@ onMounted(async () => {
             <el-button
               v-permission="'staff:profile:write'"
               link
-              type="success"
+              type="primary"
               @click="openSkillDialog(row)"
             >
               分配技能
@@ -447,25 +469,27 @@ onMounted(async () => {
     </DataTableCard>
 
     <!-- 新增/编辑人员弹窗 -->
-    <el-dialog v-model="dialogVisible" :title="dialogTitle" width="540px" destroy-on-close>
+    <el-dialog v-model="dialogVisible" :title="dialogTitle" width="580px" destroy-on-close>
       <el-form ref="formRef" :model="form" :rules="formRules" label-width="96px">
-        <el-form-item label="所属社区" prop="communityId">
-          <el-select
-            v-model="form.communityId"
-            :disabled="!isAdmin"
-            placeholder="请选择社区"
-            style="width: 100%"
-          >
-            <el-option
-              v-for="item in communityList"
-              :key="item.id"
-              :label="item.communityName"
-              :value="item.id"
-            />
-          </el-select>
-        </el-form-item>
-
-        <el-row :gutter="12">
+        <div class="form-section-title">基本信息</div>
+        <el-row :gutter="16">
+          <el-col :span="24">
+            <el-form-item label="所属社区" prop="communityId">
+              <el-select
+                v-model="form.communityId"
+                :disabled="!isAdmin"
+                placeholder="请选择社区"
+                style="width: 100%"
+              >
+                <el-option
+                  v-for="item in communityList"
+                  :key="item.id"
+                  :label="item.communityName"
+                  :value="item.id"
+                />
+              </el-select>
+            </el-form-item>
+          </el-col>
           <el-col :span="12">
             <el-form-item label="人员姓名" prop="staffName">
               <el-input v-model="form.staffName" maxlength="50" placeholder="请输入姓名" />
@@ -476,9 +500,6 @@ onMounted(async () => {
               <el-input v-model="form.phone" maxlength="11" placeholder="11位手机号" />
             </el-form-item>
           </el-col>
-        </el-row>
-
-        <el-row :gutter="12">
           <el-col :span="12">
             <el-form-item label="性别">
               <el-radio-group v-model="form.gender">
@@ -494,7 +515,8 @@ onMounted(async () => {
           </el-col>
         </el-row>
 
-        <el-row :gutter="12">
+        <div class="form-section-title">岗位与在岗状态</div>
+        <el-row :gutter="16">
           <el-col :span="12">
             <el-form-item label="岗位名称" prop="jobTitle">
               <el-input v-model="form.jobTitle" maxlength="50" placeholder="如：高级养老护理员" />
@@ -528,36 +550,30 @@ onMounted(async () => {
       destroy-on-close
     >
       <div class="skill-assign-body">
-        <div class="assign-tip">选择该服务人员具备的启用技能，并可分别配置熟练度 / 证书级别：</div>
-        <el-select
+        <div class="assign-tip">
+          勾选该服务人员具备的技能，并为已选技能设置对应的熟练度 / 证书级别（已选 {{ selectedSkillIds.length }} 项）：
+        </div>
+        <el-checkbox-group
           v-model="selectedSkillIds"
-          multiple
-          filterable
-          placeholder="请选择一项或多项技能"
-          style="width: 100%"
-          @change="handleSkillSelectionChange"
+          class="cert-list"
+          @change="handleSkillSelectionChange(selectedSkillIds)"
         >
-          <el-option
+          <div
             v-for="sk in enabledSkillList"
             :key="sk.id"
-            :label="`${sk.skillName}（${sk.skillCode}）`"
-            :value="sk.id"
-          />
-        </el-select>
-
-        <div v-if="selectedSkillItems.length" class="cert-list">
-          <div v-for="sk in selectedSkillItems" :key="sk.id" class="cert-row">
-            <div class="cert-skill-info">
+            class="cert-row"
+            :class="{ 'is-checked': selectedSkillIds.includes(sk.id) }"
+          >
+            <el-checkbox :value="sk.id" class="cert-checkbox">
               <span class="cert-skill-name">{{ sk.skillName }}</span>
-              <span class="sub-text">{{ sk.skillCode }}</span>
-            </div>
+              <span class="sub-text mono-code" style="margin-left: 6px">{{ sk.skillCode }}</span>
+            </el-checkbox>
             <el-select
               v-model="skillCertLevelMap[sk.id]"
-              filterable
-              allow-create
-              default-first-option
-              placeholder="证书/熟练度级别"
-              style="width: 210px"
+              :disabled="!selectedSkillIds.includes(sk.id)"
+              size="small"
+              placeholder="熟练度"
+              style="width: 140px"
             >
               <el-option
                 v-for="opt in CERT_LEVEL_OPTIONS"
@@ -567,8 +583,8 @@ onMounted(async () => {
               />
             </el-select>
           </div>
-        </div>
-        <div v-else class="empty-skill-tip">未勾选技能时保存将清空该人员的技能关联</div>
+        </el-checkbox-group>
+        <div v-if="enabledSkillList.length === 0" class="empty-skill-tip">暂无可用的启用技能标签</div>
       </div>
 
       <template #footer>
@@ -598,15 +614,52 @@ onMounted(async () => {
   color: var(--yilin-text-muted);
 }
 
+.rating-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.rating-star {
+  font-size: 14px;
+  color: #eab308;
+}
+
 .rating-score {
   font-weight: 600;
-  color: #d97706;
+  color: var(--yilin-text-primary);
+}
+
+.status-switch-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border: 1px solid transparent;
+  border-radius: var(--yilin-radius-sm);
+  background: transparent;
+  cursor: pointer;
+}
+
+.status-switch-trigger:hover {
+  border-color: var(--yilin-border);
+  background: #f8fafc;
+}
+
+.status-arrow {
+  font-size: 11px;
+  color: var(--yilin-text-muted);
 }
 
 .skill-tags {
   display: flex;
-  flex-wrap: wrap;
-  gap: var(--yilin-space-2);
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: var(--yilin-space-1);
+}
+
+.skill-more-tag {
+  cursor: help;
 }
 
 .skill-assign-body {
@@ -624,10 +677,8 @@ onMounted(async () => {
   display: flex;
   flex-direction: column;
   gap: var(--yilin-space-2);
-  padding: var(--yilin-space-3);
-  background: #f8fafc;
-  border-radius: var(--yilin-radius-sm);
-  border: 1px solid #e2e8f0;
+  max-height: 360px;
+  overflow-y: auto;
 }
 
 .cert-row {
@@ -635,6 +686,21 @@ onMounted(async () => {
   align-items: center;
   justify-content: space-between;
   gap: var(--yilin-space-3);
+  padding: var(--yilin-space-2) var(--yilin-space-3);
+  background: #f8fafc;
+  border-radius: var(--yilin-radius-sm);
+  border: 1px solid #e2e8f0;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.cert-row.is-checked {
+  background: var(--el-color-primary-light-9);
+  border-color: var(--el-color-primary-light-7);
+}
+
+.cert-checkbox {
+  flex: 1;
+  min-width: 0;
 }
 
 .cert-skill-info {

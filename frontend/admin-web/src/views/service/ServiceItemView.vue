@@ -5,6 +5,7 @@ import { Plus, Refresh, Search } from '@element-plus/icons-vue';
 import PageContainer from '@/components/PageContainer.vue';
 import FilterCard from '@/components/FilterCard.vue';
 import DataTableCard from '@/components/DataTableCard.vue';
+import StatusDot from '@/components/StatusDot.vue';
 import {
   RoleCode,
   ServiceCategoryLabelMap,
@@ -78,7 +79,7 @@ const formRules: FormRules = {
 function canWriteRow(row: ServiceItemVO): boolean {
   if (!authStore.hasPermission('service:item:write')) return false;
   if (isAdmin.value) return true;
-  // STAFF 不能维护全平台通用项目或他社区项目
+  // DISPATCHER 不能维护全平台通用项目或他社区项目
   return row.communityId !== null && row.communityId === authStore.user?.communityId;
 }
 
@@ -233,7 +234,18 @@ onMounted(async () => {
 </script>
 
 <template>
-  <PageContainer>
+  <PageContainer title="服务项目" description="配置社区居家养老服务目录、所需技能资质、服务时长与助老补贴标准">
+    <template #actions>
+      <el-button
+        v-permission="'service:item:write'"
+        type="primary"
+        :icon="Plus"
+        @click="openCreate"
+      >
+        新增服务项目
+      </el-button>
+    </template>
+
     <FilterCard>
       <el-input
         v-model="query.keyword"
@@ -254,18 +266,10 @@ onMounted(async () => {
         <el-option label="已上架" :value="1" />
         <el-option label="已下架" :value="0" />
       </el-select>
-      <el-button type="primary" :icon="Search" @click="handleSearch">查询</el-button>
-      <el-button :icon="Refresh" @click="handleReset">重置</el-button>
 
       <template #actions>
-        <el-button
-          v-permission="'service:item:write'"
-          type="primary"
-          :icon="Plus"
-          @click="openCreate"
-        >
-          新增服务项目
-        </el-button>
+        <el-button type="primary" :icon="Search" @click="handleSearch">查询</el-button>
+        <el-button :icon="Refresh" @click="handleReset">重置</el-button>
       </template>
     </FilterCard>
 
@@ -278,33 +282,40 @@ onMounted(async () => {
       @update:page-num="fetchItems"
       @update:page-size="handleSearch"
     >
-        <el-table-column prop="itemCode" label="编码" min-width="105" />
-        <el-table-column prop="itemName" label="项目名称" min-width="150" show-overflow-tooltip />
-        <el-table-column label="服务分类" width="102" align="center">
+        <el-table-column prop="itemCode" label="编码" min-width="140" show-overflow-tooltip>
           <template #default="{ row }">
-            <el-tag size="small" effect="plain">
-              {{ ServiceCategoryLabelMap[row.category] ?? row.category }}
-            </el-tag>
+            <span class="mono-code">{{ row.itemCode }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="所需技能" min-width="125" show-overflow-tooltip>
+        <el-table-column prop="itemName" label="项目名称" min-width="150" show-overflow-tooltip />
+        <el-table-column label="服务分类" min-width="100" show-overflow-tooltip>
+          <template #default="{ row }">
+            {{ ServiceCategoryLabelMap[row.category] ?? row.category }}
+          </template>
+        </el-table-column>
+        <el-table-column label="所需技能" min-width="140" show-overflow-tooltip>
           <template #default="{ row }">{{ row.skillName || '无需特定资质' }}</template>
         </el-table-column>
         <el-table-column label="时长" width="84" align="center">
-          <template #default="{ row }">{{ row.durationMinutes }}分</template>
-        </el-table-column>
-        <el-table-column label="参考价格" width="96" align="right">
-          <template #default="{ row }">¥{{ Number(row.price).toFixed(2) }}</template>
-        </el-table-column>
-        <el-table-column label="助老补贴" width="86" align="center">
           <template #default="{ row }">
-            <el-tag :type="row.subsidyEligible === 1 ? 'success' : 'info'" size="small">
-              {{ row.subsidyEligible === 1 ? '支持' : '不支持' }}
-            </el-tag>
+            <span class="num-tabular">{{ row.durationMinutes }}分</span>
           </template>
         </el-table-column>
-        <el-table-column prop="communityName" label="适用社区" min-width="120" show-overflow-tooltip />
-        <el-table-column label="上架状态" width="88" align="center">
+        <el-table-column label="参考价格" width="100" align="right">
+          <template #default="{ row }">
+            <span class="num-tabular">¥{{ Number(row.price).toFixed(2) }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="助老补贴" min-width="100">
+          <template #default="{ row }">
+            <StatusDot
+              :label="row.subsidyEligible === 1 ? '支持' : '不支持'"
+              :tone="row.subsidyEligible === 1 ? 'success' : 'info'"
+            />
+          </template>
+        </el-table-column>
+        <el-table-column prop="communityName" label="适用社区" min-width="125" show-overflow-tooltip />
+        <el-table-column label="上架状态" min-width="100" align="center">
           <template #default="{ row }">
             <el-switch
               :model-value="row.status === 1"
@@ -313,7 +324,7 @@ onMounted(async () => {
             />
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="115">
+        <el-table-column label="操作" width="120" fixed="right">
           <template #default="{ row }">
             <el-button
               v-permission="'service:item:write'"
@@ -337,35 +348,39 @@ onMounted(async () => {
         </el-table-column>
     </DataTableCard>
 
-    <el-dialog v-model="dialogVisible" :title="dialogTitle" width="560px" destroy-on-close>
-      <el-form ref="formRef" :model="form" :rules="formRules" label-width="102px">
-        <el-form-item v-if="editingId" label="项目编码">
-          <el-input :model-value="form.itemCode" disabled />
-        </el-form-item>
-
-        <el-form-item label="适用社区">
-          <el-select
-            v-if="isAdmin"
-            v-model="form.communityId"
-            clearable
-            placeholder="留空表示全平台通用项目"
-            style="width: 100%"
-          >
-            <el-option
-              v-for="c in communityList"
-              :key="c.id"
-              :label="c.communityName"
-              :value="c.id"
-            />
-          </el-select>
-          <el-input v-else :model-value="authStore.user?.communityName || '当前社区'" disabled />
-        </el-form-item>
-
-        <el-form-item label="项目名称" prop="itemName">
-          <el-input v-model="form.itemName" placeholder="请输入服务项目名称" />
-        </el-form-item>
-
-        <el-row :gutter="12">
+    <el-dialog v-model="dialogVisible" :title="dialogTitle" width="600px" destroy-on-close>
+      <el-form ref="formRef" :model="form" :rules="formRules" label-width="96px">
+        <div class="form-section-title">基础信息</div>
+        <el-row :gutter="16">
+          <el-col v-if="editingId" :span="12">
+            <el-form-item label="项目编码">
+              <el-input :model-value="form.itemCode" disabled />
+            </el-form-item>
+          </el-col>
+          <el-col :span="editingId ? 12 : 24">
+            <el-form-item label="适用社区">
+              <el-select
+                v-if="isAdmin"
+                v-model="form.communityId"
+                clearable
+                placeholder="留空表示全平台通用项目"
+                style="width: 100%"
+              >
+                <el-option
+                  v-for="c in communityList"
+                  :key="c.id"
+                  :label="c.communityName"
+                  :value="c.id"
+                />
+              </el-select>
+              <el-input v-else :model-value="authStore.user?.communityName || '当前社区'" disabled />
+            </el-form-item>
+          </el-col>
+          <el-col :span="24">
+            <el-form-item label="项目名称" prop="itemName">
+              <el-input v-model="form.itemName" placeholder="请输入服务项目名称" />
+            </el-form-item>
+          </el-col>
           <el-col :span="12">
             <el-form-item label="服务分类" prop="category">
               <el-select v-model="form.category" style="width: 100%">
@@ -397,14 +412,15 @@ onMounted(async () => {
           </el-col>
         </el-row>
 
-        <el-row :gutter="12">
+        <div class="form-section-title">收费与上架配置</div>
+        <el-row :gutter="16">
           <el-col :span="12">
-            <el-form-item label="标准时长(分)" prop="durationMinutes">
+            <el-form-item label="标准时长" prop="durationMinutes">
               <el-input-number v-model="form.durationMinutes" :min="15" :max="240" style="width: 100%" />
             </el-form-item>
           </el-col>
           <el-col :span="12">
-            <el-form-item label="参考价格(元)" prop="price">
+            <el-form-item label="参考价格" prop="price">
               <el-input-number
                 v-model="form.price"
                 :min="0"
@@ -414,9 +430,6 @@ onMounted(async () => {
               />
             </el-form-item>
           </el-col>
-        </el-row>
-
-        <el-row :gutter="12">
           <el-col :span="12">
             <el-form-item label="助老补贴">
               <el-radio-group v-model="form.subsidyEligible">
@@ -433,18 +446,19 @@ onMounted(async () => {
               </el-radio-group>
             </el-form-item>
           </el-col>
+          <el-col :span="24">
+            <el-form-item label="服务说明">
+              <el-input
+                v-model="form.description"
+                type="textarea"
+                :rows="3"
+                maxlength="500"
+                show-word-limit
+                placeholder="请输入服务内容及注意事项"
+              />
+            </el-form-item>
+          </el-col>
         </el-row>
-
-        <el-form-item label="服务说明">
-          <el-input
-            v-model="form.description"
-            type="textarea"
-            :rows="3"
-            maxlength="500"
-            show-word-limit
-            placeholder="请输入服务内容及注意事项"
-          />
-        </el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="dialogVisible = false">取消</el-button>

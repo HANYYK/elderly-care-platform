@@ -2,14 +2,17 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
-import { Check, Close, Download, Promotion, Refresh, Search, Stamp, View } from '@element-plus/icons-vue';
+import { ArrowDown, Check, Download, Promotion, Refresh, Search, Stamp, View } from '@element-plus/icons-vue';
 import PageContainer from '@/components/PageContainer.vue';
 import FilterCard from '@/components/FilterCard.vue';
 import DataTableCard from '@/components/DataTableCard.vue';
+import StatusDot from '@/components/StatusDot.vue';
 import {
   DispatchStatusLabelMap,
   ExecStatusLabelMap,
+  formatDateTime,
   OrderStatusLabelMap,
+  OrderStatusToneMap,
   RoleCode,
   ServiceCategoryLabelMap,
   ShiftSlotLabelMap,
@@ -45,9 +48,7 @@ const isAdmin = computed(() => authStore.roles.includes(RoleCode.ADMIN));
 const canReview = computed(() => authStore.hasPermission('order:review'));
 const canDispatch = computed(() => authStore.hasPermission('order:dispatch'));
 const canExecute = computed(() => authStore.hasPermission('order:execute'));
-const canConfirm = computed(
-  () => isAdmin.value || authStore.roles.includes(RoleCode.STAFF) || authStore.hasPermission('order:confirm')
-);
+const canConfirm = computed(() => authStore.hasPermission('order:confirm'));
 
 const loading = ref(false);
 const exporting = ref(false);
@@ -93,14 +94,26 @@ const rejectSubmitting = ref(false);
 const rejectTarget = ref<OrderVO | null>(null);
 const rejectReason = ref('');
 
-function statusTagType(status: string): 'primary' | 'success' | 'warning' | 'danger' | 'info' {
-  if (status === 'COMPLETED' || status === 'EVALUATED') return 'success';
-  if (status === 'PENDING_REVIEW' || status === 'PENDING_DISPATCH' || status === 'PENDING_CONFIRM') {
-    return 'warning';
-  }
-  if (status === 'REVIEW_REJECTED' || status === 'CANCELLED') return 'danger';
-  if (status === 'IN_SERVICE' || status === 'ACCEPTED' || status === 'DISPATCHED') return 'primary';
-  return 'info';
+function statusTone(status: string) {
+  return OrderStatusToneMap[status] ?? 'info';
+}
+
+function shiftShortLabel(slot: string): string {
+  if (slot === 'MORNING') return '上午班';
+  if (slot === 'AFTERNOON') return '下午班';
+  if (slot === 'EVENING') return '晚间班';
+  return ShiftSlotLabelMap[slot] ?? slot;
+}
+
+function parseReasonBar(reason: string): { label: string; scoreText: string; percent: number } {
+  const match = reason.match(/([+＋]\s*(\d+(?:\.\d+)?))/);
+  const score = match ? Number(match[2]) : 20;
+  const percent = Math.min(100, Math.max(12, Math.round((score / 40) * 100)));
+  return {
+    label: reason.replace(/[（(][+＋]\s*\d+(?:\.\d+)?分?[)）]/g, '').trim() || reason,
+    scoreText: match ? `+${match[2]}分` : '',
+    percent,
+  };
 }
 
 function dispatchTagType(status: string): 'primary' | 'success' | 'warning' | 'danger' | 'info' {
@@ -108,6 +121,11 @@ function dispatchTagType(status: string): 'primary' | 'success' | 'warning' | 'd
   if (status === 'PENDING_ACCEPT') return 'warning';
   if (status === 'REJECTED' || status === 'CANCELLED') return 'danger';
   return 'info';
+}
+
+function handleMoreAction(row: OrderVO, cmd: string) {
+  if (cmd === 'reject') openRejectDialog(row);
+  if (cmd === 'confirm') handleConfirmOrder(row);
 }
 
 async function loadCommunities() {
@@ -355,7 +373,18 @@ onMounted(async () => {
 </script>
 
 <template>
-  <PageContainer>
+  <PageContainer title="服务订单" description="全流程跟踪服务预约审核、智能辅助派单、上门履约及完工确认">
+    <template #actions>
+      <el-button
+        v-permission="'order:view'"
+        :icon="Download"
+        :loading="exporting"
+        @click="handleExportCsv"
+      >
+        导出 CSV
+      </el-button>
+    </template>
+
     <FilterCard>
       <el-input
         v-model="query.keyword"
@@ -411,18 +440,9 @@ onMounted(async () => {
         />
       </el-select>
 
-      <el-button type="primary" :icon="Search" @click="handleSearch">查询</el-button>
-      <el-button :icon="Refresh" @click="handleReset">重置</el-button>
-
       <template #actions>
-        <el-button
-          v-permission="'order:view'"
-          :icon="Download"
-          :loading="exporting"
-          @click="handleExportCsv"
-        >
-          导出 CSV
-        </el-button>
+        <el-button type="primary" :icon="Search" @click="handleSearch">查询</el-button>
+        <el-button :icon="Refresh" @click="handleReset">重置</el-button>
       </template>
     </FilterCard>
 
@@ -435,15 +455,19 @@ onMounted(async () => {
       @update:page-num="fetchOrders"
       @update:page-size="handleSearch"
     >
-      <el-table-column prop="orderNo" label="订单编号" min-width="152" />
-      <el-table-column label="老人与电话" min-width="124">
+      <el-table-column prop="orderNo" label="订单编号" min-width="155" show-overflow-tooltip>
         <template #default="{ row }">
-          <div class="bold-text">{{ row.elderName }}</div>
-          <div class="sub-text">{{ row.contactPhone }}</div>
+          <span class="mono-code">{{ row.orderNo }}</span>
         </template>
       </el-table-column>
-      <el-table-column prop="communityName" label="所属社区" min-width="120" />
-      <el-table-column label="服务项目" min-width="140">
+      <el-table-column label="老人与电话" min-width="135" show-overflow-tooltip>
+        <template #default="{ row }">
+          <div class="bold-text">{{ row.elderName }}</div>
+          <div class="sub-text num-tabular">{{ row.contactPhone }}</div>
+        </template>
+      </el-table-column>
+      <el-table-column prop="communityName" label="所属社区" min-width="125" show-overflow-tooltip />
+      <el-table-column label="服务项目" min-width="145" show-overflow-tooltip>
         <template #default="{ row }">
           <div class="bold-text">{{ row.serviceItemName }}</div>
           <div class="sub-text">
@@ -451,123 +475,143 @@ onMounted(async () => {
           </div>
         </template>
       </el-table-column>
-      <el-table-column label="预约时间" min-width="115">
+      <el-table-column label="预约时间" min-width="150" show-overflow-tooltip>
         <template #default="{ row }">
-          <div>{{ row.appointmentDate }}</div>
-          <div class="sub-text">
-            {{ ShiftSlotLabelMap[row.appointmentSlot] ?? row.appointmentSlot }}
+          <div class="appt-cell">
+            <span class="num-tabular">{{ row.appointmentDate }}</span>
+            <el-tag size="small" type="info" effect="plain">
+              {{ shiftShortLabel(row.appointmentSlot) }}
+            </el-tag>
           </div>
         </template>
       </el-table-column>
-      <el-table-column label="金额" width="86" align="right">
+      <el-table-column label="金额" width="96" align="right">
         <template #default="{ row }">
-          <span class="amount-text">¥{{ Number(row.totalAmount).toFixed(2) }}</span>
+          <span class="amount-text num-tabular">¥{{ Number(row.totalAmount).toFixed(2) }}</span>
         </template>
       </el-table-column>
-      <el-table-column label="订单状态" width="108" align="center">
+      <el-table-column label="订单状态" min-width="120">
         <template #default="{ row }">
-          <el-tag :type="statusTagType(row.orderStatus)" size="small">
-            {{ OrderStatusLabelMap[row.orderStatus] ?? row.orderStatus }}
-          </el-tag>
+          <StatusDot
+            :label="OrderStatusLabelMap[row.orderStatus] ?? row.orderStatus"
+            :tone="statusTone(row.orderStatus)"
+          />
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="195" fixed="right">
+      <el-table-column label="操作" width="165" fixed="right">
           <template #default="{ row }">
-            <el-button link type="primary" :icon="View" @click="openDetailDrawer(row)">
-              详情
-            </el-button>
-            <el-button
-              v-if="canReview && row.orderStatus === 'PENDING_REVIEW'"
-              link
-              type="warning"
-              :icon="Stamp"
-              @click="openReviewDialog(row)"
-            >
-              审核
-            </el-button>
-            <el-button
-              v-if="canDispatch && row.orderStatus === 'PENDING_DISPATCH'"
-              link
-              type="success"
-              :icon="Promotion"
-              @click="openDispatchDrawer(row)"
-            >
-              推荐派单
-            </el-button>
-            <el-button
-              v-if="canExecute && row.orderStatus === 'DISPATCHED'"
-              link
-              type="success"
-              :icon="Check"
-              @click="handleAcceptDispatch(row)"
-            >
-              接单
-            </el-button>
+            <div class="action-links">
+              <el-button link type="primary" :icon="View" @click="openDetailDrawer(row)">
+                详情
+              </el-button>
               <el-button
-              v-if="canExecute && row.orderStatus === 'DISPATCHED'"
-              link
-              type="danger"
-              :icon="Close"
-              @click="openRejectDialog(row)"
-            >
-              拒单
-            </el-button>
-            <el-button
-              v-if="canConfirm && row.orderStatus === 'PENDING_CONFIRM'"
-              link
-              type="success"
-              :icon="Check"
-              @click="handleConfirmOrder(row)"
-            >
-              代确认
-            </el-button>
+                v-if="canReview && row.orderStatus === 'PENDING_REVIEW'"
+                link
+                type="primary"
+                :icon="Stamp"
+                @click="openReviewDialog(row)"
+              >
+                审核
+              </el-button>
+              <el-button
+                v-else-if="canDispatch && row.orderStatus === 'PENDING_DISPATCH'"
+                link
+                type="primary"
+                :icon="Promotion"
+                @click="openDispatchDrawer(row)"
+              >
+                推荐派单
+              </el-button>
+              <el-button
+                v-else-if="canExecute && row.orderStatus === 'DISPATCHED'"
+                link
+                type="primary"
+                :icon="Check"
+                @click="handleAcceptDispatch(row)"
+              >
+                接单
+              </el-button>
+              <el-button
+                v-else-if="canConfirm && row.orderStatus === 'PENDING_CONFIRM'"
+                link
+                type="primary"
+                :icon="Check"
+                @click="handleConfirmOrder(row)"
+              >
+                代确认
+              </el-button>
+
+              <el-dropdown
+                v-if="canExecute && row.orderStatus === 'DISPATCHED'"
+                trigger="click"
+                @command="(cmd: string) => handleMoreAction(row, cmd)"
+              >
+                <el-button link type="primary">
+                  更多<el-icon class="el-icon--right"><ArrowDown /></el-icon>
+                </el-button>
+                <template #dropdown>
+                  <el-dropdown-menu>
+                    <el-dropdown-item command="reject">拒单</el-dropdown-item>
+                  </el-dropdown-menu>
+                </template>
+              </el-dropdown>
+            </div>
           </template>
         </el-table-column>
     </DataTableCard>
 
     <!-- 订单详情与派单记录抽屉 -->
-    <el-drawer v-model="drawerVisible" title="服务订单详情" size="560px">
+    <el-drawer v-model="drawerVisible" title="服务订单详情" size="580px" class="order-detail-drawer">
       <div v-loading="detailLoading" class="drawer-body">
         <template v-if="detailData">
-          <el-descriptions :column="1" border>
-            <el-descriptions-item label="订单编号">{{ detailData.orderNo }}</el-descriptions-item>
+          <el-descriptions :column="2" class="clean-descriptions">
+            <el-descriptions-item label="订单编号">
+              <span class="mono-code">{{ detailData.orderNo }}</span>
+            </el-descriptions-item>
             <el-descriptions-item label="当前状态">
-              <el-tag :type="statusTagType(detailData.orderStatus)" size="small">
-                {{ OrderStatusLabelMap[detailData.orderStatus] ?? detailData.orderStatus }}
-              </el-tag>
+              <StatusDot
+                :label="OrderStatusLabelMap[detailData.orderStatus] ?? detailData.orderStatus"
+                :tone="statusTone(detailData.orderStatus)"
+              />
             </el-descriptions-item>
             <el-descriptions-item label="所属社区">{{ detailData.communityName }}</el-descriptions-item>
-            <el-descriptions-item label="被服务老人">
-              {{ detailData.elderName }}（档案电话：{{ detailData.elderPhone }}）
-            </el-descriptions-item>
             <el-descriptions-item label="预约下单人">{{ detailData.requesterName }}</el-descriptions-item>
+            <el-descriptions-item label="被服务老人">
+              {{ detailData.elderName }}（{{ detailData.elderPhone }}）
+            </el-descriptions-item>
+            <el-descriptions-item label="联系电话">
+              <span class="num-tabular">{{ detailData.contactPhone }}</span>
+            </el-descriptions-item>
             <el-descriptions-item label="服务项目">
-              {{ detailData.serviceItemName }}（现价 ¥{{ Number(detailData.serviceItemPrice).toFixed(2) }}）
+              {{ detailData.serviceItemName }}（¥{{ Number(detailData.serviceItemPrice).toFixed(2) }}）
             </el-descriptions-item>
             <el-descriptions-item label="订单金额">
-              <span class="amount-text">¥{{ Number(detailData.totalAmount).toFixed(2) }}</span>
+              <span class="amount-text num-tabular">¥{{ Number(detailData.totalAmount).toFixed(2) }}</span>
             </el-descriptions-item>
-            <el-descriptions-item label="预约时段">
+            <el-descriptions-item label="预约时段" :span="2">
               {{ detailData.appointmentDate }} ·
               {{ ShiftSlotLabelMap[detailData.appointmentSlot] ?? detailData.appointmentSlot }}
             </el-descriptions-item>
-            <el-descriptions-item label="上门地址">{{ detailData.serviceAddress }}</el-descriptions-item>
-            <el-descriptions-item label="联系电话">{{ detailData.contactPhone }}</el-descriptions-item>
-            <el-descriptions-item label="特殊说明">{{ detailData.remark || '无' }}</el-descriptions-item>
-            <el-descriptions-item label="出发时间">{{ detailData.departTime || '-' }}</el-descriptions-item>
-            <el-descriptions-item label="到达时间">{{ detailData.checkInTime || '-' }}</el-descriptions-item>
-            <el-descriptions-item label="路程耗时">
+            <el-descriptions-item label="上门地址" :span="2">{{ detailData.serviceAddress }}</el-descriptions-item>
+            <el-descriptions-item label="特殊说明" :span="2">{{ detailData.remark || '无' }}</el-descriptions-item>
+            <el-descriptions-item label="出发时间">
+              <span class="num-tabular">{{ formatDateTime(detailData.departTime) }}</span>
+            </el-descriptions-item>
+            <el-descriptions-item label="到达时间">
+              <span class="num-tabular">{{ formatDateTime(detailData.checkInTime) }}</span>
+            </el-descriptions-item>
+            <el-descriptions-item label="路程耗时" :span="2">
               {{
                 detailData.travelMinutes !== null && detailData.travelMinutes !== undefined
                   ? `${detailData.travelMinutes} 分钟`
                   : '-'
               }}
             </el-descriptions-item>
-            <el-descriptions-item v-if="detailData.reviewedAt" label="审核信息">
-              {{ detailData.reviewerName || '-' }} 于 {{ detailData.reviewedAt }}：
+            <el-descriptions-item v-if="detailData.reviewedAt" label="审核信息" :span="2">
+              {{ detailData.reviewerName || '-' }} 于 {{ formatDateTime(detailData.reviewedAt) }}：
               {{ detailData.reviewRemark || '审核通过' }}
             </el-descriptions-item>
-            <el-descriptions-item v-if="detailData.cancelReason" label="取消原因">
+            <el-descriptions-item v-if="detailData.cancelReason" label="取消原因" :span="2">
               <span class="danger-text">{{ detailData.cancelReason }}</span>
             </el-descriptions-item>
           </el-descriptions>
@@ -590,10 +634,12 @@ onMounted(async () => {
                     </el-tag>
                   </div>
                 </div>
-                <div class="sub-text">
-                  派单人：{{ disp.dispatcherName }} · 派单时间：{{ disp.dispatchedAt }}
+                <div class="sub-text num-tabular">
+                  派单人：{{ disp.dispatcherName }} · 派单时间：{{ formatDateTime(disp.dispatchedAt) }}
                 </div>
-                <div v-if="disp.respondedAt" class="sub-text">响应时间：{{ disp.respondedAt }}</div>
+                <div v-if="disp.respondedAt" class="sub-text num-tabular">
+                  响应时间：{{ formatDateTime(disp.respondedAt) }}
+                </div>
                 <div v-if="disp.rejectReason" class="danger-text sub-text">
                   拒单原因：{{ disp.rejectReason }}
                 </div>
@@ -605,32 +651,29 @@ onMounted(async () => {
             <h4 class="section-subtitle">服务执行记录</h4>
             <div v-if="!executionData" class="empty-sub">尚未开展上门服务签到</div>
             <el-timeline v-else style="padding-left: 4px; margin-top: 8px">
-              <el-timeline-item
-                :timestamp="executionData.checkInTime || '-'"
-                type="primary"
-                placement="top"
-              >
+              <el-timeline-item hide-timestamp type="primary">
                 <div class="disp-record-card">
                   <div class="disp-record-top">
                     <span class="bold-text">上门签到 · {{ executionData.staffName }}</span>
-                    <el-tag size="small" type="primary">
-                      {{ ExecStatusLabelMap[executionData.execStatus] || executionData.execStatus }}
-                    </el-tag>
+                    <div class="disp-badges">
+                      <el-tag size="small" type="primary">
+                        {{ ExecStatusLabelMap[executionData.execStatus] || executionData.execStatus }}
+                      </el-tag>
+                      <span class="sub-text num-tabular">{{ formatDateTime(executionData.checkInTime) }}</span>
+                    </div>
                   </div>
                 </div>
               </el-timeline-item>
-              <el-timeline-item
-                v-if="executionData.checkOutTime"
-                :timestamp="executionData.checkOutTime"
-                type="success"
-                placement="top"
-              >
+              <el-timeline-item v-if="executionData.checkOutTime" hide-timestamp type="success">
                 <div class="disp-record-card">
                   <div class="disp-record-top">
                     <span class="bold-text">完工签退</span>
-                    <el-tag v-if="executionData.serviceMinutes !== null" size="small" type="success">
-                      服务时长 {{ executionData.serviceMinutes }} 分钟
-                    </el-tag>
+                    <div class="disp-badges">
+                      <el-tag v-if="executionData.serviceMinutes !== null" size="small" type="success">
+                        服务时长 {{ executionData.serviceMinutes }} 分钟
+                      </el-tag>
+                      <span class="sub-text num-tabular">{{ formatDateTime(executionData.checkOutTime) }}</span>
+                    </div>
                   </div>
                   <div v-if="executionData.serviceSummary" class="sub-text" style="color: #334155">
                     服务总结：{{ executionData.serviceSummary }}
@@ -640,14 +683,12 @@ onMounted(async () => {
                   </div>
                 </div>
               </el-timeline-item>
-              <el-timeline-item
-                v-if="executionData.confirmedAt"
-                :timestamp="executionData.confirmedAt"
-                type="success"
-                placement="top"
-              >
-                <div class="sub-text">
-                  用户确认完成：{{ executionData.confirmedByName || '-' }}
+              <el-timeline-item v-if="executionData.confirmedAt" hide-timestamp type="success">
+                <div class="disp-record-card">
+                  <div class="disp-record-top">
+                    <span class="bold-text">用户确认完成 · {{ executionData.confirmedByName || '-' }}</span>
+                    <span class="sub-text num-tabular">{{ formatDateTime(executionData.confirmedAt) }}</span>
+                  </div>
                 </div>
               </el-timeline-item>
             </el-timeline>
@@ -659,7 +700,7 @@ onMounted(async () => {
             <div v-else class="disp-record-card">
               <div class="disp-record-top">
                 <span class="bold-text">评价人：{{ evaluationData.evaluatorName }}</span>
-                <span class="sub-text">{{ evaluationData.createTime }}</span>
+                <span class="sub-text num-tabular">{{ formatDateTime(evaluationData.createTime) }}</span>
               </div>
               <div class="eval-rates-grid">
                 <div class="eval-rate-item">
@@ -761,13 +802,13 @@ onMounted(async () => {
           >
             <div class="cand-head">
               <div class="cand-info">
-                <el-tag size="small" :type="idx === 0 ? 'success' : 'primary'" effect="dark">
+                <span class="top-badge" :class="idx === 0 ? 'is-gold' : 'is-primary'">
                   TOP {{ idx + 1 }}
-                </el-tag>
+                </span>
                 <span class="cand-name">{{ cand.staffName }}</span>
                 <span class="sub-text">{{ cand.jobTitle }}</span>
               </div>
-              <div class="cand-score">{{ Number(cand.recommendScore).toFixed(2) }} 分</div>
+              <div class="cand-score num-tabular">{{ Number(cand.recommendScore).toFixed(2) }} 分</div>
             </div>
 
             <div class="cand-meta">
@@ -776,9 +817,17 @@ onMounted(async () => {
               <span>当日已接：{{ cand.todayOrderCount }} 单</span>
             </div>
 
-            <div class="cand-reasons">
-              <div v-for="reason in cand.matchReasons" :key="reason" class="reason-pill">
-                {{ reason }}
+            <div class="cand-reason-bars">
+              <div
+                v-for="(bar, bIdx) in cand.matchReasons.map(parseReasonBar)"
+                :key="bIdx"
+                class="reason-bar-row"
+              >
+                <span class="reason-bar-label" :title="bar.label">{{ bar.label }}</span>
+                <div class="reason-bar-track">
+                  <div class="reason-bar-fill" :style="{ width: `${bar.percent}%` }" />
+                </div>
+                <span v-if="bar.scoreText" class="reason-bar-score num-tabular">{{ bar.scoreText }}</span>
               </div>
             </div>
 
@@ -857,6 +906,92 @@ onMounted(async () => {
 }
 
 .amount-text {
+  font-weight: 600;
+  color: var(--yilin-text-primary);
+}
+
+.appt-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.action-links {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+:deep(.order-detail-drawer .el-drawer__header) {
+  margin-bottom: 10px;
+}
+
+.clean-descriptions :deep(.el-descriptions__label) {
+  color: var(--yilin-text-muted);
+  font-weight: 500;
+}
+
+.clean-descriptions :deep(.el-descriptions__content) {
+  color: var(--yilin-text-primary);
+}
+
+.top-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+.top-badge.is-gold {
+  background-color: #fef3c7;
+  color: #b45309;
+  border: 1px solid #fcd34d;
+}
+
+.top-badge.is-primary {
+  background-color: var(--el-color-primary-light-9);
+  color: var(--el-color-primary);
+  border: 1px solid var(--el-color-primary-light-7);
+}
+
+.cand-reason-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.reason-bar-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) 1fr auto;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--yilin-font-xs);
+}
+
+.reason-bar-label {
+  color: var(--yilin-text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.reason-bar-track {
+  height: 6px;
+  border-radius: 999px;
+  background-color: #f1f5f9;
+  overflow: hidden;
+}
+
+.reason-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background-color: var(--el-color-primary);
+}
+
+.reason-bar-score {
   font-weight: 600;
   color: var(--el-color-primary);
 }

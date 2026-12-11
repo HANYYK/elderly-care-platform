@@ -5,9 +5,12 @@ import { Check, Close, Delete, Refresh, Search } from '@element-plus/icons-vue';
 import PageContainer from '@/components/PageContainer.vue';
 import FilterCard from '@/components/FilterCard.vue';
 import DataTableCard from '@/components/DataTableCard.vue';
+import StatusDot from '@/components/StatusDot.vue';
 import {
   BindStatusLabelMap,
+  BindStatusToneMap,
   FamilyRelationTypeLabelMap,
+  formatDateTime,
   RoleCode,
   type CommunityInfo,
   type FamilyRelationVO,
@@ -44,11 +47,8 @@ const reviewForm = reactive({
   reviewRemark: '',
 });
 
-function statusTagType(status: string): 'warning' | 'success' | 'danger' | 'info' {
-  if (status === 'PENDING') return 'warning';
-  if (status === 'APPROVED') return 'success';
-  if (status === 'REJECTED') return 'danger';
-  return 'info';
+function statusTone(status: string) {
+  return BindStatusToneMap[status] ?? 'info';
 }
 
 async function loadCommunities() {
@@ -141,7 +141,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <PageContainer>
+  <PageContainer title="家属绑定审核" description="核验并审核家属与社区老人的亲属绑定申请，管理代约与照护权限">
     <FilterCard>
       <el-input
         v-model="query.keyword"
@@ -186,8 +186,10 @@ onMounted(async () => {
         />
       </el-select>
 
-      <el-button type="primary" :icon="Search" @click="handleSearch">查询</el-button>
-      <el-button :icon="Refresh" @click="handleReset">重置</el-button>
+      <template #actions>
+        <el-button type="primary" :icon="Search" @click="handleSearch">查询</el-button>
+        <el-button :icon="Refresh" @click="handleReset">重置</el-button>
+      </template>
     </FilterCard>
 
     <DataTableCard
@@ -199,42 +201,41 @@ onMounted(async () => {
       @update:page-num="fetchBindings"
       @update:page-size="handleSearch"
     >
-        <el-table-column label="老人信息" min-width="150">
+        <el-table-column label="老人信息" min-width="150" show-overflow-tooltip>
           <template #default="{ row }">
             <div class="bold-text">{{ row.elderName }}</div>
-            <div class="sub-text">{{ row.elderCode }}</div>
+            <div class="sub-text mono-code">{{ row.elderCode }}</div>
           </template>
         </el-table-column>
 
-        <el-table-column prop="communityName" label="所属社区" min-width="130" />
+        <el-table-column prop="communityName" label="所属社区" min-width="130" show-overflow-tooltip />
 
-        <el-table-column label="申请家属" min-width="145">
+        <el-table-column label="申请家属" min-width="145" show-overflow-tooltip>
           <template #default="{ row }">
             <div class="bold-text">{{ row.familyName }}</div>
-            <div class="sub-text">{{ row.familyPhone || '-' }}</div>
+            <div class="sub-text num-tabular">{{ row.familyPhone || '-' }}</div>
           </template>
         </el-table-column>
 
-        <el-table-column label="亲属关系" width="110" align="center">
+        <el-table-column label="亲属关系" width="100" align="center">
           <template #default="{ row }">
-            <el-tag size="small" effect="plain">
-              {{ FamilyRelationTypeLabelMap[row.relationType] ?? row.relationType }}
-            </el-tag>
+            {{ FamilyRelationTypeLabelMap[row.relationType] ?? row.relationType }}
           </template>
         </el-table-column>
 
-        <el-table-column label="第一联系人" width="105" align="center">
+        <el-table-column label="第一联系人" width="100" align="center">
           <template #default="{ row }">
-            <el-tag v-if="row.isPrimary === 1" type="success" size="small">是</el-tag>
+            <span v-if="row.isPrimary === 1" class="bold-text">是</span>
             <span v-else class="sub-text">否</span>
           </template>
         </el-table-column>
 
-        <el-table-column label="审核状态" width="100" align="center">
+        <el-table-column label="审核状态" min-width="100">
           <template #default="{ row }">
-            <el-tag :type="statusTagType(row.bindStatus)" size="small">
-              {{ BindStatusLabelMap[row.bindStatus] ?? row.bindStatus }}
-            </el-tag>
+            <StatusDot
+              :label="BindStatusLabelMap[row.bindStatus] ?? row.bindStatus"
+              :tone="statusTone(row.bindStatus)"
+            />
           </template>
         </el-table-column>
 
@@ -244,18 +245,22 @@ onMounted(async () => {
               <div>{{ row.reviewRemark || '-' }}</div>
               <div v-if="row.reviewerName" class="sub-text">审核人：{{ row.reviewerName }}</div>
             </template>
-            <span v-else class="sub-text">待社区工作人员核验</span>
+            <span v-else class="sub-text">待社区调度员核验</span>
           </template>
         </el-table-column>
 
-        <el-table-column prop="createTime" label="申请时间" width="160" />
+        <el-table-column label="申请时间" min-width="150" show-overflow-tooltip>
+          <template #default="{ row }">
+            <span class="num-tabular">{{ formatDateTime(row.createTime) }}</span>
+          </template>
+        </el-table-column>
 
-        <el-table-column label="操作" width="165" fixed="right">
+        <el-table-column label="操作" width="150" fixed="right">
           <template #default="{ row }">
             <template v-if="row.bindStatus === 'PENDING'">
               <el-button
                 link
-                type="success"
+                type="primary"
                 :icon="Check"
                 @click="openReviewDialog(row, true)"
               >
@@ -263,7 +268,7 @@ onMounted(async () => {
               </el-button>
               <el-button
                 link
-                type="danger"
+                type="primary"
                 :icon="Close"
                 @click="openReviewDialog(row, false)"
               >

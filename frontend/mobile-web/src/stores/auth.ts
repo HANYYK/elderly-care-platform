@@ -24,11 +24,13 @@ export const useMobileAuthStore = defineStore('mobileAuth', () => {
   }
 
   const isAdmin = computed(() => hasRole(RoleCode.ADMIN));
-  const isStaff = computed(() => !isAdmin.value && hasRole(RoleCode.STAFF));
+  const isDispatcher = computed(() => hasRole(RoleCode.DISPATCHER));
+  const isPortalManager = computed(() => isAdmin.value || isDispatcher.value);
+  const isWorker = computed(() => !isPortalManager.value && hasRole(RoleCode.WORKER));
   const isElderOrFamily = computed(
-    () => !isAdmin.value && (hasRole(RoleCode.ELDER) || hasRole(RoleCode.FAMILY)),
+    () => !isPortalManager.value && (hasRole(RoleCode.ELDER) || hasRole(RoleCode.FAMILY)),
   );
-  const defaultRoutePath = computed(() => (isStaff.value ? '/staff/tasks' : '/home'));
+  const defaultRoutePath = computed(() => (isWorker.value ? '/staff/tasks' : '/home'));
 
   function clearSession(): void {
     token.value = '';
@@ -80,7 +82,9 @@ export const useMobileAuthStore = defineStore('mobileAuth', () => {
     largeText,
     isAuthenticated,
     isAdmin,
-    isStaff,
+    isDispatcher,
+    isPortalManager,
+    isWorker,
     isElderOrFamily,
     defaultRoutePath,
     hasRole,

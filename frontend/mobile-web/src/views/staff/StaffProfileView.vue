@@ -22,7 +22,7 @@ const monthCompletedCount = ref(0);
 
 const user = computed(() => authStore.user);
 const displayName = computed(
-  () => staffProfile.value?.staffName || user.value?.realName || user.value?.username || '社区服务人员',
+  () => staffProfile.value?.staffName || user.value?.realName || user.value?.username || '上门服务人员',
 );
 const ratingText = computed(() => {
   if (staffProfile.value?.avgRating !== null && staffProfile.value?.avgRating !== undefined) {
@@ -114,7 +114,7 @@ onMounted(loadProfile);
             {{
               staffProfile
                 ? StaffServiceStatusLabelMap[staffProfile.serviceStatus] ?? staffProfile.serviceStatus
-                : RoleLabelMap.STAFF
+                : RoleLabelMap.WORKER
             }}
           </van-tag>
         </div>
@@ -133,7 +133,7 @@ onMounted(loadProfile);
       </section>
 
       <section class="elder-card info-card">
-        <h3 class="card-heading">工作档案信息</h3>
+        <h3 class="elder-section-heading card-heading">工作档案信息</h3>
         <div class="kv-row">
           <span class="kv-key">姓名</span>
           <span class="kv-val strong">{{ displayName }}</span>
@@ -144,7 +144,7 @@ onMounted(loadProfile);
         </div>
         <div class="kv-row">
           <span class="kv-key">岗位</span>
-          <span class="kv-val">{{ staffProfile?.jobTitle || '社区工作人员' }}</span>
+          <span class="kv-val">{{ staffProfile?.jobTitle || '上门服务人员' }}</span>
         </div>
         <div class="kv-row">
           <span class="kv-key">联系电话</span>
@@ -187,7 +187,7 @@ onMounted(loadProfile);
 .hero-card {
   padding: 1.25rem;
   border-radius: 16px;
-  background: linear-gradient(145deg, #0f766e 0%, #115e59 100%);
+  background: var(--elder-hero-gradient);
   color: #ffffff;
   display: flex;
   flex-direction: column;
@@ -234,7 +234,7 @@ onMounted(loadProfile);
 }
 
 .kpi-label {
-  font-size: 0.85rem;
+  font-size: var(--elder-scale-small);
   color: rgba(255, 255, 255, 0.86);
 }
 
@@ -252,9 +252,6 @@ onMounted(loadProfile);
 
 .card-heading {
   margin: 0 0 0.2rem;
-  font-size: var(--elder-scale-title);
-  font-weight: 700;
-  color: var(--elder-text-primary);
 }
 
 .kv-row {

@@ -169,16 +169,25 @@ class OrderIntegrationTest {
 
     @Test
     @Transactional
-    @DisplayName("3. COMPLETED订单取消返回409；staff02查询仅见社区2订单且越权查社区1订单返回403")
+    @DisplayName("3. COMPLETED订单取消返回409(elder01)、ADMIN取消返回403；staff02查询仅见社区2订单且越权查社区1订单返回403")
     void cancelCompletedReturnsConflictAndStaffCommunityIsolationHolds() throws Exception {
         String adminToken = loginAndGetToken("admin", "Yilin@2026");
+        String elder01Token = loginAndGetToken("elder01", "Yilin@2026");
         String staff02Token = loginAndGetToken("staff02", "Yilin@2026");
 
-        // 事务内将订单 id=2 状态置为 COMPLETED，验证取消拦截 409
+        // ADMIN 已被收回 order:cancel 权限 -> 403
+        mockMvc.perform(post("/api/v1/orders/2/cancel")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("cancelReason", "管理员无权取消订单"))))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(403));
+
+        // 事务内将订单 id=2 状态置为 COMPLETED，使用 elder01 验证取消拦截 409
         jdbcTemplate.update("UPDATE service_order SET order_status = 'COMPLETED' WHERE id = 2");
 
         mockMvc.perform(post("/api/v1/orders/2/cancel")
-                        .header("Authorization", "Bearer " + adminToken)
+                        .header("Authorization", "Bearer " + elder01Token)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("cancelReason", "测试取消已完成订单"))))
                 .andExpect(status().isConflict())

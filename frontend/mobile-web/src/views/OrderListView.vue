@@ -58,11 +58,6 @@ async function fetchOrders() {
   }
 }
 
-function selectStatus(code: string) {
-  activeStatus.value = code;
-  fetchOrders();
-}
-
 function openCancelModal(order: OrderVO) {
   cancelingOrder.value = order;
   cancelReason.value = '';
@@ -93,31 +88,42 @@ onMounted(fetchOrders);
 
 <template>
   <div class="orders-page">
-    <section class="elder-card top-panel">
-      <div class="top-header">
-        <span class="top-tip">查看预约进度或取消待处理订单</span>
-        <van-button type="primary" size="small" round @click="router.push('/booking')">
-          我要预约
-        </van-button>
-      </div>
-
-      <div class="status-chips" role="group" aria-label="订单状态筛选">
-        <button
-          v-for="tab in STATUS_TABS"
-          :key="tab.code"
-          type="button"
-          class="chip-btn touch-target"
-          :class="{ 'is-active': activeStatus === tab.code }"
-          @click="selectStatus(tab.code)"
-        >
-          {{ tab.label }}
-        </button>
-      </div>
+    <section class="top-bar">
+      <span class="top-tip">查看预约进度或管理订单</span>
+      <van-button type="primary" size="small" round @click="router.push('/booking')">
+        我要预约
+      </van-button>
     </section>
+
+    <van-tabs
+      v-model:active="activeStatus"
+      sticky
+      offset-top="54"
+      shrink
+      color="#0f766e"
+      title-active-color="#0f766e"
+      class="order-tabs"
+      @change="fetchOrders"
+    >
+      <van-tab
+        v-for="tab in STATUS_TABS"
+        :key="tab.code"
+        :name="tab.code"
+        :title="tab.label"
+      />
+    </van-tabs>
 
     <van-skeleton title :row="5" :loading="loading">
       <div v-if="orders.length === 0" class="elder-card empty-box">
-        <p class="empty-title">暂无服务订单</p>
+        <van-empty description="暂无服务订单">
+          <template #image>
+            <svg viewBox="0 0 120 100" width="96" height="80" fill="none" aria-hidden="true">
+              <circle cx="60" cy="50" r="38" fill="#e7f1f0" />
+              <rect x="38" y="28" width="44" height="48" rx="6" fill="#ffffff" stroke="#0f766e" stroke-width="2.5" />
+              <path d="M47 44H73M47 54H68M47 64H62" stroke="#0f766e" stroke-width="2.5" stroke-linecap="round" />
+            </svg>
+          </template>
+        </van-empty>
         <van-button type="primary" round @click="router.push('/booking')">
           立即预约社区服务
         </van-button>
@@ -130,18 +136,17 @@ onMounted(fetchOrders);
           class="elder-card order-card"
         >
           <div class="card-head" @click="router.push(`/orders/${order.id}`)">
-            <span class="order-no">{{ order.orderNo }}</span>
+            <h2 class="service-name">{{ order.serviceItemName }}</h2>
             <van-tag :type="statusTagType(order.orderStatus)" size="large">
               {{ OrderStatusLabelMap[order.orderStatus] ?? order.orderStatus }}
             </van-tag>
           </div>
 
           <div class="card-body" @click="router.push(`/orders/${order.id}`)">
-            <div class="service-row">
-              <h2 class="service-name">{{ order.serviceItemName }}</h2>
+            <div class="price-row">
+              <span class="meta-line">服务对象：{{ order.elderName }}（{{ order.communityName }}）</span>
               <span class="order-amount">¥{{ Number(order.totalAmount).toFixed(2) }}</span>
             </div>
-            <p class="meta-line">服务对象：{{ order.elderName }}（{{ order.communityName }}）</p>
             <p class="meta-line">
               预约时间：{{ order.appointmentDate }} ·
               {{ ShiftSlotLabelMap[order.appointmentSlot] ?? order.appointmentSlot }}
@@ -149,26 +154,27 @@ onMounted(fetchOrders);
             <p class="meta-line">服务地址：{{ order.serviceAddress }}</p>
           </div>
 
-          <div class="card-actions">
-            <van-button
-              plain
-              type="primary"
-              round
-              class="action-btn"
-              @click="router.push(`/orders/${order.id}`)"
-            >
-              查看详情
-            </van-button>
-            <van-button
-              v-if="canCancel(order.orderStatus)"
-              plain
-              type="danger"
-              round
-              class="action-btn"
-              @click="openCancelModal(order)"
-            >
-              取消预约
-            </van-button>
+          <div class="card-footer">
+            <span class="order-no">订单号：{{ order.orderNo }}</span>
+            <div class="footer-actions">
+              <button
+                v-if="canCancel(order.orderStatus)"
+                type="button"
+                class="cancel-link-btn touch-target"
+                @click="openCancelModal(order)"
+              >
+                取消预约
+              </button>
+              <van-button
+                plain
+                type="primary"
+                size="small"
+                round
+                @click="router.push(`/orders/${order.id}`)"
+              >
+                查看详情
+              </van-button>
+            </div>
           </div>
         </article>
       </div>
@@ -206,20 +212,15 @@ onMounted(fetchOrders);
 .orders-page {
   display: flex;
   flex-direction: column;
-  gap: 0.9rem;
+  gap: 0.85rem;
 }
 
-.top-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-}
-
-.top-header {
+.top-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
+  padding: 0 0.15rem;
 }
 
 .top-tip {
@@ -228,27 +229,10 @@ onMounted(fetchOrders);
   color: var(--elder-text-secondary);
 }
 
-.status-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-}
-
-.chip-btn {
-  padding: 0.4rem 0.85rem;
-  border-radius: 999px;
-  border: 1.5px solid var(--elder-border);
-  background: #ffffff;
-  color: var(--elder-text-secondary);
-  font-size: 0.95rem;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.chip-btn.is-active {
-  border-color: var(--elder-brand);
-  background: var(--elder-brand);
-  color: #ffffff;
+.order-tabs {
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
 }
 
 .order-cards {
@@ -260,7 +244,7 @@ onMounted(fetchOrders);
 .order-card {
   display: flex;
   flex-direction: column;
-  gap: 0.65rem;
+  gap: 0.6rem;
 }
 
 .card-head {
@@ -268,20 +252,7 @@ onMounted(fetchOrders);
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
-  padding-bottom: 0.5rem;
-  border-bottom: 1px dashed var(--elder-border);
-}
-
-.order-no {
-  font-size: 0.9rem;
-  color: var(--elder-text-muted);
-}
-
-.service-row {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 0.5rem;
+  cursor: pointer;
 }
 
 .service-name {
@@ -291,41 +262,73 @@ onMounted(fetchOrders);
   color: var(--elder-text-primary);
 }
 
+.card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  cursor: pointer;
+}
+
+.price-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
 .order-amount {
   font-size: var(--elder-scale-title);
   font-weight: 800;
   color: var(--elder-brand);
+  flex-shrink: 0;
 }
 
 .meta-line {
-  margin: 0.3rem 0 0;
+  margin: 0;
   font-size: var(--elder-scale-body);
   color: var(--elder-text-secondary);
 }
 
-.card-actions {
+.card-footer {
   display: flex;
-  gap: 0.65rem;
-  margin-top: 0.25rem;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding-top: 0.55rem;
+  border-top: 1px solid #f1f5f9;
 }
 
-.action-btn {
-  flex: 1;
+.order-no {
+  font-size: var(--elder-scale-small);
+  color: var(--elder-text-muted);
+  word-break: break-all;
+}
+
+.footer-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  flex-shrink: 0;
+}
+
+.cancel-link-btn {
+  border: none;
+  background: transparent;
+  padding: 0 0.35rem;
+  color: var(--elder-text-muted);
+  font-size: var(--elder-scale-small);
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
 }
 
 .empty-box {
   text-align: center;
-  padding: 2rem 1rem;
+  padding: 1.5rem 1rem 2rem;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 0.85rem;
-}
-
-.empty-title {
-  margin: 0;
-  font-size: var(--elder-scale-title);
-  font-weight: 700;
+  gap: 0.75rem;
 }
 
 .cancel-sheet {
@@ -343,7 +346,7 @@ onMounted(fetchOrders);
 
 .sheet-sub {
   margin: 0;
-  font-size: 0.95rem;
+  font-size: var(--elder-scale-small);
   color: var(--elder-text-muted);
 }
 

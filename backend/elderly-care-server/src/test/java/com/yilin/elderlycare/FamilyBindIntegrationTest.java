@@ -139,7 +139,7 @@ class FamilyBindIntegrationTest {
 
     @Test
     @Transactional
-    @DisplayName("2. 驳回未填备注返回 400；跨社区 STAFF 审核返回 403；重复审核返回 409")
+    @DisplayName("2. 驳回未填备注返回 400；跨社区 DISPATCHER 审核返回 403；重复审核返回 409")
     void rejectValidationAndCrossCommunityBoundary() throws Exception {
         String adminToken = loginAndGetToken("admin", "Yilin@2026");
         String staff01Token = loginAndGetToken("staff01", "Yilin@2026");

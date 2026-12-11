@@ -51,9 +51,9 @@ class ScheduledTaskIntegrationTest {
 
     @Test
     @Transactional
-    @DisplayName("1. 审核超时 25h 订单触发社区 STAFF 通知且不改订单状态，重复执行当日幂等")
+    @DisplayName("1. 审核超时 25h 订单仅触发社区 DISPATCHER 通知（不通知 WORKER）且不改订单状态，重复执行当日幂等")
     void reviewTimeoutScanShouldNotifyOnceIdempotentlyWithoutChangingOrderStatus() {
-        // 在社区 2（仅有 staff02 user_id=3 一名 STAFF）构造一条 25 小时前提交的待审核订单
+        // 在社区 2（仅有 staff02 user_id=3 一名 DISPATCHER）构造一条 25 小时前提交的待审核订单
         ServiceOrder overdueOrder = new ServiceOrder();
         overdueOrder.setOrderNo("ORD_SCHED_REV_25H");
         overdueOrder.setCommunityId(2L);
@@ -69,12 +69,28 @@ class ScheduledTaskIntegrationTest {
         overdueOrder.setVersion(0);
         serviceOrderMapper.insert(overdueOrder);
 
+        // 同时在社区 1（有 DISPATCHER staff01=2 与 WORKER worker01=7/worker02=8）构造一条 25 小时前待审核订单
+        ServiceOrder comm1Overdue = new ServiceOrder();
+        comm1Overdue.setOrderNo("ORD_SCHED_REV_C1_25H");
+        comm1Overdue.setCommunityId(1L);
+        comm1Overdue.setElderId(1L);
+        comm1Overdue.setRequesterUserId(4L);
+        comm1Overdue.setServiceItemId(1L);
+        comm1Overdue.setAppointmentDate(LocalDate.now().plusDays(1));
+        comm1Overdue.setAppointmentSlot("MORNING");
+        comm1Overdue.setServiceAddress("阳光花园1号楼101室");
+        comm1Overdue.setContactPhone("13800000004");
+        comm1Overdue.setTotalAmount(new BigDecimal("25.00"));
+        comm1Overdue.setOrderStatus(OrderStatus.PENDING_REVIEW.name());
+        comm1Overdue.setVersion(0);
+        serviceOrderMapper.insert(comm1Overdue);
+
         // 回拨 create_time 为 25 小时前（避开自动填充时间戳）
         jdbcTemplate.update(
-                "UPDATE service_order SET create_time = ? WHERE id = ?",
-                LocalDateTime.now().minusHours(25), overdueOrder.getId());
+                "UPDATE service_order SET create_time = ? WHERE id IN (?, ?)",
+                LocalDateTime.now().minusHours(25), overdueOrder.getId(), comm1Overdue.getId());
 
-        // 第一次扫描 → 社区 2 STAFF(staff02, user_id=3) 收到 1 条通知
+        // 第一次扫描 → 社区 2 DISPATCHER(staff02, user_id=3) 收到 1 条通知；社区 1 仅 staff01(user_id=2) 收到，worker01/02 不收
         scheduledTask.reviewTimeoutScan();
 
         long firstCount = sysNotificationMapper.selectCount(
@@ -83,7 +99,20 @@ class ScheduledTaskIntegrationTest {
                         .eq(SysNotification::getBizId, overdueOrder.getId())
                         .eq(SysNotification::getNotifyType, "ORDER")
                         .eq(SysNotification::getTitle, OrderTimeoutScheduledTask.REVIEW_TIMEOUT_TITLE));
-        assertEquals(1L, firstCount, "社区 STAFF 应收到 1 条审核超时提醒");
+        assertEquals(1L, firstCount, "社区 DISPATCHER(staff02) 应收到 1 条审核超时提醒");
+
+        long comm1DispatcherCount = sysNotificationMapper.selectCount(
+                new LambdaQueryWrapper<SysNotification>()
+                        .eq(SysNotification::getReceiverUserId, 2L)
+                        .eq(SysNotification::getBizId, comm1Overdue.getId())
+                        .eq(SysNotification::getTitle, OrderTimeoutScheduledTask.REVIEW_TIMEOUT_TITLE));
+        assertEquals(1L, comm1DispatcherCount, "社区 1 DISPATCHER(staff01) 应收到 1 条审核超时提醒");
+
+        long comm1WorkerCount = sysNotificationMapper.selectCount(
+                new LambdaQueryWrapper<SysNotification>()
+                        .in(SysNotification::getReceiverUserId, 7L, 8L)
+                        .eq(SysNotification::getBizId, comm1Overdue.getId()));
+        assertEquals(0L, comm1WorkerCount, "WORKER(worker01/worker02) 不应收到审核超时提醒");
 
         // 订单状态绝不自动修改
         ServiceOrder reloaded = serviceOrderMapper.selectById(overdueOrder.getId());

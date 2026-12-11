@@ -51,10 +51,11 @@ VALUES
 INSERT INTO `sys_role`
 (`id`, `role_code`, `role_name`, `data_scope`, `description`, `is_builtin`, `status`)
 VALUES
-(1, 'ADMIN',  '系统管理员',   'ALL',          '平台全局管理员，拥有系统配置与全社区监管权限', 1, 1),
-(2, 'STAFF',  '社区工作人员', 'COMMUNITY',    '社区服务调度管理及上门服务执行人员（按本社区隔离）', 1, 1),
-(3, 'ELDER',  '老年用户',     'SELF',         '社区老年端用户，仅查看与操作本人关联养老服务', 1, 1),
-(4, 'FAMILY', '家属用户',     'FAMILY_ELDER', '老年人家属端用户，绑定审核通过后可代约与监督', 1, 1);
+(1, 'ADMIN',      '系统管理员',   'ALL',          '平台全局管理员，拥有系统配置与全社区监管权限', 1, 1),
+(2, 'DISPATCHER', '社区调度员',   'COMMUNITY',    '社区订单审核、排班调度、老人与需求评估管理及应急处置人员（按本社区隔离）', 1, 1),
+(3, 'ELDER',      '老年用户',     'SELF',         '社区老年端用户，仅查看与操作本人关联养老服务', 1, 1),
+(4, 'FAMILY',     '家属用户',     'FAMILY_ELDER', '老年人家属端用户，绑定审核通过后可代约与监督', 1, 1),
+(5, 'WORKER',     '上门服务人员', 'SELF',         '上门护理与服务执行人员，仅查看与执行本人接单任务、本人排班及个人通知', 1, 1);
 
 -- -----------------------------------------------------------------------------
 -- 3. 系统权限表 (sys_permission)
@@ -119,14 +120,14 @@ VALUES
 INSERT INTO `sys_user`
 (`id`, `username`, `password_hash`, `real_name`, `phone`, `gender`, `avatar_url`, `community_id`, `user_type`, `status`, `last_login_time`)
 VALUES
-(1, 'admin',    '$2a$10$AU3lY/AbaC0d0cnJm3OeJe.RFfW80Lo6yLZzfvyqH5PQf3UdhDH0C', '平台管理员', '13800000001', 1, NULL, NULL, 'ADMIN',  1, '2026-12-08 09:00:00'),
-(2, 'staff01',  '$2a$10$AU3lY/AbaC0d0cnJm3OeJe.RFfW80Lo6yLZzfvyqH5PQf3UdhDH0C', '陈晨',       '13800000002', 2, NULL, 1,    'STAFF',  1, '2026-12-08 08:45:00'),
-(3, 'staff02',  '$2a$10$AU3lY/AbaC0d0cnJm3OeJe.RFfW80Lo6yLZzfvyqH5PQf3UdhDH0C', '林琳',       '13800000003', 2, NULL, 2,    'STAFF',  1, '2026-12-07 17:30:00'),
-(4, 'elder01',  '$2a$10$AU3lY/AbaC0d0cnJm3OeJe.RFfW80Lo6yLZzfvyqH5PQf3UdhDH0C', '周长青',     '13800000004', 1, NULL, 1,    'ELDER',  1, '2026-12-08 08:20:00'),
-(5, 'elder02',  '$2a$10$AU3lY/AbaC0d0cnJm3OeJe.RFfW80Lo6yLZzfvyqH5PQf3UdhDH0C', '吴秀芳',     '13800000005', 2, NULL, 2,    'ELDER',  1, '2026-12-07 16:10:00'),
-(6, 'family01', '$2a$10$AU3lY/AbaC0d0cnJm3OeJe.RFfW80Lo6yLZzfvyqH5PQf3UdhDH0C', '周子轩',     '13800000006', 1, NULL, 1,    'FAMILY', 1, '2026-12-08 09:15:00'),
-(7, 'worker01', '$2a$10$AU3lY/AbaC0d0cnJm3OeJe.RFfW80Lo6yLZzfvyqH5PQf3UdhDH0C', '赵春梅',     '13800000007', 2, NULL, 1,    'STAFF',  1, '2026-12-08 08:50:00'),
-(8, 'worker02', '$2a$10$AU3lY/AbaC0d0cnJm3OeJe.RFfW80Lo6yLZzfvyqH5PQf3UdhDH0C', '孙建华',     '13800000008', 1, NULL, 1,    'STAFF',  1, '2026-12-08 08:55:00');
+(1, 'admin',    '$2a$10$AU3lY/AbaC0d0cnJm3OeJe.RFfW80Lo6yLZzfvyqH5PQf3UdhDH0C', '平台管理员', '13800000001', 1, NULL, NULL, 'ADMIN',      1, '2026-12-08 09:00:00'),
+(2, 'staff01',  '$2a$10$AU3lY/AbaC0d0cnJm3OeJe.RFfW80Lo6yLZzfvyqH5PQf3UdhDH0C', '陈晨',       '13800000002', 2, NULL, 1,    'DISPATCHER', 1, '2026-12-08 08:45:00'),
+(3, 'staff02',  '$2a$10$AU3lY/AbaC0d0cnJm3OeJe.RFfW80Lo6yLZzfvyqH5PQf3UdhDH0C', '林琳',       '13800000003', 2, NULL, 2,    'DISPATCHER', 1, '2026-12-07 17:30:00'),
+(4, 'elder01',  '$2a$10$AU3lY/AbaC0d0cnJm3OeJe.RFfW80Lo6yLZzfvyqH5PQf3UdhDH0C', '周长青',     '13800000004', 1, NULL, 1,    'ELDER',      1, '2026-12-08 08:20:00'),
+(5, 'elder02',  '$2a$10$AU3lY/AbaC0d0cnJm3OeJe.RFfW80Lo6yLZzfvyqH5PQf3UdhDH0C', '吴秀芳',     '13800000005', 2, NULL, 2,    'ELDER',      1, '2026-12-07 16:10:00'),
+(6, 'family01', '$2a$10$AU3lY/AbaC0d0cnJm3OeJe.RFfW80Lo6yLZzfvyqH5PQf3UdhDH0C', '周子轩',     '13800000006', 1, NULL, 1,    'FAMILY',     1, '2026-12-08 09:15:00'),
+(7, 'worker01', '$2a$10$AU3lY/AbaC0d0cnJm3OeJe.RFfW80Lo6yLZzfvyqH5PQf3UdhDH0C', '赵春梅',     '13800000007', 2, NULL, 1,    'WORKER',     1, '2026-12-08 08:50:00'),
+(8, 'worker02', '$2a$10$AU3lY/AbaC0d0cnJm3OeJe.RFfW80Lo6yLZzfvyqH5PQf3UdhDH0C', '孙建华',     '13800000008', 1, NULL, 1,    'WORKER',     1, '2026-12-08 08:55:00');
 
 -- -----------------------------------------------------------------------------
 -- 5. 用户-角色关联表 (sys_user_role)
@@ -138,37 +139,44 @@ INSERT INTO `sys_user_role` (`user_id`, `role_id`) VALUES
 (4, 3),
 (5, 3),
 (6, 4),
-(7, 2),
-(8, 2);
+(7, 5),
+(8, 5);
 
 -- -----------------------------------------------------------------------------
 -- 6. 角色-权限关联表 (sys_role_permission)
 -- -----------------------------------------------------------------------------
--- ADMIN(1)：全量权限
+-- ADMIN(1)：平台治理与全社区业务监管（不含一线接单执行与居民侧发起操作，共 34 项）
 INSERT INTO `sys_role_permission` (`role_id`, `permission_id`)
-SELECT 1, `id` FROM `sys_permission`;
+SELECT 1, `id` FROM `sys_permission`
+WHERE `id` NOT IN (203, 402, 403, 406, 407, 408, 501);
 
--- STAFF(2)：看板 + 老人与家属业务 + 服务与排班 + 订单调度与执行 + 应急处置 + 通知 + 统计（不含系统账号角色写权限）
+-- DISPATCHER(2)：看板 + 老人与家属业务 + 服务与排班 + 订单审核/派单/代约/代确认 + 应急处置 + 通知 + 统计（不含 order:execute，共 25 项）
 INSERT INTO `sys_role_permission` (`role_id`, `permission_id`) VALUES
 (2, 100),
 (2, 200), (2, 201), (2, 202), (2, 204), (2, 205), (2, 206),
 (2, 300), (2, 301), (2, 302), (2, 303), (2, 304), (2, 305), (2, 306),
-(2, 400), (2, 401), (2, 402), (2, 403), (2, 404), (2, 405), (2, 406),
+(2, 400), (2, 401), (2, 402), (2, 403), (2, 404), (2, 405), (2, 407),
 (2, 500), (2, 502), (2, 503), (2, 504);
 
--- ELDER(3)：本人档案、需求评估查看、服务项目浏览、预约/取消/确认/评价、紧急上报、通知
+-- ELDER(3)：本人档案、需求评估查看、服务项目浏览、预约/取消/确认/评价、紧急上报、通知（共 10 项）
 INSERT INTO `sys_role_permission` (`role_id`, `permission_id`) VALUES
 (3, 201), (3, 205),
 (3, 301),
 (3, 401), (3, 402), (3, 403), (3, 407), (3, 408),
 (3, 501), (3, 503);
 
--- FAMILY(4)：绑定申请与老人档案评估查看、服务项目浏览、代约/取消/确认/评价、紧急上报、通知
+-- FAMILY(4)：绑定申请与老人档案评估查看、服务项目浏览、代约/取消/确认/评价、紧急上报、通知（共 11 项）
 INSERT INTO `sys_role_permission` (`role_id`, `permission_id`) VALUES
 (4, 201), (4, 203), (4, 205),
 (4, 301),
 (4, 401), (4, 402), (4, 403), (4, 407), (4, 408),
 (4, 501), (4, 503);
+
+-- WORKER(5)：本人排班查看、本人接单任务查看、接单与执行、个人通知（共 4 项）
+INSERT INTO `sys_role_permission` (`role_id`, `permission_id`) VALUES
+(5, 305),
+(5, 401), (5, 406),
+(5, 503);
 
 -- -----------------------------------------------------------------------------
 -- 7. 老年人基础信息档案表 (elder_profile) —— 全部使用虚构信息与脱敏证件号

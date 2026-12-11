@@ -216,7 +216,7 @@ class PasswordChangeIntegrationTest {
                 .andExpect(jsonPath("$.data.realName").value("李护工新名"))
                 .andExpect(jsonPath("$.data.phone").value("13912345678"))
                 .andExpect(jsonPath("$.data.username").value("staff02"))
-                .andExpect(jsonPath("$.data.userType").value("STAFF"))
+                .andExpect(jsonPath("$.data.userType").value("DISPATCHER"))
                 .andExpect(jsonPath("$.data.communityId").value(2))
                 .andExpect(jsonPath("$.data.lastLoginTime", notNullValue()))
                 .andReturn();
@@ -231,7 +231,7 @@ class PasswordChangeIntegrationTest {
                 .andExpect(jsonPath("$.data.realName").value("李护工新名"))
                 .andExpect(jsonPath("$.data.phone").value("13912345678"))
                 .andExpect(jsonPath("$.data.username").value("staff02"))
-                .andExpect(jsonPath("$.data.userType").value("STAFF"))
+                .andExpect(jsonPath("$.data.userType").value("DISPATCHER"))
                 .andExpect(jsonPath("$.data.communityId").value(2))
                 .andExpect(jsonPath("$.data.lastLoginTime", notNullValue()))
                 .andReturn();
@@ -246,7 +246,7 @@ class PasswordChangeIntegrationTest {
         assertEquals("staff02", dbRow.get("username"));
         assertEquals("李护工新名", dbRow.get("real_name"));
         assertEquals("13912345678", dbRow.get("phone"));
-        assertEquals("STAFF", dbRow.get("user_type"));
+        assertEquals("DISPATCHER", dbRow.get("user_type"));
         assertEquals(2L, ((Number) dbRow.get("community_id")).longValue());
     }
 

@@ -14,7 +14,6 @@ import com.yilin.elderlycare.module.system.mapper.CommunityInfoMapper;
 import com.yilin.elderlycare.module.system.mapper.SysNotificationMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -24,12 +23,11 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 /**
- * 订单超时自动处理与过期排班清理定时任务（Spring 原生 @Scheduled，全链路幂等）
+ * 订单超时自动处理与过期排班清理定时任务（Spring 原生 @Scheduled，由 SchedulingConfig 控制自动调度开关，全链路幂等）
  */
 @Slf4j
 @Component
 @RequiredArgsConstructor
-@ConditionalOnProperty(prefix = "app.schedule", name = "enabled", havingValue = "true")
 public class OrderTimeoutScheduledTask {
 
     public static final String REVIEW_TIMEOUT_TITLE = "预约待审核超时提醒";
@@ -71,7 +69,7 @@ public class OrderTimeoutScheduledTask {
     }
 
     /**
-     * 任务 1：审核超时提醒（不自动改订单状态，仅同日幂等向本社区 STAFF 发站内通知）
+     * 任务 1：审核超时提醒（不自动改订单状态，仅同日幂等向本社区 DISPATCHER 发站内通知）
      */
     @Transactional(rollbackFor = Exception.class)
     public int reviewTimeoutScan() {

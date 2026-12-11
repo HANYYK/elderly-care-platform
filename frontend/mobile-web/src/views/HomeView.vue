@@ -72,20 +72,21 @@ onMounted(loadHomeData);
 
 <template>
   <div class="home-page">
-    <section class="greeting-card">
+    <section class="elder-card greeting-card">
       <div class="greeting-top">
-        <div>
-          <p class="greeting-hi">您好，{{ user?.realName || user?.username }}</p>
-          <p class="greeting-comm">{{ user?.communityName || '颐邻社区服务中心' }}</p>
+        <div class="greeting-user">
+          <div class="greeting-avatar" aria-hidden="true">
+            {{ (user?.realName || user?.username || '长').slice(0, 1) }}
+          </div>
+          <div>
+            <p class="greeting-hi">您好，{{ user?.realName || user?.username }}</p>
+            <p class="greeting-comm">{{ user?.communityName || '颐邻社区服务中心' }}</p>
+          </div>
         </div>
         <span class="role-badge">{{ roleLabel }}</span>
       </div>
-      <p class="greeting-tip">
-        {{
-          user?.userType === 'FAMILY'
-            ? '您可随时查看社区养老服务项目并关注老人动态'
-            : '今日社区各项居家养老服务正常运行中'
-        }}
+      <p v-if="user?.userType === 'FAMILY'" class="greeting-tip">
+        您可随时查看社区养老服务项目并关注老人动态
       </p>
     </section>
 
@@ -109,20 +110,24 @@ onMounted(loadHomeData);
     <section class="quick-actions" aria-label="快捷入口">
       <button
         type="button"
-        class="action-card primary-action touch-target"
+        class="elder-card action-card primary-action touch-target"
         @click="router.push('/services')"
       >
-        <van-icon name="apps-o" size="28" aria-hidden="true" />
+        <span class="elder-icon-circle" aria-hidden="true">
+          <van-icon name="apps-o" size="22" />
+        </span>
         <span class="action-title">浏览养老服务</span>
         <span class="action-desc">查看助餐、保洁、助浴等项目</span>
       </button>
 
       <button
         type="button"
-        class="action-card urgent-action touch-target"
+        class="elder-card action-card neutral-action touch-target"
         @click="handleEmergencyNotice"
       >
-        <van-icon name="phone-circle-o" size="28" aria-hidden="true" />
+        <span class="elder-icon-circle neutral-icon-circle" aria-hidden="true">
+          <van-icon name="phone-o" size="22" />
+        </span>
         <span class="action-title">社区值班热线</span>
         <span class="action-desc">查看联系电话与 120 急救指引</span>
       </button>
@@ -130,7 +135,7 @@ onMounted(loadHomeData);
 
     <section class="section-block">
       <div class="section-head">
-        <h2 class="section-title">本社区热门服务</h2>
+        <h2 class="elder-section-heading">本社区热门服务</h2>
         <button type="button" class="more-btn touch-target" @click="router.push('/services')">
           查看全部
         </button>
@@ -202,10 +207,8 @@ onMounted(loadHomeData);
 }
 
 .greeting-card {
-  padding: 1.25rem;
-  border-radius: 16px;
-  background: linear-gradient(145deg, #0f766e 0%, #115e59 100%);
-  color: #ffffff;
+  border-left: 4px solid var(--elder-brand);
+  background: linear-gradient(180deg, #ffffff 0%, #f7fcfa 100%);
 }
 
 .greeting-top {
@@ -215,31 +218,55 @@ onMounted(loadHomeData);
   gap: 0.75rem;
 }
 
+.greeting-user {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.greeting-avatar {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--elder-brand-soft);
+  color: var(--elder-brand);
+  font-size: var(--elder-scale-title);
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
 .greeting-hi {
   margin: 0;
-  font-size: var(--elder-scale-hero);
+  font-size: var(--elder-scale-title);
   font-weight: 700;
+  color: var(--elder-text-primary);
 }
 
 .greeting-comm {
-  margin: 0.25rem 0 0;
-  font-size: var(--elder-scale-body);
-  color: rgba(255, 255, 255, 0.9);
+  margin: 0.2rem 0 0;
+  font-size: var(--elder-scale-small);
+  color: var(--elder-text-secondary);
 }
 
 .role-badge {
   padding: 0.25rem 0.75rem;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.2);
-  font-size: 0.92rem;
+  background: var(--elder-brand-soft);
+  color: var(--elder-brand);
+  font-size: var(--elder-scale-small);
   font-weight: 600;
   flex-shrink: 0;
 }
 
 .greeting-tip {
-  margin: 0.85rem 0 0;
-  font-size: var(--elder-scale-body);
-  color: rgba(255, 255, 255, 0.92);
+  margin: 0.75rem 0 0;
+  padding-top: 0.65rem;
+  border-top: 1px solid #e2e8f0;
+  font-size: var(--elder-scale-small);
+  color: var(--elder-text-secondary);
 }
 
 .emergency-hero-wrap {
@@ -248,10 +275,10 @@ onMounted(loadHomeData);
 
 .emergency-hero-btn {
   width: 100%;
-  min-height: 92px;
-  padding: 1rem 1.15rem;
+  min-height: 120px;
+  padding: 1.15rem;
   border-radius: 16px;
-  border: 2px solid #b91c1c;
+  border: none;
   background: linear-gradient(135deg, #dc2626 0%, #b91c1c 100%);
   color: #ffffff;
   display: flex;
@@ -259,7 +286,7 @@ onMounted(loadHomeData);
   gap: 0.9rem;
   text-align: left;
   cursor: pointer;
-  box-shadow: 0 6px 16px rgba(185, 28, 28, 0.24);
+  box-shadow: 0 8px 20px rgba(185, 28, 28, 0.24);
 }
 
 .emergency-hero-btn:active {
@@ -267,8 +294,8 @@ onMounted(loadHomeData);
 }
 
 .emergency-hero-icon {
-  width: 54px;
-  height: 54px;
+  width: 56px;
+  height: 56px;
   border-radius: 50%;
   background: rgba(255, 255, 255, 0.2);
   display: flex;
@@ -281,17 +308,17 @@ onMounted(loadHomeData);
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 0.25rem;
+  gap: 0.3rem;
 }
 
 .emergency-hero-title {
-  font-size: 1.32rem;
+  font-size: var(--elder-scale-title);
   font-weight: 800;
   letter-spacing: 0.02em;
 }
 
 .emergency-hero-desc {
-  font-size: 0.96rem;
+  font-size: var(--elder-scale-small);
   color: rgba(255, 255, 255, 0.92);
 }
 
@@ -302,37 +329,28 @@ onMounted(loadHomeData);
 }
 
 .action-card {
-  padding: 1rem 0.85rem;
-  border-radius: 14px;
-  border: 1.5px solid transparent;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   text-align: left;
-  gap: 0.35rem;
+  gap: 0.45rem;
   cursor: pointer;
 }
 
-.primary-action {
-  background-color: var(--elder-brand-soft);
-  border-color: #99f6e4;
-  color: var(--elder-brand);
-}
-
-.urgent-action {
-  background-color: var(--elder-urgent-soft);
-  border-color: #fecaca;
-  color: var(--elder-urgent);
+.neutral-icon-circle {
+  background-color: #f1f5f9;
+  color: var(--elder-text-secondary);
 }
 
 .action-title {
-  font-size: var(--elder-scale-title);
+  font-size: var(--elder-scale-body);
   font-weight: 700;
+  color: var(--elder-text-primary);
 }
 
 .action-desc {
-  font-size: 0.94rem;
-  color: var(--elder-text-secondary);
+  font-size: var(--elder-scale-small);
+  color: var(--elder-text-muted);
 }
 
 .section-block {
@@ -347,14 +365,8 @@ onMounted(loadHomeData);
   justify-content: space-between;
 }
 
-.section-title {
-  margin: 0;
-  font-size: var(--elder-scale-title);
-  font-weight: 700;
-}
-
 .more-btn {
-  padding: 0.25rem 0.65rem;
+  padding: 0.25rem 0.5rem;
   border: none;
   background: transparent;
   color: var(--elder-brand);
@@ -404,7 +416,7 @@ onMounted(loadHomeData);
 }
 
 .item-duration {
-  font-size: 0.95rem;
+  font-size: var(--elder-scale-small);
   color: var(--elder-text-muted);
 }
 

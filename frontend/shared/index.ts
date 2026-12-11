@@ -8,3 +8,4 @@ export * from './types/service';
 export * from './types/staff';
 export * from './types/system';
 export * from './constants/enums';
+export * from './utils/format';

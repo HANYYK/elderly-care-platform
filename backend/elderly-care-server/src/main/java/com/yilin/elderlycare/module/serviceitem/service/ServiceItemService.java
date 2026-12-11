@@ -195,7 +195,7 @@ public class ServiceItemService {
         }
         if (!isAdmin(loginUser)) {
             Long staffCommunityId = requireStaffCommunityId(loginUser);
-            // STAFF 不可修改通用项目（community_id 为空）或其他社区项目
+            // DISPATCHER 不可修改通用项目（community_id 为空）或其他社区项目
             if (entity.getCommunityId() == null || !Objects.equals(entity.getCommunityId(), staffCommunityId)) {
                 throw new BusinessException(ResultCode.FORBIDDEN, "无权操作其他社区数据");
             }

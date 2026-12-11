@@ -22,8 +22,10 @@
   --elder-text-muted: #6b7280;
   --elder-brand: #0f766e;
   --elder-brand-soft: #ecfdf5;
+  --elder-hero-gradient: linear-gradient(135deg, #0f766e, #115e59);
   --elder-urgent: #dc2626;
   --elder-urgent-soft: #fef2f2;
+  --elder-scale-small: 0.9375rem;
   --elder-scale-body: 1.0625rem;
   --elder-scale-title: 1.25rem;
   --elder-scale-hero: 1.5rem;
@@ -65,19 +67,61 @@ body {
 }
 
 .mobile-viewport-frame.is-large-text {
+  --elder-scale-small: 1.0625rem;
   --elder-scale-body: 1.25rem;
   --elder-scale-title: 1.4375rem;
   --elder-scale-hero: 1.6875rem;
   --van-font-size-sm: 1.0625rem;
   --van-font-size-md: 1.25rem;
   --van-font-size-lg: 1.375rem;
+  --van-tabbar-height: 70px;
+}
+
+.mobile-viewport-frame.is-large-text .van-tabbar-item {
+  font-size: var(--elder-scale-small);
+}
+
+.mobile-viewport-frame.is-large-text .van-tabbar-item__icon {
+  font-size: 24px;
 }
 
 .elder-card {
   background-color: var(--elder-surface);
-  border: 1px solid var(--elder-border);
+  border: none;
   border-radius: 14px;
   padding: 1rem 1.05rem;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
+}
+
+.elder-section-heading {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: var(--elder-scale-title);
+  font-weight: 700;
+  color: var(--elder-text-primary);
+}
+
+.elder-section-heading::before {
+  content: '';
+  width: 4px;
+  height: 1.05em;
+  border-radius: 999px;
+  background-color: var(--elder-brand);
+  flex-shrink: 0;
+}
+
+.elder-icon-circle {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background-color: var(--elder-brand-soft);
+  color: var(--elder-brand);
 }
 
 /* 适老化最小触控尺寸 */

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { showFailToast, showSuccessToast } from 'vant';
+import { showDialog, showFailToast, showSuccessToast } from 'vant';
 import { useMobileAuthStore } from '@/stores/auth';
 
 const route = useRoute();
@@ -17,6 +17,15 @@ const form = reactive({
   password: '',
 });
 
+function handleContactCommunity() {
+  showDialog({
+    title: '联系社区服务驿站',
+    message:
+      '如您忘记账号密码、需要协助开通长辈账号或绑定家属关系，请联系所在社区网格员或拨打社区便民服务热线。\n\n工作时间：每日 08:00 - 18:00',
+    confirmButtonText: '我知道了',
+    confirmButtonColor: '#0f766e',
+  });
+}
 
 async function handleSubmit() {
   errorHint.value = '';
@@ -31,7 +40,7 @@ async function handleSubmit() {
       username: form.username.trim(),
       password: form.password,
     });
-    if (authStore.isAdmin) {
+    if (authStore.isPortalManager) {
       await authStore.logout();
       errorHint.value = '请使用管理后台';
       showFailToast('请使用管理后台');
@@ -39,7 +48,7 @@ async function handleSubmit() {
     }
     showSuccessToast('登录成功');
     const redirect = (route.query.redirect as string) || '';
-    if (authStore.isStaff) {
+    if (authStore.isWorker) {
       await router.replace(redirect.startsWith('/staff') ? redirect : '/staff/tasks');
     } else {
       await router.replace(
@@ -57,13 +66,46 @@ async function handleSubmit() {
 <template>
   <div class="login-screen">
     <section class="hero-header">
-      <div class="hero-badge">颐邻云 · 居家养老</div>
-      <h1 class="hero-title">社区养老服务平台</h1>
-      <p class="hero-subtitle">字体大 · 操作简 · 贴心服务 · 家人安心</p>
+      <svg
+        class="hero-bg-svg"
+        viewBox="0 0 360 160"
+        fill="none"
+        xmlns="http://www.w3.org/2000/svg"
+        aria-hidden="true"
+      >
+        <circle cx="310" cy="24" r="68" fill="rgba(255, 255, 255, 0.08)" />
+        <circle cx="265" cy="128" r="46" fill="rgba(255, 255, 255, 0.06)" />
+        <path
+          d="M0 128C64 102 128 148 202 118C264 92 316 112 360 96V160H0V128Z"
+          fill="rgba(255, 255, 255, 0.08)"
+        />
+      </svg>
+
+      <div class="hero-content">
+        <div class="hero-brand-row">
+          <span class="hero-logo-box" aria-hidden="true">
+            <svg viewBox="0 0 32 32" width="24" height="24" fill="none">
+              <path
+                d="M16 4L5 13V26C5 27.1 5.9 28 7 28H25C26.1 28 27 27.1 27 26V13L16 4Z"
+                stroke="currentColor"
+                stroke-width="2.2"
+                stroke-linejoin="round"
+              />
+              <path
+                d="M16 22.5C16 22.5 11.2 19.3 11.2 15.8C11.2 14.1 12.5 12.8 14.1 12.8C15 12.8 15.6 13.3 16 13.9C16.4 13.3 17 12.8 17.9 12.8C19.5 12.8 20.8 14.1 20.8 15.8C20.8 19.3 16 22.5 16 22.5Z"
+                fill="currentColor"
+              />
+            </svg>
+          </span>
+          <span class="hero-badge">颐邻云 · 居家养老</span>
+        </div>
+        <h1 class="hero-title">社区养老服务平台</h1>
+        <p class="hero-subtitle">字体清晰 · 操作简便 · 贴心照护 · 家人安心</p>
+      </div>
     </section>
 
     <section class="login-card elder-card">
-      <h2 class="card-heading">账号登录</h2>
+      <h2 class="elder-section-heading card-heading">账号登录</h2>
 
       <div v-if="errorHint" class="error-banner" role="alert">
         {{ errorHint }}
@@ -90,13 +132,13 @@ async function handleSubmit() {
 
         <div class="form-field">
           <label for="mobile-password" class="field-label">登录密码</label>
-          <div class="password-row">
+          <div class="password-input-wrap">
             <input
               id="mobile-password"
               v-model="form.password"
               name="password"
               :type="showPassword ? 'text' : 'password'"
-              class="field-input"
+              class="field-input password-input"
               placeholder="请输入密码"
               autocomplete="current-password"
               enterkeyhint="done"
@@ -104,11 +146,11 @@ async function handleSubmit() {
             />
             <button
               type="button"
-              class="toggle-pwd-btn touch-target"
+              class="toggle-pwd-icon touch-target"
               :aria-label="showPassword ? '隐藏密码' : '显示密码'"
               @click="showPassword = !showPassword"
             >
-              {{ showPassword ? '隐藏' : '显示' }}
+              <van-icon :name="showPassword ? 'eye-o' : 'closed-eye'" size="22" />
             </button>
           </div>
         </div>
@@ -125,6 +167,13 @@ async function handleSubmit() {
           立即登录
         </van-button>
       </form>
+
+      <div class="login-help-row">
+        <button type="button" class="help-link-btn touch-target" @click="handleContactCommunity">
+          <van-icon name="service-o" size="18" aria-hidden="true" />
+          <span>忘记密码或需协助？联系社区</span>
+        </button>
+      </div>
     </section>
   </div>
 </template>
@@ -135,14 +184,49 @@ async function handleSubmit() {
   padding: 1.5rem 1rem 2rem;
   display: flex;
   flex-direction: column;
+  justify-content: center;
   gap: 1.25rem;
 }
 
 .hero-header {
+  position: relative;
+  overflow: hidden;
   padding: 1.5rem 1.25rem;
   border-radius: 16px;
-  background: linear-gradient(145deg, #0f766e 0%, #115e59 100%);
+  background: var(--elder-hero-gradient);
   color: #ffffff;
+  box-shadow: 0 6px 18px rgba(15, 118, 110, 0.22);
+}
+
+.hero-bg-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.hero-content {
+  position: relative;
+  z-index: 1;
+}
+
+.hero-brand-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.hero-logo-box {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.2);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
 }
 
 .hero-badge {
@@ -150,12 +234,12 @@ async function handleSubmit() {
   padding: 0.25rem 0.75rem;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.18);
-  font-size: 0.9rem;
+  font-size: var(--elder-scale-small);
   font-weight: 600;
 }
 
 .hero-title {
-  margin: 0.75rem 0 0.4rem;
+  margin: 0.85rem 0 0.4rem;
   font-size: var(--elder-scale-hero);
   font-weight: 700;
   line-height: 1.3;
@@ -164,13 +248,11 @@ async function handleSubmit() {
 .hero-subtitle {
   margin: 0;
   font-size: var(--elder-scale-body);
-  color: rgba(255, 255, 255, 0.9);
+  color: rgba(255, 255, 255, 0.92);
 }
 
 .card-heading {
   margin: 0 0 1rem;
-  font-size: var(--elder-scale-title);
-  font-weight: 700;
 }
 
 .error-banner {
@@ -213,32 +295,51 @@ async function handleSubmit() {
   font-size: var(--elder-scale-body);
 }
 
-.password-row {
+.password-input-wrap {
+  position: relative;
   display: flex;
-  align-items: stretch;
-  gap: 0.5rem;
+  align-items: center;
 }
 
-.password-row .field-input {
-  flex: 1;
-  min-inline-size: 0;
+.password-input {
+  padding-right: 3.2rem;
 }
 
-.toggle-pwd-btn {
-  padding: 0 0.9rem;
-  border: 1.5px solid #cbd5e1;
-  border-radius: 10px;
-  background-color: #f8fafc;
-  color: var(--elder-text-secondary);
-  font-size: var(--elder-scale-body);
-  font-weight: 600;
+.toggle-pwd-icon {
+  position: absolute;
+  right: 0.25rem;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background: transparent;
+  color: var(--elder-text-muted);
   cursor: pointer;
-  flex-shrink: 0;
 }
 
 .submit-action {
   margin-top: 0.35rem;
   font-size: var(--elder-scale-title);
   font-weight: 700;
+}
+
+.login-help-row {
+  margin-top: 0.85rem;
+  display: flex;
+  justify-content: center;
+}
+
+.help-link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  border: none;
+  background: transparent;
+  color: var(--elder-brand);
+  font-size: var(--elder-scale-small);
+  font-weight: 600;
+  cursor: pointer;
 }
 </style>

@@ -144,8 +144,8 @@ public class ElderProfileService {
             if (query.getCommunityId() != null) {
                 wrapper.eq(ElderProfile::getCommunityId, query.getCommunityId());
             }
-        } else if (isStaff(loginUser)) {
-            // STAFF 强制锁定本社区数据范围，不信任前端传入的 communityId
+        } else if (isDispatcher(loginUser)) {
+            // DISPATCHER 强制锁定本社区数据范围，不信任前端传入的 communityId
             Long staffCommunityId = requireStaffCommunityId(loginUser);
             wrapper.eq(ElderProfile::getCommunityId, staffCommunityId);
         } else if (hasRole(loginUser, RoleCode.ELDER)) {
@@ -282,7 +282,7 @@ public class ElderProfileService {
         if (isAdmin(loginUser)) {
             return entity;
         }
-        if (isStaff(loginUser)) {
+        if (isDispatcher(loginUser)) {
             Long staffCommunityId = requireStaffCommunityId(loginUser);
             if (!Objects.equals(entity.getCommunityId(), staffCommunityId)) {
                 // 明确返回 403 阻止跨社区探测，不用 404 遮掩
@@ -364,8 +364,8 @@ public class ElderProfileService {
         return hasRole(loginUser, RoleCode.ADMIN);
     }
 
-    private boolean isStaff(LoginUser loginUser) {
-        return hasRole(loginUser, RoleCode.STAFF);
+    private boolean isDispatcher(LoginUser loginUser) {
+        return hasRole(loginUser, RoleCode.DISPATCHER);
     }
 
     private boolean hasRole(LoginUser loginUser, String roleCode) {

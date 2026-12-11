@@ -167,10 +167,7 @@ public class EvaluationService {
     }
 
     private void checkConfirmPermission(ServiceOrder order, LoginUser loginUser) {
-        if (isAdmin(loginUser)) {
-            return;
-        }
-        if (hasRole(loginUser, RoleCode.STAFF)) {
+        if (hasRole(loginUser, RoleCode.DISPATCHER)) {
             Long commId = loginUser != null ? loginUser.getCommunityId() : null;
             if (commId == null || !Objects.equals(order.getCommunityId(), commId)) {
                 throw new BusinessException(ResultCode.FORBIDDEN, "无权代确认其他社区服务订单");
@@ -184,9 +181,6 @@ public class EvaluationService {
     }
 
     private void checkEvaluatePermission(ServiceOrder order, LoginUser loginUser) {
-        if (isAdmin(loginUser)) {
-            return;
-        }
         if (checkElderOrFamilyOwnership(order, loginUser)) {
             return;
         }
@@ -197,7 +191,7 @@ public class EvaluationService {
         if (isAdmin(loginUser)) {
             return;
         }
-        if (hasRole(loginUser, RoleCode.STAFF)) {
+        if (hasRole(loginUser, RoleCode.DISPATCHER)) {
             Long commId = loginUser != null ? loginUser.getCommunityId() : null;
             if (commId == null || !Objects.equals(order.getCommunityId(), commId)) {
                 throw new BusinessException(ResultCode.FORBIDDEN, "无权查看其他社区订单评价");

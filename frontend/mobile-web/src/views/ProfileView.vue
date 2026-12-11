@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
-import { showConfirmDialog, showSuccessToast, showToast } from 'vant';
-import { RoleCode, RoleLabelMap, type CommunityInfo } from '@shared/index';
+import { showConfirmDialog, showSuccessToast } from 'vant';
+import { RoleCode, RoleLabelMap, formatDateTime, type CommunityInfo } from '@shared/index';
 import { changePasswordApi, updateProfileApi } from '@/api/auth';
 import { getUnreadCountApi } from '@/api/notification';
 import { listCommunitiesApi } from '@/api/service';
@@ -33,19 +33,11 @@ const passwordForm = reactive({
   confirmPassword: '',
 });
 
-const largeTextSwitch = computed({
-  get: () => authStore.largeText,
-  set: (val: boolean) => {
-    authStore.setLargeText(val);
-    showToast(val ? '已开启长辈大字模式' : '已切回标准字体');
-  },
-});
-
 const user = computed(() => authStore.user);
 const isFamily = computed(
   () =>
     Boolean(user.value?.roles?.includes(RoleCode.FAMILY)) ||
-    user.value?.userType === RoleCode.FAMILY
+    user.value?.userType === RoleCode.FAMILY,
 );
 const roleLabel = computed(() => {
   const code = user.value?.roles?.[0] ?? user.value?.userType ?? 'ELDER';
@@ -53,8 +45,7 @@ const roleLabel = computed(() => {
 });
 const formattedLastLoginTime = computed(() => {
   const raw = user.value?.lastLoginTime;
-  if (!raw) return '暂无记录';
-  return raw.replace('T', ' ').slice(0, 19);
+  return raw ? formatDateTime(raw) : '暂无记录';
 });
 
 function openEditProfile() {
@@ -179,7 +170,7 @@ onMounted(loadCommunityDetail);
     </section>
 
     <section class="elder-card info-block">
-      <h3 class="block-title">个人与社区联系信息</h3>
+      <h3 class="elder-section-heading block-title">个人与社区联系信息</h3>
       <div class="kv-list">
         <div class="kv-item">
           <span class="kv-label">联系电话</span>
@@ -204,54 +195,49 @@ onMounted(loadCommunityDetail);
           <span class="kv-value">{{ formattedLastLoginTime }}</span>
         </div>
       </div>
-
-      <div class="profile-actions">
-        <van-button type="primary" plain round size="large" class="touch-target" @click="openEditProfile">
-          修改个人资料
-        </van-button>
-        <van-button type="primary" round size="large" class="touch-target" @click="openChangePassword">
-          修改密码
-        </van-button>
-      </div>
     </section>
 
-    <section class="elder-card notify-entry">
-      <div class="setting-row">
-        <div>
-          <div class="setting-title">
-            站内消息通知
-            <van-tag v-if="unreadCount > 0" type="danger" round size="medium" style="margin-left: 6px">
-              {{ unreadCount }} 未读
-            </van-tag>
-          </div>
-          <div class="setting-sub">查看订单进度、派单提醒与社区应急回执消息</div>
-        </div>
-        <van-button type="primary" plain round @click="router.push('/notifications')">
-          查看消息
-        </van-button>
-      </div>
-    </section>
+    <section class="elder-card menu-card">
+      <van-cell-group :border="false">
+        <van-cell
+          title="站内消息通知"
+          label="订单进度、派单提醒与社区回执"
+          icon="bell-o"
+          is-link
+          clickable
+          @click="router.push('/notifications')"
+        >
+          <template v-if="unreadCount > 0" #value>
+            <van-badge :content="unreadCount" max="99" />
+          </template>
+        </van-cell>
 
-    <section v-if="isFamily" class="elder-card family-entry">
-      <div class="setting-row">
-        <div>
-          <div class="setting-title">我绑定的老人</div>
-          <div class="setting-sub">通过档案编号申请绑定老人并查看审核进度</div>
-        </div>
-        <van-button type="primary" plain round @click="router.push('/family')">
-          进入管理
-        </van-button>
-      </div>
-    </section>
+        <van-cell
+          v-if="isFamily"
+          title="我绑定的老人"
+          label="申请绑定老人并查看审核进度"
+          icon="friends-o"
+          is-link
+          clickable
+          @click="router.push('/family')"
+        />
 
-    <section class="elder-card setting-block">
-      <div class="setting-row">
-        <div>
-          <div class="setting-title">长辈大字模式</div>
-          <div class="setting-sub">放大全站文字与按钮间距，阅读更省力</div>
-        </div>
-        <van-switch v-model="largeTextSwitch" size="26px" active-color="#0f766e" />
-      </div>
+        <van-cell
+          title="修改个人资料"
+          icon="edit"
+          is-link
+          clickable
+          @click="openEditProfile"
+        />
+
+        <van-cell
+          title="修改登录密码"
+          icon="lock"
+          is-link
+          clickable
+          @click="openChangePassword"
+        />
+      </van-cell-group>
     </section>
 
     <van-button
@@ -382,9 +368,9 @@ onMounted(loadCommunityDetail);
   width: 56px;
   height: 56px;
   border-radius: 50%;
-  background: linear-gradient(145deg, #0f766e 0%, #14b8a6 100%);
+  background: var(--elder-hero-gradient);
   color: #ffffff;
-  font-size: 1.4rem;
+  font-size: var(--elder-scale-hero);
   font-weight: 700;
   display: grid;
   place-items: center;
@@ -405,14 +391,12 @@ onMounted(loadCommunityDetail);
 }
 
 .summary-account {
-  font-size: var(--elder-scale-body);
+  font-size: var(--elder-scale-small);
   color: var(--elder-text-muted);
 }
 
 .block-title {
   margin: 0 0 0.75rem;
-  font-size: var(--elder-scale-title);
-  font-weight: 700;
 }
 
 .kv-list {
@@ -443,44 +427,41 @@ onMounted(loadCommunityDetail);
 
 .kv-value {
   color: var(--elder-text-primary);
-  font-weight: 600;
+  font-weight: 400;
   text-align: right;
 }
 
-.setting-row {
-  display: flex;
+.menu-card {
+  padding: 0.25rem 0.35rem;
+}
+
+.menu-card :deep(.van-cell) {
   align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
+  padding-top: 0.85rem;
+  padding-bottom: 0.85rem;
+  font-size: var(--elder-scale-body);
 }
 
-.setting-title {
-  font-size: var(--elder-scale-title);
-  font-weight: 700;
+.menu-card :deep(.van-cell__title) {
+  font-weight: 600;
+  color: var(--elder-text-primary);
 }
 
-.setting-sub {
-  margin-top: 0.2rem;
-  font-size: 0.95rem;
+.menu-card :deep(.van-cell__label) {
+  font-size: var(--elder-scale-small);
   color: var(--elder-text-muted);
 }
 
+.menu-card :deep(.van-cell__left-icon) {
+  font-size: var(--elder-scale-title);
+  color: var(--elder-brand);
+  margin-right: 0.65rem;
+}
+
 .logout-btn {
-  margin-top: 0.4rem;
+  margin-top: 0.25rem;
   font-size: var(--elder-scale-title);
   font-weight: 700;
-}
-
-.profile-actions {
-  margin-top: 1rem;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.75rem;
-}
-
-.profile-actions :deep(.van-button) {
-  font-size: var(--elder-scale-body);
-  font-weight: 600;
 }
 
 .sheet-wrap {

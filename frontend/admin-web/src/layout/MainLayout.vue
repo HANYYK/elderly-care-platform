@@ -24,7 +24,13 @@ import {
   User,
   UserFilled,
 } from '@element-plus/icons-vue';
-import { NotifyTypeLabelMap, RoleLabelMap, type NotificationVO } from '@shared/index';
+import {
+  formatDateTime,
+  NotifyTypeLabelMap,
+  NotifyTypeToneMap,
+  RoleLabelMap,
+  type NotificationVO,
+} from '@shared/index';
 import {
   getUnreadCountApi,
   markAllNotificationsReadApi,
@@ -130,11 +136,8 @@ async function handleMarkAllRead() {
   await fetchNotifications();
 }
 
-function notifyTagType(type: string): 'danger' | 'warning' | 'primary' | 'info' {
-  if (type === 'EMERGENCY') return 'danger';
-  if (type === 'DISPATCH') return 'warning';
-  if (type === 'ORDER') return 'primary';
-  return 'info';
+function notifyTagType(type: string): 'primary' | 'success' | 'warning' | 'danger' | 'info' {
+  return NotifyTypeToneMap[type] ?? 'info';
 }
 
 onMounted(() => {
@@ -144,7 +147,7 @@ onMounted(() => {
 const currentUser = computed(() => authStore.user);
 const primaryRoleLabel = computed(() => {
   const firstRole = currentUser.value?.roles?.[0];
-  return firstRole ? RoleLabelMap[firstRole] ?? firstRole : '工作人员';
+  return firstRole ? RoleLabelMap[firstRole] ?? firstRole : '社区调度员';
 });
 const avatarChar = computed(() => {
   const name = currentUser.value?.realName || currentUser.value?.username || '管';
@@ -231,7 +234,6 @@ async function handleCommand(cmd: string) {
 
         <div v-for="grp in groupedMenus" :key="grp.groupName" class="nav-group">
           <div v-if="!isCollapsed" class="nav-group-title">
-            <el-icon class="group-icon"><Setting /></el-icon>
             <span>{{ grp.groupName }}</span>
           </div>
 
@@ -290,7 +292,7 @@ async function handleCommand(cmd: string) {
             </button>
           </el-badge>
 
-          <el-tag size="small" effect="plain" type="success" class="community-pill">
+          <el-tag size="small" effect="plain" class="community-pill">
             <el-icon><OfficeBuilding /></el-icon>
             <span>{{ currentUser?.communityName || '全平台' }}</span>
           </el-tag>
@@ -372,7 +374,7 @@ async function handleCommand(cmd: string) {
             <el-tag :type="notifyTagType(item.notifyType)" size="small" effect="light">
               {{ item.notifyTypeLabel || NotifyTypeLabelMap[item.notifyType] || item.notifyType }}
             </el-tag>
-            <span class="notify-time">{{ item.createTime }}</span>
+            <span class="notify-time">{{ formatDateTime(item.createTime) }}</span>
           </div>
           <div class="notify-title">
             <span v-if="item.isRead === 0" class="unread-dot" aria-label="未读" />
@@ -388,14 +390,15 @@ async function handleCommand(cmd: string) {
 <style scoped>
 .admin-shell {
   display: flex;
-  height: 100vh;
-  overflow: hidden;
+  min-height: 100vh;
   background-color: var(--yilin-bg);
 }
 
 .admin-sidebar {
+  position: sticky;
+  top: 0;
   width: 220px;
-  height: 100%;
+  height: 100vh;
   flex-shrink: 0;
   overflow: hidden;
   background-color: var(--yilin-surface);
@@ -470,10 +473,10 @@ async function handleCommand(cmd: string) {
 .nav-group-title {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 8px 12px 4px;
+  padding: 10px 12px 4px;
   font-size: 12px;
   font-weight: 600;
+  letter-spacing: 0.06em;
   color: var(--yilin-text-muted);
 }
 
@@ -528,11 +531,13 @@ async function handleCommand(cmd: string) {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  height: 100vh;
-  overflow: hidden;
+  min-height: 100vh;
 }
 
 .admin-header {
+  position: sticky;
+  top: 0;
+  z-index: 20;
   height: 60px;
   flex-shrink: 0;
   padding: 0 24px;
@@ -571,6 +576,12 @@ async function handleCommand(cmd: string) {
   display: flex;
   align-items: center;
   gap: 14px;
+}
+
+.community-pill {
+  background-color: var(--el-color-primary-light-9);
+  border-color: var(--el-color-primary-light-7);
+  color: var(--el-color-primary);
 }
 
 .community-pill :deep(.el-tag__content) {
@@ -632,10 +643,7 @@ async function handleCommand(cmd: string) {
 .admin-main {
   flex: 1;
   min-width: 0;
-  min-height: 0;
-  overflow-y: auto;
-  overflow-x: auto;
-  padding: 20px 24px;
+  padding: 20px 24px 32px;
   box-sizing: border-box;
 }
 

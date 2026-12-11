@@ -36,6 +36,11 @@ public class StaffIdentityGuard {
         if (loginUser == null || loginUser.getUserId() == null) {
             throw new BusinessException(ResultCode.UNAUTHORIZED, "未登录或登录状态已失效");
         }
+        // 必须先校验 WORKER 身份再处理 ADMIN 放行，防止同时具备 ADMIN+WORKER 双角色账号绕过隔离
+        if (loginUser.getRoles() != null && loginUser.getRoles().contains(RoleCode.WORKER)) {
+            throw new BusinessException(ResultCode.FORBIDDEN,
+                    "当前账号为上门服务人员，无权执行调度类操作，请联系社区管理员");
+        }
         if (loginUser.getRoles() != null && loginUser.getRoles().contains(RoleCode.ADMIN)) {
             return;
         }

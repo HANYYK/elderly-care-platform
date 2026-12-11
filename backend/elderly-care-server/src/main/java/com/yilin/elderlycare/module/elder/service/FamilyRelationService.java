@@ -118,15 +118,15 @@ public class FamilyRelationService {
     }
 
     /**
-     * 管理端分页查询家属绑定申请（STAFF 仅本社区、ADMIN 全部）
+     * 管理端分页查询家属绑定申请（DISPATCHER 仅本社区、ADMIN 全部）
      */
     public PageResult<FamilyRelationVO> pageBindings(FamilyBindQueryRequest query, LoginUser loginUser) {
         long safePageNum = Math.max(1L, query.getPageNum());
         long safePageSize = Math.min(100L, Math.max(1L, query.getPageSize()));
 
         boolean isAdmin = hasRole(loginUser, RoleCode.ADMIN);
-        boolean isStaff = hasRole(loginUser, RoleCode.STAFF);
-        if (!isAdmin && !isStaff) {
+        boolean isDispatcher = hasRole(loginUser, RoleCode.DISPATCHER);
+        if (!isAdmin && !isDispatcher) {
             throw new BusinessException(ResultCode.FORBIDDEN, "无权查看家属绑定申请列表");
         }
 
@@ -139,7 +139,7 @@ public class FamilyRelationService {
 
         LambdaQueryWrapper<FamilyRelation> wrapper = new LambdaQueryWrapper<>();
 
-        // 按社区范围限定所属老人集合，保证 STAFF 无法越权看到其他社区申请
+        // 按社区范围限定所属老人集合，保证 DISPATCHER 无法越权看到其他社区申请
         if (communityScope != null) {
             List<Long> communityElderIds = elderProfileMapper.selectList(
                             new LambdaQueryWrapper<ElderProfile>()
@@ -265,7 +265,7 @@ public class FamilyRelationService {
     }
 
     /**
-     * 解除已通过的家属绑定关系（仅 APPROVED 可解除，家属本人、本社区 STAFF 或 ADMIN 可操作）
+     * 解除已通过的家属绑定关系（仅 APPROVED 可解除，家属本人、本社区 DISPATCHER 或 ADMIN 可操作）
      */
     @Transactional(rollbackFor = Exception.class)
     public void unbind(Long id, LoginUser loginUser) {
@@ -280,7 +280,7 @@ public class FamilyRelationService {
 
         if (hasRole(loginUser, RoleCode.ADMIN)) {
             // 平台管理员全量可操作
-        } else if (hasRole(loginUser, RoleCode.STAFF)) {
+        } else if (hasRole(loginUser, RoleCode.DISPATCHER)) {
             ElderProfile elder = elderProfileMapper.selectById(relation.getElderId());
             if (elder == null) {
                 throw new BusinessException(ResultCode.NOT_FOUND, "关联老人档案不存在");
@@ -308,7 +308,7 @@ public class FamilyRelationService {
         if (hasRole(loginUser, RoleCode.ADMIN)) {
             return elder;
         }
-        if (hasRole(loginUser, RoleCode.STAFF)) {
+        if (hasRole(loginUser, RoleCode.DISPATCHER)) {
             checkStaffCommunityScope(elder.getCommunityId(), loginUser);
             return elder;
         }

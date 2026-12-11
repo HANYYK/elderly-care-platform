@@ -10,6 +10,15 @@ import { listServiceCategoriesApi, listServiceItemsApi } from '@/api/service';
 
 const router = useRouter();
 
+const CATEGORY_ICON_MAP: Record<string, string> = {
+  MEAL: 'shop-o',
+  CLEANING: 'brush-o',
+  BATH: 'hot-o',
+  ESCORT: 'guide-o',
+  REHAB: 'medal-o',
+  COMPANION: 'friends-o',
+};
+
 const loading = ref(false);
 const categories = ref<ServiceCategorySummary[]>([]);
 const items = ref<ServiceItemVO[]>([]);
@@ -18,6 +27,10 @@ const keyword = ref('');
 
 const detailVisible = ref(false);
 const activeItem = ref<ServiceItemVO | null>(null);
+
+function categoryIcon(category: string): string {
+  return CATEGORY_ICON_MAP[category] ?? 'apps-o';
+}
 
 async function fetchCategories() {
   const res = await listServiceCategoriesApi();
@@ -66,7 +79,7 @@ onMounted(async () => {
           v-model="keyword"
           type="search"
           class="search-input"
-          placeholder="搜索助餐、保洁、助浴、陪诊"
+          placeholder="搜索服务项目"
           enterkeyhint="search"
           aria-label="搜索服务项目"
           @keyup.enter="fetchItems"
@@ -93,39 +106,57 @@ onMounted(async () => {
           :aria-pressed="activeCategory === cat.category"
           @click="selectCategory(cat.category)"
         >
-          {{ cat.label }} ({{ cat.count }})
+          {{ cat.label }}
         </button>
       </div>
     </section>
 
     <van-skeleton title :row="4" :loading="loading">
       <div v-if="items.length === 0" class="elder-card empty-tip">
-        未找到符合条件的服务项目
+        <van-empty description="未找到符合条件的服务项目">
+          <template #image>
+            <svg viewBox="0 0 120 100" width="96" height="80" fill="none" aria-hidden="true">
+              <circle cx="60" cy="50" r="38" fill="#e7f1f0" />
+              <circle cx="55" cy="46" r="16" stroke="#0f766e" stroke-width="3" fill="#ffffff" />
+              <path d="M67 58L79 70" stroke="#0f766e" stroke-width="4" stroke-linecap="round" />
+            </svg>
+          </template>
+        </van-empty>
       </div>
 
       <div v-else class="service-cards">
-        <article v-for="item in items" :key="item.id" class="elder-card service-card">
-          <div class="card-top">
-            <h2 class="card-title">{{ item.itemName }}</h2>
-            <span class="card-price">¥{{ Number(item.price).toFixed(0) }}/次</span>
+        <button
+          v-for="item in items"
+          :key="item.id"
+          type="button"
+          class="elder-card service-card"
+          @click="openDetail(item)"
+        >
+          <span class="elder-icon-circle card-icon" aria-hidden="true">
+            <van-icon :name="categoryIcon(item.category)" size="22" />
+          </span>
+
+          <div class="card-main">
+            <div class="card-top">
+              <h2 class="card-title">{{ item.itemName }}</h2>
+              <span class="card-price">¥{{ Number(item.price).toFixed(0) }}/次</span>
+            </div>
+
+            <div class="card-tags">
+              <van-tag type="primary" plain size="medium">
+                {{ ServiceCategoryLabelMap[item.category] ?? item.category }}
+              </van-tag>
+              <van-tag v-if="item.subsidyEligible === 1" type="success" plain size="medium">
+                助老补贴适用
+              </van-tag>
+              <span class="card-duration">约 {{ item.durationMinutes }} 分钟</span>
+            </div>
+
+            <p class="card-desc">{{ item.description || '社区专业护理人员上门提供服务' }}</p>
           </div>
 
-          <div class="card-tags">
-            <van-tag type="primary" plain size="medium">
-              {{ ServiceCategoryLabelMap[item.category] ?? item.category }}
-            </van-tag>
-            <van-tag v-if="item.subsidyEligible === 1" type="success" plain size="medium">
-              助老补贴适用
-            </van-tag>
-            <span class="card-duration">服务约 {{ item.durationMinutes }} 分钟</span>
-          </div>
-
-          <p class="card-desc">{{ item.description || '社区专业护理人员上门提供服务' }}</p>
-
-          <van-button type="primary" block round class="card-action" @click="openDetail(item)">
-            查看服务说明
-          </van-button>
-        </article>
+          <van-icon name="arrow" size="20" class="card-arrow" aria-hidden="true" />
+        </button>
       </div>
     </van-skeleton>
 
@@ -212,7 +243,7 @@ onMounted(async () => {
   border-radius: 999px;
   background-color: #f8fafc;
   color: var(--elder-text-secondary);
-  font-size: 0.98rem;
+  font-size: var(--elder-scale-small);
   font-weight: 600;
   cursor: pointer;
 }
@@ -230,26 +261,42 @@ onMounted(async () => {
 }
 
 .service-card {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.service-card:active {
+  transform: scale(0.995);
+}
+
+.card-main {
+  flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 0.6rem;
+  gap: 0.45rem;
 }
 
 .card-top {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
-  gap: 0.75rem;
+  gap: 0.5rem;
 }
 
 .card-title {
   margin: 0;
   font-size: var(--elder-scale-title);
   font-weight: 700;
+  color: var(--elder-text-primary);
 }
 
 .card-price {
-  font-size: var(--elder-scale-title);
+  font-size: var(--elder-scale-body);
   font-weight: 700;
   color: #b45309;
   flex-shrink: 0;
@@ -263,25 +310,24 @@ onMounted(async () => {
 }
 
 .card-duration {
-  font-size: 0.95rem;
+  font-size: var(--elder-scale-small);
   color: var(--elder-text-muted);
 }
 
 .card-desc {
   margin: 0;
-  font-size: var(--elder-scale-body);
+  font-size: var(--elder-scale-small);
   color: var(--elder-text-secondary);
 }
 
-.card-action {
-  margin-top: 0.25rem;
-  font-size: var(--elder-scale-body);
-  font-weight: 600;
+.card-arrow {
+  color: var(--elder-text-muted);
+  flex-shrink: 0;
 }
 
 .empty-tip {
   text-align: center;
-  padding: 2rem 1rem;
+  padding: 1.5rem 1rem;
   font-size: var(--elder-scale-body);
   color: var(--elder-text-muted);
 }

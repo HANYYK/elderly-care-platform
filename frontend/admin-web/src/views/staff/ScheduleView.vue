@@ -3,7 +3,6 @@ import { computed, onMounted, reactive, ref } from 'vue';
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus';
 import { ArrowLeft, ArrowRight, Calendar, Plus, Refresh } from '@element-plus/icons-vue';
 import PageContainer from '@/components/PageContainer.vue';
-import FilterCard from '@/components/FilterCard.vue';
 import {
   RoleCode,
   ScheduleStatusLabelMap,
@@ -319,9 +318,9 @@ onMounted(async () => {
 </script>
 
 <template>
-  <PageContainer>
-    <FilterCard>
-      <div class="week-nav">
+  <PageContainer title="排班管理" description="按周编排服务人员早、中、晚班次接单容量与在岗排班状态">
+    <section class="schedule-toolbar yilin-card" aria-label="排班工具栏">
+      <div class="toolbar-seg week-nav">
         <el-button :icon="ArrowLeft" @click="shiftWeek(-1)">上一周</el-button>
         <el-button :icon="Calendar" @click="goThisWeek">本周 · {{ weekRangeText }}</el-button>
         <el-button @click="shiftWeek(1)">
@@ -330,62 +329,66 @@ onMounted(async () => {
         </el-button>
       </div>
 
-      <el-select
-        v-model="query.staffId"
-        placeholder="筛选服务人员"
-        clearable
-        filterable
-        style="width: 170px"
-        @change="fetchSchedules"
-      >
-        <el-option
-          v-for="st in staffOptions"
-          :key="st.id"
-          :label="`${st.staffName} (${st.staffCode})`"
-          :value="st.id"
-        />
-      </el-select>
+      <span class="toolbar-divider" aria-hidden="true" />
 
-      <el-select
-        v-model="query.scheduleStatus"
-        placeholder="排班状态"
-        clearable
-        style="width: 120px"
-        @change="fetchSchedules"
-      >
-        <el-option
-          v-for="(label, code) in ScheduleStatusLabelMap"
-          :key="code"
-          :label="label"
-          :value="code"
-        />
-      </el-select>
+      <div class="toolbar-seg filter-seg">
+        <el-select
+          v-model="query.staffId"
+          placeholder="筛选服务人员"
+          clearable
+          filterable
+          style="width: 165px"
+          @change="fetchSchedules"
+        >
+          <el-option
+            v-for="st in staffOptions"
+            :key="st.id"
+            :label="`${st.staffName} (${st.staffCode})`"
+            :value="st.id"
+          />
+        </el-select>
 
-      <el-select
-        v-if="isAdmin"
-        v-model="query.communityId"
-        placeholder="所属社区"
-        clearable
-        style="width: 160px"
-        @change="fetchSchedules"
-      >
-        <el-option
-          v-for="item in communityList"
-          :key="item.id"
-          :label="item.communityName"
-          :value="item.id"
-        />
-      </el-select>
+        <el-select
+          v-model="query.scheduleStatus"
+          placeholder="排班状态"
+          clearable
+          style="width: 115px"
+          @change="fetchSchedules"
+        >
+          <el-option
+            v-for="(label, code) in ScheduleStatusLabelMap"
+            :key="code"
+            :label="label"
+            :value="code"
+          />
+        </el-select>
 
-      <el-button :icon="Refresh" @click="handleReset">重置</el-button>
+        <el-select
+          v-if="isAdmin"
+          v-model="query.communityId"
+          placeholder="所属社区"
+          clearable
+          style="width: 150px"
+          @change="fetchSchedules"
+        >
+          <el-option
+            v-for="item in communityList"
+            :key="item.id"
+            :label="item.communityName"
+            :value="item.id"
+          />
+        </el-select>
 
-      <template #actions>
-        <div v-permission="'staff:schedule:write'" class="action-row">
-          <el-button :icon="Plus" @click="openCreateDialog()">新增单条排班</el-button>
-          <el-button type="primary" :icon="Calendar" @click="openBatchDialog">批量生成排班</el-button>
-        </div>
-      </template>
-    </FilterCard>
+        <el-button :icon="Refresh" @click="handleReset">重置</el-button>
+      </div>
+
+      <span v-permission="'staff:schedule:write'" class="toolbar-divider" aria-hidden="true" />
+
+      <div v-permission="'staff:schedule:write'" class="toolbar-seg action-row">
+        <el-button :icon="Plus" @click="openCreateDialog()">新增单条排班</el-button>
+        <el-button type="primary" :icon="Calendar" @click="openBatchDialog">批量生成排班</el-button>
+      </div>
+    </section>
 
     <div class="yilin-card matrix-card" v-loading="loading">
       <div class="matrix-legend">
@@ -456,9 +459,6 @@ onMounted(async () => {
                       <span v-if="isAdmin" class="pill-comm">{{ item.communityName.replace('颐邻·', '') }}</span>
                     </div>
                   </button>
-                  <div v-if="getCellItems(day.date, slot.code).length === 0" class="cell-empty">
-                    暂无排班
-                  </div>
                 </div>
               </td>
             </tr>
@@ -628,6 +628,32 @@ onMounted(async () => {
 </template>
 
 <style scoped>
+.schedule-toolbar {
+  padding: var(--yilin-space-3) var(--yilin-space-4);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--yilin-space-3);
+}
+
+.toolbar-seg {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--yilin-space-2);
+}
+
+.filter-seg {
+  flex: 1 1 auto;
+}
+
+.toolbar-divider {
+  width: 1px;
+  height: 22px;
+  background-color: var(--yilin-border);
+  flex-shrink: 0;
+}
+
 .action-row,
 .week-nav {
   display: flex;
@@ -777,6 +803,15 @@ onMounted(async () => {
   font-size: var(--yilin-font-base);
   line-height: 1;
   cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.schedule-cell:hover .cell-add-btn,
+.schedule-cell:focus-within .cell-add-btn {
+  opacity: 1;
+  pointer-events: auto;
 }
 
 .cell-add-btn:hover {

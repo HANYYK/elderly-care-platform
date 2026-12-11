@@ -20,7 +20,7 @@ const authStore = useMobileAuthStore();
 const EVENT_TYPE_OPTIONS = [
   { code: 'FALL', label: '跌倒求助', desc: '滑倒、摔伤或行动受阻', icon: 'warning-o' },
   { code: 'DISCOMFORT', label: '身体不适', desc: '头晕、胸闷或突发不适', icon: 'like-o' },
-  { code: 'DEVICE_ALERT', label: '设备告警', desc: '呼叫器、燃气或水电异常', icon: 'bell' },
+  { code: 'DEVICE_ALERT', label: '设备告警', desc: '呼叫器、燃气或水电异常', icon: 'shield-o' },
   { code: 'OTHER', label: '其他紧急', desc: '其他需社区立即上门帮助', icon: 'phone-o' },
 ] as const;
 
@@ -147,8 +147,20 @@ onMounted(initData);
 <template>
   <div class="emergency-page">
     <div class="life-safety-banner" role="note">
-      <van-icon name="phone-circle-o" size="22" aria-hidden="true" />
-      <span>如遇意识不清、呼吸困难等生命危急情况，请立即先拨打 <strong>120</strong> 急救或 <strong>110</strong>！</span>
+      <van-icon name="phone-circle-o" size="24" class="banner-icon" aria-hidden="true" />
+      <div class="banner-body">
+        <span>如遇意识不清、呼吸困难等生命危急情况，请立即拨打急救或报警电话：</span>
+        <div class="dial-links">
+          <a href="tel:120" class="dial-pill touch-target">
+            <van-icon name="phone-o" size="18" aria-hidden="true" />
+            <span>拨打 120</span>
+          </a>
+          <a href="tel:110" class="dial-pill touch-target">
+            <van-icon name="phone-o" size="18" aria-hidden="true" />
+            <span>拨打 110</span>
+          </a>
+        </div>
+      </div>
     </div>
 
     <!-- 提交成功后：展示“社区已收到”回执 -->
@@ -159,7 +171,7 @@ onMounted(initData);
       aria-live="polite"
     >
       <div class="receipt-icon-wrap" aria-hidden="true">
-        <van-icon name="checked" size="48" color="#15803d" />
+        <van-icon name="passed" size="46" color="#15803d" />
       </div>
       <h1 class="receipt-title">社区已收到</h1>
       <p class="receipt-subtitle">
@@ -224,7 +236,7 @@ onMounted(initData);
       <form v-else class="report-form" @submit.prevent="handleSubmitReport">
         <!-- 1. 涉事老人选择 -->
         <section class="elder-card form-section">
-          <h2 class="section-heading">1. 选择求助老人</h2>
+          <h2 class="elder-section-heading section-heading">1. 选择求助老人</h2>
           <div class="elder-chip-list">
             <button
               v-for="elder in elders"
@@ -243,7 +255,7 @@ onMounted(initData);
 
         <!-- 2. 事件类型 -->
         <section class="elder-card form-section">
-          <h2 class="section-heading">2. 选择紧急事件类型</h2>
+          <h2 class="elder-section-heading section-heading">2. 选择紧急事件类型</h2>
           <div class="type-grid">
             <button
               v-for="item in EVENT_TYPE_OPTIONS"
@@ -263,7 +275,7 @@ onMounted(initData);
 
         <!-- 3. 严重程度 -->
         <section class="elder-card form-section">
-          <h2 class="section-heading">3. 选择紧急程度</h2>
+          <h2 class="elder-section-heading section-heading">3. 选择紧急程度</h2>
           <div class="severity-row">
             <button
               v-for="item in SEVERITY_OPTIONS"
@@ -282,7 +294,7 @@ onMounted(initData);
 
         <!-- 4. 地点与说明 -->
         <section class="elder-card form-section">
-          <h2 class="section-heading">4. 发生地点与情况说明</h2>
+          <h2 class="elder-section-heading section-heading">4. 发生地点与情况说明</h2>
           <label class="field-label" for="emg-location">发生地点（必填）</label>
           <input
             id="emg-location"
@@ -319,15 +331,16 @@ onMounted(initData);
           </div>
         </section>
 
-        <!-- 醒目大按钮（>=88px 适老化高度） -->
-        <button
-          type="submit"
-          class="submit-sos-btn touch-target"
-          :disabled="submitting"
-        >
-          <van-icon name="warning-o" size="30" aria-hidden="true" />
-          <span>{{ submitting ? '正在发送求助...' : '一键确认并紧急上报' }}</span>
-        </button>
+        <div class="sticky-sos-bar">
+          <button
+            type="submit"
+            class="submit-sos-btn touch-target"
+            :disabled="submitting"
+          >
+            <van-icon name="warning-o" size="26" aria-hidden="true" />
+            <span>{{ submitting ? '正在发送求助...' : '立即求助' }}</span>
+          </button>
+        </div>
       </form>
     </van-skeleton>
   </div>
@@ -338,20 +351,51 @@ onMounted(initData);
   display: flex;
   flex-direction: column;
   gap: 1rem;
-  padding-bottom: 1.5rem;
+  padding-bottom: calc(5.5rem + env(safe-area-inset-bottom, 0px));
 }
 
 .life-safety-banner {
   display: flex;
   align-items: flex-start;
-  gap: 0.6rem;
-  padding: 0.85rem 1rem;
-  border-radius: 12px;
+  gap: 0.65rem;
+  padding: 0.9rem 1rem;
+  border-radius: 14px;
   background-color: #fef2f2;
   border: 1.5px solid #fca5a5;
   color: #991b1b;
-  font-size: 0.98rem;
+  font-size: var(--elder-scale-small);
   line-height: 1.5;
+}
+
+.banner-icon {
+  flex-shrink: 0;
+  margin-top: 0.1rem;
+}
+
+.banner-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.dial-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.dial-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.35rem 0.9rem;
+  border-radius: 999px;
+  background-color: #dc2626;
+  color: #ffffff;
+  font-size: var(--elder-scale-small);
+  font-weight: 700;
+  text-decoration: none;
 }
 
 .report-form {
@@ -368,9 +412,6 @@ onMounted(initData);
 
 .section-heading {
   margin: 0;
-  font-size: var(--elder-scale-title);
-  font-weight: 700;
-  color: #0f172a;
 }
 
 .elder-chip-list {
@@ -401,12 +442,12 @@ onMounted(initData);
 }
 
 .chip-name {
-  font-size: 1.08rem;
+  font-size: var(--elder-scale-body);
   font-weight: 700;
 }
 
 .chip-sub {
-  font-size: 0.86rem;
+  font-size: var(--elder-scale-small);
   color: #64748b;
 }
 
@@ -438,12 +479,12 @@ onMounted(initData);
 }
 
 .type-label {
-  font-size: 1.06rem;
+  font-size: var(--elder-scale-body);
   font-weight: 700;
 }
 
 .type-desc {
-  font-size: 0.88rem;
+  font-size: var(--elder-scale-small);
   color: #475569;
 }
 
@@ -487,17 +528,17 @@ onMounted(initData);
 }
 
 .sev-label {
-  font-size: 1.02rem;
+  font-size: var(--elder-scale-body);
   font-weight: 700;
 }
 
 .sev-hint {
-  font-size: 0.82rem;
+  font-size: var(--elder-scale-small);
   opacity: 0.9;
 }
 
 .field-label {
-  font-size: 1.02rem;
+  font-size: var(--elder-scale-body);
   font-weight: 700;
   color: #1e293b;
   margin-top: 0.25rem;
@@ -508,7 +549,7 @@ onMounted(initData);
   width: 100%;
   box-sizing: border-box;
   font: inherit;
-  font-size: max(1rem, 1.05em);
+  font-size: var(--elder-scale-body);
   padding: 0.75rem 0.85rem;
   border: 2px solid #94a3b8;
   border-radius: 12px;
@@ -534,7 +575,7 @@ onMounted(initData);
 }
 
 .phrase-title {
-  font-size: 0.92rem;
+  font-size: var(--elder-scale-small);
   color: #475569;
   font-weight: 600;
 }
@@ -546,27 +587,41 @@ onMounted(initData);
   border: 1.5px solid #cbd5e1;
   background-color: #f8fafc;
   color: #334155;
-  font-size: 0.94rem;
+  font-size: var(--elder-scale-small);
   line-height: 1.45;
   cursor: pointer;
 }
 
+.sticky-sos-bar {
+  position: fixed;
+  left: 50%;
+  bottom: 0;
+  transform: translateX(-50%);
+  width: min(100%, 480px);
+  z-index: 30;
+  padding: 0.75rem 1rem calc(0.75rem + env(safe-area-inset-bottom, 0px));
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(8px);
+  border-top: 1px solid #fecaca;
+  box-shadow: 0 -4px 16px rgba(15, 23, 42, 0.08);
+}
+
 .submit-sos-btn {
   width: 100%;
-  min-height: 92px;
-  padding: 1rem;
-  border-radius: 16px;
-  border: 2px solid #991b1b;
+  min-height: 56px;
+  padding: 0.85rem 1rem;
+  border-radius: 999px;
+  border: none;
   background: linear-gradient(135deg, #dc2626 0%, #b91c1c 100%);
   color: #ffffff;
-  font-size: 1.32rem;
+  font-size: var(--elder-scale-title);
   font-weight: 800;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 0.65rem;
+  gap: 0.55rem;
   cursor: pointer;
-  box-shadow: 0 8px 18px rgba(185, 28, 28, 0.28);
+  box-shadow: 0 6px 16px rgba(185, 28, 28, 0.28);
 }
 
 .submit-sos-btn:disabled {
@@ -595,14 +650,14 @@ onMounted(initData);
 
 .receipt-title {
   margin: 0;
-  font-size: 1.6rem;
+  font-size: var(--elder-scale-hero);
   font-weight: 800;
   color: #15803d;
 }
 
 .receipt-subtitle {
   margin: 0;
-  font-size: 1rem;
+  font-size: var(--elder-scale-body);
   line-height: 1.55;
   color: #334155;
 }
@@ -623,7 +678,7 @@ onMounted(initData);
   display: flex;
   justify-content: space-between;
   gap: 0.75rem;
-  font-size: 0.98rem;
+  font-size: var(--elder-scale-body);
   color: #475569;
 }
 
@@ -647,7 +702,7 @@ onMounted(initData);
   background-color: #fffbeb;
   border: 1px solid #fde68a;
   color: #92400e;
-  font-size: 0.98rem;
+  font-size: var(--elder-scale-body);
 }
 
 .receipt-actions {
@@ -667,13 +722,13 @@ onMounted(initData);
 
 .empty-title {
   margin: 0;
-  font-size: 1.15rem;
+  font-size: var(--elder-scale-title);
   font-weight: 700;
 }
 
 .empty-desc {
   margin: 0;
-  font-size: 0.98rem;
+  font-size: var(--elder-scale-body);
   color: #475569;
   line-height: 1.5;
 }

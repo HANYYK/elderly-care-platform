@@ -164,9 +164,9 @@ public class OrderController {
         return Result.success("已记录出发信息", executionRecordService.departOrder(id, request, loginUser));
     }
 
-    @Operation(summary = "确认服务完成（老人/已绑定家属或本社区工作人员代确认）")
+    @Operation(summary = "确认服务完成（老人/已绑定家属或本社区调度员代确认）")
     @OperationLog(module = "服务订单", action = "确认服务完成")
-    @PreAuthorize("hasAuthority('order:confirm') or hasRole('STAFF')")
+    @PreAuthorize("hasAuthority('order:confirm')")
     @PostMapping("/{id}/confirm")
     public Result<Void> confirmOrder(@PathVariable Long id,
                                      @RequestBody(required = false) @Valid ConfirmRequest request,

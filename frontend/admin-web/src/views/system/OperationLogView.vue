@@ -4,7 +4,8 @@ import { Refresh, Search } from '@element-plus/icons-vue';
 import PageContainer from '@/components/PageContainer.vue';
 import FilterCard from '@/components/FilterCard.vue';
 import DataTableCard from '@/components/DataTableCard.vue';
-import type { OperationLogVO } from '@shared/index';
+import StatusDot from '@/components/StatusDot.vue';
+import { formatDateTime, type OperationLogVO, type ToneType } from '@shared/index';
 import { pageOperationLogsApi } from '@/api/log';
 
 const MODULE_OPTIONS = [
@@ -40,11 +41,11 @@ const query = reactive({
   success: undefined as 0 | 1 | undefined,
 });
 
-function methodTagType(method: string): 'primary' | 'success' | 'warning' | 'danger' | 'info' {
-  const upper = (method || '').toUpperCase();
-  if (upper === 'POST') return 'success';
-  if (upper === 'PUT' || upper === 'PATCH') return 'warning';
-  if (upper === 'DELETE') return 'danger';
+function moduleTone(mod: string): ToneType {
+  if (mod.includes('应急')) return 'danger';
+  if (mod.includes('订单') || mod.includes('执行') || mod === 'order') return 'primary';
+  if (mod.includes('老人') || mod.includes('评估') || mod.includes('排班')) return 'success';
+  if (mod.includes('通知')) return 'warning';
   return 'info';
 }
 
@@ -87,7 +88,7 @@ onMounted(fetchLogs);
 </script>
 
 <template>
-  <PageContainer>
+  <PageContainer title="操作日志" description="记录平台管理员与调度员的核心接口操作、响应耗时与执行结果">
     <FilterCard>
       <el-select
         v-model="query.module"
@@ -140,8 +141,10 @@ onMounted(fetchLogs);
         <el-option label="失败" :value="0" />
       </el-select>
 
-      <el-button type="primary" :icon="Search" @click="handleSearch">查询</el-button>
-      <el-button :icon="Refresh" @click="handleReset">重置</el-button>
+      <template #actions>
+        <el-button type="primary" :icon="Search" @click="handleSearch">查询</el-button>
+        <el-button :icon="Refresh" @click="handleReset">重置</el-button>
+      </template>
     </FilterCard>
 
     <DataTableCard
@@ -159,18 +162,19 @@ onMounted(fetchLogs);
             <div class="expand-detail">
               <el-descriptions :column="2" border size="small">
                 <el-descriptions-item label="请求 URI">
-                  {{ row.requestUri || '-' }}
+                  <span class="mono-code">{{ row.requestUri || '-' }}</span>
                 </el-descriptions-item>
                 <el-descriptions-item label="客户端 IP">
-                  {{ row.ip || '-' }}
+                  <span class="num-tabular">{{ row.ip || '-' }}</span>
                 </el-descriptions-item>
                 <el-descriptions-item label="执行耗时">
-                  {{ row.costMs ?? 0 }} ms
+                  <span class="num-tabular">{{ row.costMs ?? 0 }} ms</span>
                 </el-descriptions-item>
                 <el-descriptions-item label="操作结果">
-                  <el-tag :type="row.success === 1 ? 'success' : 'danger'" size="small">
-                    {{ row.success === 1 ? '成功' : '失败' }}
-                  </el-tag>
+                  <StatusDot
+                    :label="row.success === 1 ? '成功' : '失败'"
+                    :tone="row.success === 1 ? 'success' : 'danger'"
+                  />
                 </el-descriptions-item>
                 <el-descriptions-item label="异常摘要" :span="2">
                   <span :class="row.errorMsg ? 'error-msg-text' : 'muted-text'">
@@ -182,36 +186,49 @@ onMounted(fetchLogs);
           </template>
         </el-table-column>
 
-        <el-table-column prop="createTime" label="操作时间" width="168" />
-        <el-table-column prop="module" label="所属模块" width="110">
+        <el-table-column label="操作时间" min-width="150" show-overflow-tooltip>
           <template #default="{ row }">
-            <el-tag size="small" effect="plain">{{ row.module }}</el-tag>
+            <span class="num-tabular">{{ formatDateTime(row.createTime) }}</span>
           </template>
         </el-table-column>
-        <el-table-column prop="action" label="操作描述" min-width="160" show-overflow-tooltip />
-        <el-table-column prop="username" label="操作账号" width="110">
+        <el-table-column prop="module" label="所属模块" min-width="115" show-overflow-tooltip>
+          <template #default="{ row }">
+            <StatusDot :label="row.module" :tone="moduleTone(row.module)" />
+          </template>
+        </el-table-column>
+        <el-table-column prop="action" label="操作描述" min-width="165" show-overflow-tooltip />
+        <el-table-column prop="username" label="操作账号" min-width="115" show-overflow-tooltip>
           <template #default="{ row }">{{ row.username || '-' }}</template>
         </el-table-column>
-        <el-table-column prop="realName" label="操作人姓名" width="110">
+        <el-table-column prop="realName" label="操作人姓名" min-width="110" show-overflow-tooltip>
           <template #default="{ row }">{{ row.realName || '-' }}</template>
         </el-table-column>
-        <el-table-column prop="requestMethod" label="请求方法" width="90" align="center">
+        <el-table-column prop="requestMethod" label="请求方法" width="96" align="center">
           <template #default="{ row }">
-            <el-tag :type="methodTagType(row.requestMethod)" size="small" effect="light">
-              {{ row.requestMethod }}
-            </el-tag>
+            <span class="method-badge">{{ row.requestMethod }}</span>
           </template>
         </el-table-column>
-        <el-table-column prop="requestUri" label="请求路径" min-width="180" show-overflow-tooltip />
-        <el-table-column prop="ip" label="客户端 IP" width="125">
-          <template #default="{ row }">{{ row.ip || '-' }}</template>
-        </el-table-column>
-        <el-table-column prop="costMs" label="耗时(ms)" width="90" align="right" />
-        <el-table-column label="状态" width="80" align="center">
+        <el-table-column prop="requestUri" label="请求路径" min-width="180" show-overflow-tooltip>
           <template #default="{ row }">
-            <el-tag :type="row.success === 1 ? 'success' : 'danger'" size="small">
-              {{ row.success === 1 ? '成功' : '失败' }}
-            </el-tag>
+            <span class="mono-code">{{ row.requestUri }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column prop="ip" label="客户端 IP" width="130" show-overflow-tooltip>
+          <template #default="{ row }">
+            <span class="num-tabular">{{ row.ip || '-' }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column prop="costMs" label="耗时(ms)" width="90" align="right">
+          <template #default="{ row }">
+            <span class="num-tabular">{{ row.costMs ?? 0 }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="状态" min-width="100">
+          <template #default="{ row }">
+            <StatusDot
+              :label="row.success === 1 ? '成功' : '失败'"
+              :tone="row.success === 1 ? 'success' : 'danger'"
+            />
           </template>
         </el-table-column>
     </DataTableCard>
@@ -232,5 +249,16 @@ onMounted(fetchLogs);
 
 .muted-text {
   color: var(--yilin-text-muted);
+}
+
+.method-badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background-color: #f1f5f9;
+  color: var(--yilin-text-secondary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  font-weight: 600;
 }
 </style>

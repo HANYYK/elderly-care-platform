@@ -3,13 +3,16 @@ import { computed, onMounted, reactive, ref } from 'vue';
 import { ElMessage } from 'element-plus';
 import { Checked, InfoFilled, Refresh, WarningFilled } from '@element-plus/icons-vue';
 import PageContainer from '@/components/PageContainer.vue';
+import StatusDot from '@/components/StatusDot.vue';
 import {
   AssessmentLevelLabelMap,
   CareLevelLabelMap,
+  formatDateTime,
   LivingStatusLabelMap,
   ServiceCategoryLabelMap,
   type AssessmentVO,
   type ElderProfileVO,
+  type ToneType,
 } from '@shared/index';
 import { pageEldersApi } from '@/api/elder';
 import {
@@ -62,7 +65,7 @@ const previewEvaluation = computed(() => {
   return { composite, level };
 });
 
-function levelTagType(level: string): 'success' | 'warning' | 'danger' | 'info' {
+function levelTagType(level: string): ToneType {
   if (level === 'LEVEL_1_LIGHT') return 'success';
   if (level === 'LEVEL_2_MEDIUM') return 'warning';
   if (level === 'LEVEL_3_INTENSIVE') return 'danger';
@@ -166,14 +169,28 @@ onMounted(() => {
 </script>
 
 <template>
-  <PageContainer>
+  <PageContainer
+    title="需求辅助评估"
+    description="基于日常活动自理、居家环境照护与社交支持三项维度开展社区养老需求评估（非医学诊断）"
+  >
+    <template #actions>
+      <el-button
+        :icon="Refresh"
+        native-type="button"
+        :loading="elderLoading"
+        @click="loadElders"
+      >
+        刷新档案
+      </el-button>
+    </template>
+
     <el-alert
       type="warning"
       :closable="false"
       show-icon
       class="disclaimer-banner"
       title="非医学诊断声明"
-      :description="NON_MEDICAL_NOTICE + '。评估结果由社区工作人员用于合理安排助餐、保洁、助浴、陪诊、康复陪伴与关怀探访等社区居家服务。'"
+      :description="NON_MEDICAL_NOTICE + '。评估结果由社区调度员用于合理安排助餐、保洁、助浴、陪诊、康复陪伴与关怀探访等社区居家服务。'"
     />
 
     <el-row :gutter="20" class="top-row">
@@ -318,7 +335,7 @@ onMounted(() => {
               type="info"
               :closable="false"
               show-icon
-              title="当前账号仅具备评估记录查看权限，提交新评估需由社区工作人员或管理员操作。"
+              title="当前账号仅具备评估记录查看权限，提交新评估需由社区调度员或系统管理员操作。"
             />
           </el-form>
         </el-card>
@@ -372,7 +389,7 @@ onMounted(() => {
                   <strong class="composite-num">{{ Number(activeResult.compositeScore).toFixed(2) }}</strong>
                 </el-descriptions-item>
                 <el-descriptions-item label="评估时间">
-                  {{ activeResult.assessedAt }}
+                  {{ formatDateTime(activeResult.assessedAt) }}
                 </el-descriptions-item>
                 <el-descriptions-item label="日常活动自理分">
                   {{ activeResult.adlScore }} / 100
@@ -438,28 +455,33 @@ onMounted(() => {
 
       <el-table
         v-loading="historyLoading"
+        size="default"
         :data="historyList"
         stripe
-        border
         highlight-current-row
         empty-text="暂无历史评估记录"
         @row-click="selectHistoryRow"
       >
-        <el-table-column prop="assessedAt" label="评估时间" width="175" />
-        <el-table-column prop="assessorName" label="评估员" width="110" />
+        <el-table-column label="评估时间" min-width="150" show-overflow-tooltip>
+          <template #default="{ row }">
+            <span class="num-tabular">{{ formatDateTime(row.assessedAt) }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column prop="assessorName" label="评估员" min-width="100" show-overflow-tooltip />
         <el-table-column prop="adlScore" label="自理分" width="85" align="center" />
         <el-table-column prop="livingRiskScore" label="居家分" width="85" align="center" />
         <el-table-column prop="socialSupportScore" label="陪伴分" width="85" align="center" />
         <el-table-column label="综合需求分" width="105" align="center">
           <template #default="{ row }">
-            <strong>{{ Number(row.compositeScore).toFixed(2) }}</strong>
+            <strong class="num-tabular">{{ Number(row.compositeScore).toFixed(2) }}</strong>
           </template>
         </el-table-column>
-        <el-table-column label="建议服务分级" width="185">
+        <el-table-column label="建议服务分级" min-width="175" show-overflow-tooltip>
           <template #default="{ row }">
-            <el-tag :type="levelTagType(row.suggestedLevel)" size="small">
-              {{ levelLabel(row.suggestedLevel) }}
-            </el-tag>
+            <StatusDot
+              :label="levelLabel(row.suggestedLevel)"
+              :tone="levelTagType(row.suggestedLevel)"
+            />
           </template>
         </el-table-column>
         <el-table-column label="建议服务标签" min-width="220">

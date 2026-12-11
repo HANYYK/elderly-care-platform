@@ -5,7 +5,8 @@ import { Plus, Refresh, Search } from '@element-plus/icons-vue';
 import PageContainer from '@/components/PageContainer.vue';
 import FilterCard from '@/components/FilterCard.vue';
 import DataTableCard from '@/components/DataTableCard.vue';
-import type { ServiceSkillVO } from '@shared/index';
+import StatusDot from '@/components/StatusDot.vue';
+import { formatDateTime, type ServiceSkillVO } from '@shared/index';
 import {
   createServiceSkillApi,
   deleteServiceSkillApi,
@@ -136,7 +137,18 @@ onMounted(fetchSkills);
 </script>
 
 <template>
-  <PageContainer>
+  <PageContainer title="技能字典" description="维护服务项目与服务人员共用的技能标签及资质要求">
+    <template #actions>
+      <el-button
+        v-permission="'staff:profile:write'"
+        type="primary"
+        :icon="Plus"
+        @click="openCreateDialog"
+      >
+        新增技能
+      </el-button>
+    </template>
+
     <FilterCard>
       <el-input
         v-model="keyword"
@@ -150,34 +162,34 @@ onMounted(fetchSkills);
         </template>
       </el-input>
 
-      <el-button type="primary" :icon="Search" @click="fetchSkills">查询</el-button>
-      <el-button :icon="Refresh" @click="handleReset">重置</el-button>
-
       <template #actions>
-        <el-button
-          v-permission="'staff:profile:write'"
-          type="primary"
-          :icon="Plus"
-          @click="openCreateDialog"
-        >
-          新增技能
-        </el-button>
+        <el-button type="primary" :icon="Search" @click="fetchSkills">查询</el-button>
+        <el-button :icon="Refresh" @click="handleReset">重置</el-button>
       </template>
     </FilterCard>
 
     <DataTableCard :data="tableData" :loading="loading" :show-pagination="false">
-        <el-table-column prop="skillCode" label="技能编码" width="170" />
-        <el-table-column prop="skillName" label="技能名称" min-width="180" />
-        <el-table-column prop="description" label="技能描述与资质要求" min-width="280" show-overflow-tooltip />
-        <el-table-column label="状态" width="100" align="center">
+        <el-table-column prop="skillCode" label="技能编码" min-width="150" show-overflow-tooltip>
           <template #default="{ row }">
-            <el-tag :type="row.status === 1 ? 'success' : 'info'" size="small">
-              {{ row.status === 1 ? '启用' : '停用' }}
-            </el-tag>
+            <span class="mono-code">{{ row.skillCode }}</span>
           </template>
         </el-table-column>
-        <el-table-column prop="updateTime" label="更新时间" width="175" />
-        <el-table-column label="操作" width="130" fixed="right">
+        <el-table-column prop="skillName" label="技能名称" min-width="160" show-overflow-tooltip />
+        <el-table-column prop="description" label="技能描述与资质要求" min-width="260" show-overflow-tooltip />
+        <el-table-column label="状态" min-width="100">
+          <template #default="{ row }">
+            <StatusDot
+              :label="row.status === 1 ? '启用' : '停用'"
+              :tone="row.status === 1 ? 'success' : 'info'"
+            />
+          </template>
+        </el-table-column>
+        <el-table-column label="更新时间" min-width="150" show-overflow-tooltip>
+          <template #default="{ row }">
+            <span class="num-tabular">{{ formatDateTime(row.updateTime) }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="120" fixed="right">
           <template #default="{ row }">
             <el-button
               v-permission="'staff:profile:write'"

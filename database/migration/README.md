@@ -15,3 +15,4 @@
 | `V3` | `V3__add_execution_proof_columns.sql` | 已应用 | 为 `service_execution_record` 新增 `check_in_photo_url`、`check_in_lng`、`check_in_lat` 三个上门签到凭证字段（默认 `NULL`） |
 | `V4` | `V4__add_sys_file_upload_table.sql` | 已应用 | 新增第 22 张表 `sys_file_upload`，将文件上传元数据、相对存储路径及上传者用户归属持久化落库，替代单机内存映射 |
 | `V5` | `V5__add_order_departure_columns.sql` | 已应用 | 为 `service_order` 新增 `depart_time`、`depart_lng`、`depart_lat` 三个出发工作节点留痕字段（位置字段均允许为空，不改动 `service_execution_record`） |
+| `V6` | `V6__split_staff_role_and_permissions.sql` | 已应用 | 将 `STAFF` 拆分为 `DISPATCHER`（社区调度员）与 `WORKER`（上门服务人员），迁移测试账号归属并按角色边界矩阵收口 `ADMIN` / `DISPATCHER` / `WORKER` 权限 |

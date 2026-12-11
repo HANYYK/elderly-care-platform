@@ -252,34 +252,38 @@ public class ServiceOrderService {
             wrapper.le(ServiceOrder::getAppointmentDate, query.getDateTo());
         }
 
-        // 仅对 STAFF 生效：在服务端按本人绑定的服务人员档案与有效派单记录过滤，避免前端过滤造成越权暴露
+        // 仅对 DISPATCHER 生效的可选“仅看指派给我”筛选（WORKER 已在 applyRoleScopeFilter 中强制锁定）
         if (Boolean.TRUE.equals(query.getAssignedToMe())
                 && !isAdmin(loginUser)
-                && hasRole(loginUser, RoleCode.STAFF)) {
-            ServiceStaff selfStaff = serviceStaffMapper.selectOne(
-                    new LambdaQueryWrapper<ServiceStaff>()
-                            .eq(ServiceStaff::getUserId, loginUser.getUserId())
-                            .last("LIMIT 1"));
-            if (selfStaff == null) {
-                wrapper.apply("1 = 0");
-                return wrapper;
-            }
-            List<Long> assignedOrderIds = orderDispatchMapper.selectList(
-                            new LambdaQueryWrapper<OrderDispatch>()
-                                    .eq(OrderDispatch::getStaffId, selfStaff.getId())
-                                    .in(OrderDispatch::getDispatchStatus, List.of("PENDING_ACCEPT", "ACCEPTED")))
-                    .stream()
-                    .map(OrderDispatch::getOrderId)
-                    .filter(Objects::nonNull)
-                    .distinct()
-                    .toList();
-            if (assignedOrderIds.isEmpty()) {
-                wrapper.apply("1 = 0");
-                return wrapper;
-            }
-            wrapper.in(ServiceOrder::getId, assignedOrderIds);
+                && hasRole(loginUser, RoleCode.DISPATCHER)) {
+            restrictToOwnActiveDispatches(wrapper, loginUser);
         }
         return wrapper;
+    }
+
+    private void restrictToOwnActiveDispatches(LambdaQueryWrapper<ServiceOrder> wrapper, LoginUser loginUser) {
+        ServiceStaff selfStaff = serviceStaffMapper.selectOne(
+                new LambdaQueryWrapper<ServiceStaff>()
+                        .eq(ServiceStaff::getUserId, loginUser.getUserId())
+                        .last("LIMIT 1"));
+        if (selfStaff == null) {
+            wrapper.apply("1 = 0");
+            return;
+        }
+        List<Long> assignedOrderIds = orderDispatchMapper.selectList(
+                        new LambdaQueryWrapper<OrderDispatch>()
+                                .eq(OrderDispatch::getStaffId, selfStaff.getId())
+                                .in(OrderDispatch::getDispatchStatus, List.of("PENDING_ACCEPT", "ACCEPTED")))
+                .stream()
+                .map(OrderDispatch::getOrderId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        if (assignedOrderIds.isEmpty()) {
+            wrapper.apply("1 = 0");
+            return;
+        }
+        wrapper.in(ServiceOrder::getId, assignedOrderIds);
     }
 
     public OrderDetailVO getOrderDetail(Long id, LoginUser loginUser) {
@@ -371,10 +375,7 @@ public class ServiceOrderService {
     }
 
     private void checkCreateElderPermission(ElderProfile elder, LoginUser loginUser) {
-        if (isAdmin(loginUser)) {
-            return;
-        }
-        if (hasRole(loginUser, RoleCode.STAFF)) {
+        if (hasRole(loginUser, RoleCode.DISPATCHER)) {
             Long staffCommId = requireStaffCommunityId(loginUser);
             if (!Objects.equals(elder.getCommunityId(), staffCommId)) {
                 throw new BusinessException(ResultCode.FORBIDDEN, "无权为其他社区老人代建预约");
@@ -406,9 +407,14 @@ public class ServiceOrderService {
             }
             return;
         }
-        if (hasRole(loginUser, RoleCode.STAFF)) {
-            // STAFF 强制隔离本社区订单
+        if (hasRole(loginUser, RoleCode.DISPATCHER)) {
+            // DISPATCHER 强制隔离本社区订单
             wrapper.eq(ServiceOrder::getCommunityId, requireStaffCommunityId(loginUser));
+            return;
+        }
+        if (hasRole(loginUser, RoleCode.WORKER)) {
+            // WORKER 始终强制隔离为派给本人的有效派单订单，不依赖前端参数
+            restrictToOwnActiveDispatches(wrapper, loginUser);
             return;
         }
         if (hasRole(loginUser, RoleCode.ELDER)) {
@@ -443,10 +449,28 @@ public class ServiceOrderService {
         if (isAdmin(loginUser)) {
             return order;
         }
-        if (hasRole(loginUser, RoleCode.STAFF)) {
+        if (hasRole(loginUser, RoleCode.DISPATCHER)) {
             Long staffCommId = requireStaffCommunityId(loginUser);
             if (!Objects.equals(order.getCommunityId(), staffCommId)) {
                 throw new BusinessException(ResultCode.FORBIDDEN, "无权访问其他社区订单");
+            }
+            return order;
+        }
+        if (hasRole(loginUser, RoleCode.WORKER)) {
+            ServiceStaff selfStaff = serviceStaffMapper.selectOne(
+                    new LambdaQueryWrapper<ServiceStaff>()
+                            .eq(ServiceStaff::getUserId, loginUser.getUserId())
+                            .last("LIMIT 1"));
+            if (selfStaff == null) {
+                throw new BusinessException(ResultCode.FORBIDDEN, "当前服务人员未绑定档案，无权访问订单");
+            }
+            long activeDispatchCount = orderDispatchMapper.selectCount(
+                    new LambdaQueryWrapper<OrderDispatch>()
+                            .eq(OrderDispatch::getOrderId, orderId)
+                            .eq(OrderDispatch::getStaffId, selfStaff.getId())
+                            .in(OrderDispatch::getDispatchStatus, List.of("PENDING_ACCEPT", "ACCEPTED")));
+            if (activeDispatchCount <= 0) {
+                throw new BusinessException(ResultCode.FORBIDDEN, "无权访问未指派给本人的订单");
             }
             return order;
         }

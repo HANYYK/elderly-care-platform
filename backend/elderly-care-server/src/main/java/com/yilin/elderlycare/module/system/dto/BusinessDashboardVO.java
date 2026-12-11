@@ -21,7 +21,7 @@ public class BusinessDashboardVO {
     private List<StaffLoadTopItem> staffLoadTop;
     private List<SatisfactionDistributionItem> satisfactionDistribution;
 
-    /** 仅 ADMIN 返回；STAFF 角色置 null 且不序列化该字段 */
+    /** 仅 ADMIN 返回；DISPATCHER 角色置 null 且不序列化该字段 */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     private List<CommunityComparisonItem> communityComparison;
 

@@ -4,7 +4,7 @@ import { RoleCode, type LoginRequest, type UserProfile } from '@shared/index';
 import { getMeApi, loginApi, logoutApi } from '@/api/auth';
 import { clearAdminToken, getAdminToken, setAdminToken } from '@/api/http';
 
-const ADMIN_PORTAL_ROLES: string[] = [RoleCode.ADMIN, RoleCode.STAFF];
+const ADMIN_PORTAL_ROLES: string[] = [RoleCode.ADMIN, RoleCode.DISPATCHER];
 
 export const useAuthStore = defineStore('adminAuth', () => {
   const token = ref<string>(getAdminToken());
@@ -37,7 +37,7 @@ export const useAuthStore = defineStore('adminAuth', () => {
         // 忽略端拦截吊销失败
       }
       clearSession();
-      throw new Error('老年用户与家属账号请使用移动用户端登录');
+      throw new Error('请使用移动端登录（仅系统管理员与社区调度员可登录管理后台）');
     }
 
     token.value = accessToken;

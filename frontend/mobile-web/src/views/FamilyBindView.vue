@@ -21,7 +21,7 @@ const authStore = useMobileAuthStore();
 const isFamily = computed(
   () =>
     Boolean(authStore.user?.roles?.includes(RoleCode.FAMILY)) ||
-    authStore.user?.userType === RoleCode.FAMILY
+    authStore.user?.userType === RoleCode.FAMILY,
 );
 
 const loading = ref(false);
@@ -112,7 +112,7 @@ onMounted(loadMyBindings);
 
     <template v-else>
       <section class="elder-card form-card">
-        <h2 class="section-title">申请绑定老人</h2>
+        <h2 class="elder-section-heading section-title">申请绑定老人</h2>
         <p class="section-tip">请向社区工作人员或老人获取老人档案编号（如 ELD20260003）后提交审核。</p>
 
         <div class="field-group">
@@ -166,13 +166,23 @@ onMounted(loadMyBindings);
 
       <section class="list-section">
         <div class="list-head">
-          <h2 class="section-title">我的绑定记录</h2>
+          <h2 class="elder-section-heading section-title">我的绑定记录</h2>
           <span class="list-count">共 {{ bindings.length }} 条</span>
         </div>
 
         <van-skeleton title :row="3" :loading="loading">
           <div v-if="bindings.length === 0" class="elder-card empty-box">
-            暂未提交老人绑定申请，请在上方输入档案编号添加。
+            <van-empty description="暂未提交老人绑定申请，请在上方输入档案编号添加">
+              <template #image>
+                <svg viewBox="0 0 120 100" width="96" height="80" fill="none" aria-hidden="true">
+                  <circle cx="60" cy="50" r="38" fill="#e7f1f0" />
+                  <circle cx="52" cy="43" r="9" fill="#ffffff" stroke="#0f766e" stroke-width="2.5" />
+                  <path d="M36 68C36 59 43 53 52 53C61 53 68 59 68 68" stroke="#0f766e" stroke-width="2.5" stroke-linecap="round" />
+                  <circle cx="76" cy="46" r="7" fill="#ffffff" stroke="#0f766e" stroke-width="2.5" />
+                  <path d="M68 66C69 60 72 56 77 56C82 56 86 60 87 66" stroke="#0f766e" stroke-width="2.5" stroke-linecap="round" />
+                </svg>
+              </template>
+            </van-empty>
           </div>
           <div v-else class="binding-list">
             <article v-for="item in bindings" :key="item.id" class="elder-card binding-card">
@@ -268,14 +278,11 @@ onMounted(loadMyBindings);
 
 .section-title {
   margin: 0;
-  font-size: var(--elder-scale-title);
-  font-weight: 700;
-  color: var(--elder-text-primary);
 }
 
 .section-tip {
   margin: 0;
-  font-size: 0.95rem;
+  font-size: var(--elder-scale-small);
   color: var(--elder-text-muted);
 }
 
@@ -344,7 +351,7 @@ onMounted(loadMyBindings);
 
 .switch-sub {
   margin-top: 0.15rem;
-  font-size: 0.9rem;
+  font-size: var(--elder-scale-small);
   color: var(--elder-text-muted);
 }
 
@@ -366,7 +373,7 @@ onMounted(loadMyBindings);
 }
 
 .list-count {
-  font-size: 0.95rem;
+  font-size: var(--elder-scale-small);
   color: var(--elder-text-muted);
 }
 
@@ -410,7 +417,7 @@ onMounted(loadMyBindings);
 
 .elder-code {
   margin-top: 0.2rem;
-  font-size: 0.95rem;
+  font-size: var(--elder-scale-small);
   color: var(--elder-text-muted);
 }
 

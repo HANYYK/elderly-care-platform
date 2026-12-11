@@ -166,7 +166,7 @@ class StaffScheduleIntegrationTest {
 
     @Test
     @Transactional
-    @DisplayName("3. STAFF社区边界隔离：只看本社区排班，操作异社区人员/排班返回403")
+    @DisplayName("3. DISPATCHER社区边界隔离：只看本社区排班，操作异社区人员/排班返回403")
     void staffCommunityIsolationShouldHold() throws Exception {
         String staff01Token = loginAndGetToken("staff01", "Yilin@2026");
 

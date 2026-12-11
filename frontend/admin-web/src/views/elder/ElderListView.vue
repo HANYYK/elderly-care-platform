@@ -5,8 +5,10 @@ import { Download, Plus, Refresh, Search } from '@element-plus/icons-vue';
 import PageContainer from '@/components/PageContainer.vue';
 import FilterCard from '@/components/FilterCard.vue';
 import DataTableCard from '@/components/DataTableCard.vue';
+import StatusDot from '@/components/StatusDot.vue';
 import {
   CareLevelLabelMap,
+  CareLevelToneMap,
   LivingStatusLabelMap,
   RoleCode,
   type CommunityInfo,
@@ -113,19 +115,13 @@ function calcAge(birthDate: string | null): string {
   return age >= 0 ? `${age}岁` : '-';
 }
 
-function careTagType(level: string): 'success' | 'info' | 'warning' | 'danger' {
-  switch (level) {
-    case 'SELF_CARE':
-      return 'success';
-    case 'MILD':
-      return 'info';
-    case 'MODERATE':
-      return 'warning';
-    case 'SEVERE':
-      return 'danger';
-    default:
-      return 'info';
-  }
+const pageActiveCount = computed(() => tableData.value.filter((item) => item.status === 1).length);
+const pageIntensiveCount = computed(
+  () => tableData.value.filter((item) => item.careLevel === 'MODERATE' || item.careLevel === 'SEVERE').length,
+);
+
+function careTone(level: string) {
+  return CareLevelToneMap[level] ?? 'info';
 }
 
 async function loadCommunities() {
@@ -318,7 +314,41 @@ onMounted(async () => {
 </script>
 
 <template>
-  <PageContainer>
+  <PageContainer title="老人档案" description="维护社区老年人基础信息、居住情况、照护等级及紧急联系人档案">
+    <template #actions>
+      <el-button
+        v-permission="'elder:profile:list'"
+        :icon="Download"
+        :loading="exporting"
+        @click="handleExportCsv"
+      >
+        导出 CSV
+      </el-button>
+      <el-button
+        v-permission="'elder:profile:write'"
+        type="primary"
+        :icon="Plus"
+        @click="openCreate"
+      >
+        新增档案
+      </el-button>
+    </template>
+
+    <template #stats>
+      <div class="stat-mini yilin-card">
+        <span class="stat-label">档案总计</span>
+        <strong class="stat-value num-tabular">{{ total }}</strong>
+      </div>
+      <div class="stat-mini yilin-card">
+        <span class="stat-label">本页在管</span>
+        <strong class="stat-value num-tabular">{{ pageActiveCount }}</strong>
+      </div>
+      <div class="stat-mini yilin-card">
+        <span class="stat-label">本页中重度照护</span>
+        <strong class="stat-value num-tabular">{{ pageIntensiveCount }}</strong>
+      </div>
+    </template>
+
     <FilterCard>
       <el-input
         v-model="query.keyword"
@@ -347,26 +377,10 @@ onMounted(async () => {
         <el-option label="在管" :value="1" />
         <el-option label="停用" :value="0" />
       </el-select>
-      <el-button type="primary" :icon="Search" @click="handleSearch">查询</el-button>
-      <el-button :icon="Refresh" @click="handleReset">重置</el-button>
 
       <template #actions>
-        <el-button
-          v-permission="'elder:profile:list'"
-          :icon="Download"
-          :loading="exporting"
-          @click="handleExportCsv"
-        >
-          导出 CSV
-        </el-button>
-        <el-button
-          v-permission="'elder:profile:write'"
-          type="primary"
-          :icon="Plus"
-          @click="openCreate"
-        >
-          新增档案
-        </el-button>
+        <el-button type="primary" :icon="Search" @click="handleSearch">查询</el-button>
+        <el-button :icon="Refresh" @click="handleReset">重置</el-button>
       </template>
     </FilterCard>
 
@@ -379,38 +393,46 @@ onMounted(async () => {
       @update:page-num="fetchElders"
       @update:page-size="handleSearch"
     >
-        <el-table-column prop="elderCode" label="档案编号" min-width="115" />
-        <el-table-column prop="name" label="姓名" min-width="88" />
+        <el-table-column prop="elderCode" label="档案编号" min-width="140" show-overflow-tooltip>
+          <template #default="{ row }">
+            <span class="mono-code">{{ row.elderCode }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column prop="name" label="姓名" min-width="96" show-overflow-tooltip />
         <el-table-column label="性别" width="66" align="center">
           <template #default="{ row }">{{ row.gender === 1 ? '男' : '女' }}</template>
         </el-table-column>
         <el-table-column label="年龄" width="72" align="center">
           <template #default="{ row }">{{ calcAge(row.birthDate) }}</template>
         </el-table-column>
-        <el-table-column label="居住情况" min-width="98">
+        <el-table-column label="居住情况" min-width="100" show-overflow-tooltip>
           <template #default="{ row }">
             {{ LivingStatusLabelMap[row.livingStatus] ?? row.livingStatus }}
           </template>
         </el-table-column>
-        <el-table-column label="照护等级" width="102" align="center">
+        <el-table-column label="照护等级" min-width="110">
           <template #default="{ row }">
-            <el-tag :type="careTagType(row.careLevel)" size="small" effect="plain">
-              {{ CareLevelLabelMap[row.careLevel] ?? row.careLevel }}
-            </el-tag>
+            <StatusDot
+              :label="CareLevelLabelMap[row.careLevel] ?? row.careLevel"
+              :tone="careTone(row.careLevel)"
+            />
           </template>
         </el-table-column>
-        <el-table-column prop="phone" label="联系电话" min-width="116">
-          <template #default="{ row }">{{ row.phone || '-' }}</template>
-        </el-table-column>
-        <el-table-column prop="communityName" label="所属社区" min-width="120" show-overflow-tooltip />
-        <el-table-column label="状态" width="76" align="center">
+        <el-table-column prop="phone" label="联系电话" min-width="130" show-overflow-tooltip>
           <template #default="{ row }">
-            <el-tag :type="row.status === 1 ? 'success' : 'info'" size="small">
-              {{ row.status === 1 ? '在管' : '停用' }}
-            </el-tag>
+            <span class="num-tabular">{{ row.phone || '-' }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="115">
+        <el-table-column prop="communityName" label="所属社区" min-width="130" show-overflow-tooltip />
+        <el-table-column label="状态" min-width="100">
+          <template #default="{ row }">
+            <StatusDot
+              :label="row.status === 1 ? '在管' : '停用'"
+              :tone="row.status === 1 ? 'success' : 'info'"
+            />
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="120" fixed="right">
           <template #default="{ row }">
             <el-button
               v-permission="'elder:profile:write'"
@@ -432,30 +454,33 @@ onMounted(async () => {
         </el-table-column>
     </DataTableCard>
 
-    <el-dialog v-model="dialogVisible" :title="dialogTitle" width="580px" destroy-on-close>
-      <el-form ref="formRef" :model="form" :rules="formRules" label-width="102px">
-        <el-form-item v-if="editingId" label="档案编号">
-          <el-input :model-value="form.elderCode" disabled />
-        </el-form-item>
-
-        <el-form-item label="所属社区" prop="communityId">
-          <el-select
-            v-if="isAdmin"
-            v-model="form.communityId"
-            placeholder="请选择所属社区"
-            style="width: 100%"
-          >
-            <el-option
-              v-for="c in communityList"
-              :key="c.id"
-              :label="c.communityName"
-              :value="c.id"
-            />
-          </el-select>
-          <el-input v-else :model-value="authStore.user?.communityName || '当前社区'" disabled />
-        </el-form-item>
-
-        <el-row :gutter="12">
+    <el-dialog v-model="dialogVisible" :title="dialogTitle" width="640px" destroy-on-close>
+      <el-form ref="formRef" :model="form" :rules="formRules" label-width="96px">
+        <div class="form-section-title">基本信息</div>
+        <el-row :gutter="16">
+          <el-col v-if="editingId" :span="12">
+            <el-form-item label="档案编号">
+              <el-input :model-value="form.elderCode" disabled />
+            </el-form-item>
+          </el-col>
+          <el-col :span="editingId ? 12 : 24">
+            <el-form-item label="所属社区" prop="communityId">
+              <el-select
+                v-if="isAdmin"
+                v-model="form.communityId"
+                placeholder="请选择所属社区"
+                style="width: 100%"
+              >
+                <el-option
+                  v-for="c in communityList"
+                  :key="c.id"
+                  :label="c.communityName"
+                  :value="c.id"
+                />
+              </el-select>
+              <el-input v-else :model-value="authStore.user?.communityName || '当前社区'" disabled />
+            </el-form-item>
+          </el-col>
           <el-col :span="12">
             <el-form-item label="老人姓名" prop="name">
               <el-input v-model="form.name" placeholder="请输入姓名" />
@@ -469,9 +494,6 @@ onMounted(async () => {
               </el-radio-group>
             </el-form-item>
           </el-col>
-        </el-row>
-
-        <el-row :gutter="12">
           <el-col :span="12">
             <el-form-item label="出生日期">
               <el-date-picker
@@ -488,20 +510,23 @@ onMounted(async () => {
               <el-input v-model="form.phone" placeholder="选填，11位手机号" />
             </el-form-item>
           </el-col>
+          <el-col :span="24">
+            <el-form-item label="脱敏证件号" prop="idCardMasked">
+              <el-input
+                v-model="form.idCardMasked"
+                placeholder="仅填脱敏证件号，如 310101********0001"
+              />
+            </el-form-item>
+          </el-col>
         </el-row>
 
-        <el-form-item label="脱敏证件号" prop="idCardMasked">
-          <el-input
-            v-model="form.idCardMasked"
-            placeholder="仅填脱敏证件号，如 310101********0001"
-          />
-        </el-form-item>
-
-        <el-form-item label="居住地址" prop="address">
-          <el-input v-model="form.address" placeholder="请输入详细上门地址" />
-        </el-form-item>
-
-        <el-row :gutter="12">
+        <div class="form-section-title">居住照护</div>
+        <el-row :gutter="16">
+          <el-col :span="24">
+            <el-form-item label="居住地址" prop="address">
+              <el-input v-model="form.address" placeholder="请输入详细上门地址" />
+            </el-form-item>
+          </el-col>
           <el-col :span="12">
             <el-form-item label="居住情况" prop="livingStatus">
               <el-select v-model="form.livingStatus" style="width: 100%">
@@ -526,13 +551,15 @@ onMounted(async () => {
               </el-select>
             </el-form-item>
           </el-col>
+          <el-col :span="24">
+            <el-form-item label="关注标签">
+              <el-input v-model="form.healthTags" placeholder="非医疗诊断，如：低盐饮食,助浴防滑" />
+            </el-form-item>
+          </el-col>
         </el-row>
 
-        <el-form-item label="关注标签">
-          <el-input v-model="form.healthTags" placeholder="非医疗诊断，如：低盐饮食,助浴防滑" />
-        </el-form-item>
-
-        <el-row :gutter="12">
+        <div class="form-section-title">紧急联系</div>
+        <el-row :gutter="16">
           <el-col :span="12">
             <el-form-item label="紧急联系人">
               <el-input v-model="form.emergencyContactName" placeholder="姓名" />
@@ -543,14 +570,15 @@ onMounted(async () => {
               <el-input v-model="form.emergencyContactPhone" placeholder="11位手机号" />
             </el-form-item>
           </el-col>
+          <el-col :span="24">
+            <el-form-item label="档案状态">
+              <el-radio-group v-model="form.status">
+                <el-radio :value="1">在管</el-radio>
+                <el-radio :value="0">停用</el-radio>
+              </el-radio-group>
+            </el-form-item>
+          </el-col>
         </el-row>
-
-        <el-form-item label="档案状态">
-          <el-radio-group v-model="form.status">
-            <el-radio :value="1">在管</el-radio>
-            <el-radio :value="0">停用</el-radio>
-          </el-radio-group>
-        </el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="dialogVisible = false">取消</el-button>
@@ -559,3 +587,24 @@ onMounted(async () => {
     </el-dialog>
   </PageContainer>
 </template>
+
+<style scoped>
+.stat-mini {
+  padding: var(--yilin-space-3) var(--yilin-space-4);
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--yilin-space-2);
+}
+
+.stat-label {
+  font-size: var(--yilin-font-sm);
+  color: var(--yilin-text-secondary);
+}
+
+.stat-value {
+  font-size: var(--yilin-font-xl);
+  font-weight: 700;
+  color: var(--yilin-text-primary);
+}
+</style>

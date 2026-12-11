@@ -57,7 +57,7 @@ public class DispatchService {
         if (order == null) {
             throw new BusinessException(ResultCode.NOT_FOUND, "服务订单不存在");
         }
-        checkCommunityScope(order, loginUser, "无权为其他社区订单派单");
+        checkDispatcherCommunityScope(order, loginUser, "无权为其他社区订单派单");
 
         if (!OrderStatus.PENDING_DISPATCH.name().equals(order.getOrderStatus())) {
             throw new BusinessException(ResultCode.CONFLICT, "当前订单状态不允许派单");
@@ -126,7 +126,7 @@ public class DispatchService {
         if (order == null) {
             throw new BusinessException(ResultCode.NOT_FOUND, "服务订单不存在");
         }
-        checkCommunityScope(order, loginUser, "无权操作其他社区派单");
+        checkWorkerCommunityScope(order, loginUser, "无权操作其他社区派单");
 
         if (!OrderStatus.DISPATCHED.name().equals(order.getOrderStatus())) {
             throw new BusinessException(ResultCode.CONFLICT, "当前订单状态不允许接单");
@@ -152,7 +152,7 @@ public class DispatchService {
         if (order == null) {
             throw new BusinessException(ResultCode.NOT_FOUND, "服务订单不存在");
         }
-        checkCommunityScope(order, loginUser, "无权操作其他社区派单");
+        checkWorkerCommunityScope(order, loginUser, "无权操作其他社区派单");
 
         if (!OrderStatus.DISPATCHED.name().equals(order.getOrderStatus())) {
             throw new BusinessException(ResultCode.CONFLICT, "当前订单状态不允许拒单");
@@ -193,15 +193,15 @@ public class DispatchService {
     }
 
     private void checkWorkerIdentityIfBound(OrderDispatch dispatch, LoginUser loginUser) {
-        if (isAdmin(loginUser)) {
-            return;
+        if (loginUser == null || loginUser.getUserId() == null) {
+            throw new BusinessException(ResultCode.UNAUTHORIZED, "未登录或登录状态已失效");
         }
-        // 若当前账号绑定了具体服务人员档案（如 worker01/worker02），仅允许操作指派给自己的任务
+        // 严格要求当前账号绑定了对应派单的服务人员档案（不放行 ADMIN 或未绑定账号）
         ServiceStaff operatorStaff = serviceStaffMapper.selectOne(
                 new LambdaQueryWrapper<ServiceStaff>()
                         .eq(ServiceStaff::getUserId, loginUser.getUserId())
                         .last("LIMIT 1"));
-        if (operatorStaff != null && !Objects.equals(operatorStaff.getId(), dispatch.getStaffId())) {
+        if (operatorStaff == null || !Objects.equals(operatorStaff.getId(), dispatch.getStaffId())) {
             throw new BusinessException(ResultCode.FORBIDDEN, "无权响应指派给其他服务人员的派单");
         }
     }
@@ -255,9 +255,12 @@ public class DispatchService {
         return null;
     }
 
-    private void checkCommunityScope(ServiceOrder order, LoginUser loginUser, String message) {
+    private void checkDispatcherCommunityScope(ServiceOrder order, LoginUser loginUser, String message) {
         if (isAdmin(loginUser)) {
             return;
+        }
+        if (!hasRole(loginUser, RoleCode.DISPATCHER)) {
+            throw new BusinessException(ResultCode.FORBIDDEN, message);
         }
         Long commId = loginUser != null ? loginUser.getCommunityId() : null;
         if (commId == null || !Objects.equals(order.getCommunityId(), commId)) {
@@ -265,8 +268,19 @@ public class DispatchService {
         }
     }
 
+    private void checkWorkerCommunityScope(ServiceOrder order, LoginUser loginUser, String message) {
+        Long commId = loginUser != null ? loginUser.getCommunityId() : null;
+        if (commId == null || !Objects.equals(order.getCommunityId(), commId)) {
+            throw new BusinessException(ResultCode.FORBIDDEN, message);
+        }
+    }
+
     private boolean isAdmin(LoginUser loginUser) {
+        return hasRole(loginUser, RoleCode.ADMIN);
+    }
+
+    private boolean hasRole(LoginUser loginUser, String roleCode) {
         return loginUser != null && loginUser.getRoles() != null
-                && loginUser.getRoles().contains(RoleCode.ADMIN);
+                && loginUser.getRoles().contains(roleCode);
     }
 }

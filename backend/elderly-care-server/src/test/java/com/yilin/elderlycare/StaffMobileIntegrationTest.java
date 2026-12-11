@@ -9,12 +9,16 @@ import com.yilin.elderlycare.module.order.mapper.OrderDispatchMapper;
 import com.yilin.elderlycare.module.order.mapper.ServiceOrderMapper;
 import com.yilin.elderlycare.module.staff.entity.ServiceStaff;
 import com.yilin.elderlycare.module.staff.mapper.ServiceStaffMapper;
+import com.yilin.elderlycare.module.system.entity.SysUser;
+import com.yilin.elderlycare.module.system.mapper.SysUserMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.transaction.annotation.Transactional;
@@ -27,8 +31,11 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 
+import static org.hamcrest.Matchers.everyItem;
+import static org.hamcrest.Matchers.is;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -57,40 +64,30 @@ class StaffMobileIntegrationTest {
     @Autowired
     private OrderDispatchMapper orderDispatchMapper;
 
+    @Autowired
+    private SysUserMapper sysUserMapper;
+
+    @Autowired
+    private PasswordEncoder passwordEncoder;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
     @Test
     @Transactional
-    @DisplayName("1. staff01 与 worker01 查询 assignedToMe=true 仅返回派给本人的有效订单")
-    void assignedToMeShouldOnlyReturnOwnActiveDispatches() throws Exception {
-        // 在事务内为 staff01(user_id=2, community_id=1) 绑定临时服务人员档案，测试结束自动回滚
-        ServiceStaff staff01Profile = createTempStaffForUser(2L, 1L, "STF_TEST_STAFF01", "陈晨");
+    @DisplayName("1. worker01 无论是否传 assignedToMe=true 都仅返回派给本人的有效订单")
+    void workerShouldOnlySeeOwnActiveDispatchesWithOrWithoutAssignedToMe() throws Exception {
+        // 构造一条派给 worker01(staff_id=1) 的待接单订单，以及一条 worker01 已拒单的历史派单订单
+        ServiceOrder activeOrder = createTempDispatchedOrder("ORD_MOBILE_W1_ACTIVE", 1L, 1L, 4L, 1L);
+        createTempDispatch(activeOrder.getId(), 1L, 2L, "PENDING_ACCEPT");
 
-        // 构造一条派给 staff01 的待接单订单，以及一条 staff01 已拒单的历史派单订单
-        ServiceOrder activeOrder = createTempDispatchedOrder("ORD_MOBILE_S1_ACTIVE", 1L, 1L, 4L, 1L);
-        createTempDispatch(activeOrder.getId(), staff01Profile.getId(), 2L, "PENDING_ACCEPT");
+        ServiceOrder rejectedOrder = createTempDispatchedOrder("ORD_MOBILE_W1_REJECTED", 1L, 1L, 4L, 1L);
+        createTempDispatch(rejectedOrder.getId(), 1L, 2L, "REJECTED");
 
-        ServiceOrder rejectedOrder = createTempDispatchedOrder("ORD_MOBILE_S1_REJECTED", 1L, 1L, 4L, 1L);
-        createTempDispatch(rejectedOrder.getId(), staff01Profile.getId(), 2L, "REJECTED");
-
-        String staff01Token = loginAndGetToken("staff01", "Yilin@2026");
-
-        MvcResult staff01Res = mockMvc.perform(get("/api/v1/orders")
-                        .param("pageNum", "1")
-                        .param("pageSize", "50")
-                        .param("assignedToMe", "true")
-                        .header("Authorization", "Bearer " + staff01Token))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.code").value(200))
-                .andReturn();
-
-        Set<String> staff01OrderNos = extractOrderNos(staff01Res);
-        assertEquals(1, staff01OrderNos.size(), "staff01 仅应看到派给自己的 1 条有效订单");
-        assertTrue(staff01OrderNos.contains("ORD_MOBILE_S1_ACTIVE"), "应包含派给 staff01 的有效订单");
-        assertFalse(staff01OrderNos.contains("ORD_MOBILE_S1_REJECTED"), "已拒单历史记录不应出现在 assignedToMe 结果中");
-        assertFalse(staff01OrderNos.contains("ORD202612080002"), "不应包含同社区其他护理员(worker02)的订单");
-
-        // 校验已有绑定档案 worker01(staff_id=1) 仅返回自己的订单，不包含 worker02 的 ORD202612080002
         String worker01Token = loginAndGetToken("worker01", "Yilin@2026");
-        MvcResult worker01Res = mockMvc.perform(get("/api/v1/orders")
+
+        // 1.1 传 assignedToMe=true
+        MvcResult withParamRes = mockMvc.perform(get("/api/v1/orders")
                         .param("pageNum", "1")
                         .param("pageSize", "50")
                         .param("assignedToMe", "true")
@@ -99,63 +96,114 @@ class StaffMobileIntegrationTest {
                 .andExpect(jsonPath("$.code").value(200))
                 .andReturn();
 
-        Set<String> worker01OrderNos = extractOrderNos(worker01Res);
-        assertTrue(worker01OrderNos.contains("ORD202612070001"));
-        assertTrue(worker01OrderNos.contains("ORD202612080001"));
-        assertFalse(worker01OrderNos.contains("ORD202612080002"), "worker01 不应看到派给 worker02 的订单");
-        assertFalse(worker01OrderNos.contains("ORD_MOBILE_S1_ACTIVE"), "worker01 不应看到派给 staff01 的订单");
+        Set<String> withParamOrderNos = extractOrderNos(withParamRes);
+        assertTrue(withParamOrderNos.contains("ORD202612070001"));
+        assertTrue(withParamOrderNos.contains("ORD202612080001"));
+        assertTrue(withParamOrderNos.contains("ORD_MOBILE_W1_ACTIVE"));
+        assertFalse(withParamOrderNos.contains("ORD_MOBILE_W1_REJECTED"), "已拒单历史记录不应出现");
+        assertFalse(withParamOrderNos.contains("ORD202612080002"), "worker01 不应看到派给 worker02 的订单");
+
+        // 1.2 不传 assignedToMe 参数，WORKER 仍被强制隔离至本人有效派单
+        MvcResult withoutParamRes = mockMvc.perform(get("/api/v1/orders")
+                        .param("pageNum", "1")
+                        .param("pageSize", "50")
+                        .header("Authorization", "Bearer " + worker01Token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200))
+                .andReturn();
+
+        Set<String> withoutParamOrderNos = extractOrderNos(withoutParamRes);
+        assertEquals(withParamOrderNos, withoutParamOrderNos, "WORKER 不传 assignedToMe 时也必须仅见本人有效派单");
     }
 
     @Test
     @Transactional
-    @DisplayName("2. staff02 跨社区及同社区非本人服务人员调用 staff01 订单 accept 均返回 403")
-    void staff02AndOtherWorkerAcceptStaff01OrderShouldReturn403() throws Exception {
-        ServiceStaff staff01Profile = createTempStaffForUser(2L, 1L, "STF_TEST_STAFF01_B", "陈晨");
-        ServiceOrder staff01Order = createTempDispatchedOrder("ORD_MOBILE_S1_ACCEPT", 1L, 1L, 4L, 1L);
-        createTempDispatch(staff01Order.getId(), staff01Profile.getId(), 2L, "PENDING_ACCEPT");
+    @DisplayName("2. worker02、staff01(DISPATCHER)、elder01、admin 调用 worker01 订单 accept 均返回 403")
+    void nonTargetWorkerDispatcherElderAndAdminAcceptShouldReturn403() throws Exception {
+        ServiceOrder worker01Order = createTempDispatchedOrder("ORD_MOBILE_W1_ACCEPT", 1L, 1L, 4L, 1L);
+        createTempDispatch(worker01Order.getId(), 1L, 2L, "PENDING_ACCEPT");
 
-        // staff02 属于社区 2，调用社区 1 staff01 订单的 accept 必须返回 403
-        String staff02Token = loginAndGetToken("staff02", "Yilin@2026");
-        mockMvc.perform(post("/api/v1/orders/{id}/dispatch/accept", staff01Order.getId())
-                        .header("Authorization", "Bearer " + staff02Token))
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.code").value(403));
-
-        // 同社区其他绑定服务人员 worker02 调用非本人派单的 accept 也必须返回 403
         String worker02Token = loginAndGetToken("worker02", "Yilin@2026");
-        mockMvc.perform(post("/api/v1/orders/{id}/dispatch/accept", staff01Order.getId())
-                        .header("Authorization", "Bearer " + worker02Token))
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.code").value(403));
+        String staff01Token = loginAndGetToken("staff01", "Yilin@2026");
+        String elder01Token = loginAndGetToken("elder01", "Yilin@2026");
+        String adminToken = loginAndGetToken("admin", "Yilin@2026");
+
+        for (String token : new String[]{worker02Token, staff01Token, elder01Token, adminToken}) {
+            mockMvc.perform(post("/api/v1/orders/{id}/dispatch/accept", worker01Order.getId())
+                            .header("Authorization", "Bearer " + token))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value(403));
+        }
 
         // 数据库中该订单状态必须保持 DISPATCHED 未被篡改
-        ServiceOrder reloaded = serviceOrderMapper.selectById(staff01Order.getId());
+        ServiceOrder reloaded = serviceOrderMapper.selectById(worker01Order.getId());
         assertEquals(OrderStatus.DISPATCHED.name(), reloaded.getOrderStatus());
     }
 
     @Test
     @Transactional
-    @DisplayName("3. elder01 调用 accept 返回 403 且未绑定护理档案的 STAFF 查 assignedToMe 安全返回空列表")
-    void elder01AcceptShouldReturn403AndUnboundStaffReturnsEmpty() throws Exception {
-        ServiceStaff staff01Profile = createTempStaffForUser(2L, 1L, "STF_TEST_STAFF01_C", "陈晨");
-        ServiceOrder staff01Order = createTempDispatchedOrder("ORD_MOBILE_S1_ELDER", 1L, 1L, 4L, 1L);
-        createTempDispatch(staff01Order.getId(), staff01Profile.getId(), 2L, "PENDING_ACCEPT");
+    @DisplayName("3. WORKER 仅可查询本人排班与本人服务档案，忽略越权筛选参数且未绑定 WORKER 安全返回空集")
+    void workerScheduleAndProfileShouldBeScopedToSelf() throws Exception {
+        String worker01Token = loginAndGetToken("worker01", "Yilin@2026");
 
-        String elder01Token = loginAndGetToken("elder01", "Yilin@2026");
-        mockMvc.perform(post("/api/v1/orders/{id}/dispatch/accept", staff01Order.getId())
-                        .header("Authorization", "Bearer " + elder01Token))
+        // 3.1 WORKER 即使传入 staffId=2 与 communityId=2，也仅返回自己(staff_id=1)的排班
+        mockMvc.perform(get("/api/v1/staff/schedules")
+                        .param("pageNum", "1")
+                        .param("pageSize", "50")
+                        .param("staffId", "2")
+                        .param("communityId", "2")
+                        .header("Authorization", "Bearer " + worker01Token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.total").value(3))
+                .andExpect(jsonPath("$.data.records[*].staffId", everyItem(is(1))));
+
+        // 3.2 WORKER 查询 GET /api/v1/staff 仅返回本人档案，查他人详情返回 403
+        mockMvc.perform(get("/api/v1/staff")
+                        .param("communityId", "2")
+                        .header("Authorization", "Bearer " + worker01Token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.total").value(1))
+                .andExpect(jsonPath("$.data.records[0].staffCode").value("STF202601"));
+
+        mockMvc.perform(get("/api/v1/staff/1")
+                        .header("Authorization", "Bearer " + worker01Token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.staffCode").value("STF202601"));
+
+        mockMvc.perform(get("/api/v1/staff/2")
+                        .header("Authorization", "Bearer " + worker01Token))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value(403));
 
-        // staff02 未绑定 service_staff 档案，查 assignedToMe=true 必须安全返回空集
-        String staff02Token = loginAndGetToken("staff02", "Yilin@2026");
+        // 3.3 未绑定 service_staff 档案的 WORKER 账号查订单与排班安全返回空列表
+        Long workerRoleId = jdbcTemplate.queryForObject(
+                "SELECT id FROM sys_role WHERE role_code = 'WORKER' AND deleted = 0 LIMIT 1",
+                Long.class);
+        assertNotNull(workerRoleId);
+        SysUser unboundWorker = new SysUser();
+        unboundWorker.setUsername("worker_unbound");
+        unboundWorker.setPasswordHash(passwordEncoder.encode("Yilin@2026"));
+        unboundWorker.setRealName("未绑定服务人员");
+        unboundWorker.setPhone("13900001234");
+        unboundWorker.setGender(1);
+        unboundWorker.setCommunityId(1L);
+        unboundWorker.setUserType("WORKER");
+        unboundWorker.setStatus(1);
+        sysUserMapper.insert(unboundWorker);
+        jdbcTemplate.update("INSERT INTO sys_user_role (user_id, role_id) VALUES (?, ?)", unboundWorker.getId(), workerRoleId);
+
+        String unboundToken = loginAndGetToken("worker_unbound", "Yilin@2026");
         mockMvc.perform(get("/api/v1/orders")
-                        .param("pageNum", "1")
-                        .param("pageSize", "20")
-                        .param("assignedToMe", "true")
-                        .header("Authorization", "Bearer " + staff02Token))
+                        .header("Authorization", "Bearer " + unboundToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.total").value(0))
+                .andExpect(jsonPath("$.data.records").isEmpty());
+
+        mockMvc.perform(get("/api/v1/staff/schedules")
+                        .header("Authorization", "Bearer " + unboundToken))
+                .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.total").value(0))
                 .andExpect(jsonPath("$.data.records").isEmpty());
     }
