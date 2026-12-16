@@ -6,18 +6,27 @@ import com.yilin.elderlycare.common.api.PageResult;
 import com.yilin.elderlycare.common.api.ResultCode;
 import com.yilin.elderlycare.common.constant.RoleCode;
 import com.yilin.elderlycare.common.exception.BusinessException;
+import com.yilin.elderlycare.common.security.SecurityScopeUtils;
 import com.yilin.elderlycare.module.system.dto.UserCreateRequest;
 import com.yilin.elderlycare.module.system.dto.UserUpdateRequest;
 import com.yilin.elderlycare.module.system.dto.UserVO;
 import com.yilin.elderlycare.module.system.entity.CommunityInfo;
+import com.yilin.elderlycare.module.system.entity.SysPermission;
 import com.yilin.elderlycare.module.system.entity.SysRole;
+import com.yilin.elderlycare.module.system.entity.SysRolePermission;
 import com.yilin.elderlycare.module.system.entity.SysUser;
 import com.yilin.elderlycare.module.system.entity.SysUserRole;
 import com.yilin.elderlycare.module.system.mapper.CommunityInfoMapper;
+import com.yilin.elderlycare.module.system.mapper.SysPermissionMapper;
 import com.yilin.elderlycare.module.system.mapper.SysRoleMapper;
+import com.yilin.elderlycare.module.system.mapper.SysRolePermissionMapper;
 import com.yilin.elderlycare.module.system.mapper.SysUserMapper;
 import com.yilin.elderlycare.module.system.mapper.SysUserRoleMapper;
+import com.yilin.elderlycare.security.LoginUser;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -31,6 +40,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
@@ -40,6 +50,7 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class SysUserService {
 
+    private static final Pattern PASSWORD_STRENGTH_PATTERN = Pattern.compile("^(?=.*[A-Za-z])(?=.*\\d)\\S{8,32}$");
     private static final Set<String> VALID_USER_TYPES = Set.of(
             RoleCode.ADMIN,
             RoleCode.DISPATCHER,
@@ -51,6 +62,8 @@ public class SysUserService {
     private final SysUserMapper sysUserMapper;
     private final SysRoleMapper sysRoleMapper;
     private final SysUserRoleMapper sysUserRoleMapper;
+    private final SysRolePermissionMapper sysRolePermissionMapper;
+    private final SysPermissionMapper sysPermissionMapper;
     private final CommunityInfoMapper communityInfoMapper;
     private final PasswordEncoder passwordEncoder;
 
@@ -123,15 +136,24 @@ public class SysUserService {
 
     @Transactional(rollbackFor = Exception.class)
     public Long createUser(UserCreateRequest request) {
+        return createUser(request, extractCurrentLoginUser());
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public Long createUser(UserCreateRequest request, LoginUser operator) {
         String username = request.getUsername().trim();
         Long exists = sysUserMapper.selectCount(new LambdaQueryWrapper<SysUser>()
                 .eq(SysUser::getUsername, username));
         if (exists > 0) {
             throw new BusinessException(ResultCode.CONFLICT, "登录账号已存在");
         }
+        if (!PASSWORD_STRENGTH_PATTERN.matcher(request.getPassword()).matches()) {
+            throw new BusinessException(ResultCode.BAD_REQUEST, "初始密码需为8-32位且同时包含字母和数字");
+        }
 
         validateCommunityExists(request.getCommunityId());
-        validateRolesExist(request.getRoleIds());
+        Map<Long, SysRole> targetRoleMap = validateRolesExist(request.getRoleIds());
+        assertCanAssignRoles(operator, targetRoleMap);
         String userType = validateUserType(request.getUserType());
 
         SysUser user = new SysUser();
@@ -143,7 +165,12 @@ public class SysUserService {
         user.setCommunityId(request.getCommunityId());
         user.setUserType(userType);
         user.setStatus(request.getStatus() != null ? request.getStatus() : 1);
-        sysUserMapper.insert(user);
+        user.setTokenVersion(0);
+        try {
+            sysUserMapper.insert(user);
+        } catch (DuplicateKeyException ex) {
+            throw new BusinessException(ResultCode.CONFLICT, "登录账号已存在或已被历史账号占用");
+        }
 
         bindUserRoles(user.getId(), request.getRoleIds());
         return user.getId();
@@ -151,6 +178,11 @@ public class SysUserService {
 
     @Transactional(rollbackFor = Exception.class)
     public void updateUser(Long id, UserUpdateRequest request, Long operatorUserId) {
+        updateUser(id, request, operatorUserId, extractCurrentLoginUser());
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public void updateUser(Long id, UserUpdateRequest request, Long operatorUserId, LoginUser operator) {
         SysUser user = sysUserMapper.selectById(id);
         if (user == null) {
             throw new BusinessException(ResultCode.NOT_FOUND, "用户不存在");
@@ -163,7 +195,15 @@ public class SysUserService {
         }
 
         validateCommunityExists(request.getCommunityId());
-        validateRolesExist(request.getRoleIds());
+        Map<Long, SysRole> targetRoleMap = validateRolesExist(request.getRoleIds());
+        assertCanAssignRoles(operator, targetRoleMap);
+        if ("admin".equalsIgnoreCase(user.getUsername())) {
+            boolean hasAdminRole = targetRoleMap.values().stream()
+                    .anyMatch(r -> RoleCode.ADMIN.equalsIgnoreCase(r.getRoleCode()));
+            if (!hasAdminRole) {
+                throw new BusinessException(ResultCode.BAD_REQUEST, "内置系统管理员账号必须保留 ADMIN 角色");
+            }
+        }
         String userType = validateUserType(request.getUserType());
 
         user.setRealName(request.getRealName().trim());
@@ -171,11 +211,22 @@ public class SysUserService {
         user.setGender(request.getGender() != null ? request.getGender() : 0);
         user.setCommunityId(request.getCommunityId());
         user.setUserType(userType);
+        boolean revokeExistingSessions = false;
         if (request.getStatus() != null) {
+            if (Integer.valueOf(0).equals(request.getStatus())) {
+                revokeExistingSessions = true;
+            }
             user.setStatus(request.getStatus());
         }
         if (StringUtils.hasText(request.getPassword())) {
+            if (!PASSWORD_STRENGTH_PATTERN.matcher(request.getPassword()).matches()) {
+                throw new BusinessException(ResultCode.BAD_REQUEST, "重置密码需为8-32位且同时包含字母和数字");
+            }
             user.setPasswordHash(passwordEncoder.encode(request.getPassword()));
+            revokeExistingSessions = true;
+        }
+        if (revokeExistingSessions) {
+            user.setTokenVersion((user.getTokenVersion() != null ? user.getTokenVersion() : 0) + 1);
         }
         sysUserMapper.updateById(user);
 
@@ -183,6 +234,7 @@ public class SysUserService {
         bindUserRoles(id, request.getRoleIds());
     }
 
+    @Transactional(rollbackFor = Exception.class)
     public void updateStatus(Long id, Integer status, Long operatorUserId) {
         SysUser user = sysUserMapper.selectById(id);
         if (user == null) {
@@ -197,6 +249,9 @@ public class SysUserService {
         SysUser update = new SysUser();
         update.setId(id);
         update.setStatus(status);
+        if (Integer.valueOf(0).equals(status)) {
+            update.setTokenVersion((user.getTokenVersion() != null ? user.getTokenVersion() : 0) + 1);
+        }
         sysUserMapper.updateById(update);
     }
 
@@ -231,15 +286,57 @@ public class SysUserService {
         return normalized;
     }
 
-    private void validateRolesExist(List<Long> roleIds) {
+    private Map<Long, SysRole> validateRolesExist(List<Long> roleIds) {
         if (CollectionUtils.isEmpty(roleIds)) {
             throw new BusinessException("请至少选择一个角色");
         }
         List<Long> distinctIds = roleIds.stream().distinct().toList();
-        Long count = sysRoleMapper.selectCount(new LambdaQueryWrapper<SysRole>().in(SysRole::getId, distinctIds));
-        if (count != distinctIds.size()) {
+        List<SysRole> roles = sysRoleMapper.selectList(new LambdaQueryWrapper<SysRole>().in(SysRole::getId, distinctIds));
+        if (roles.size() != distinctIds.size()) {
             throw new BusinessException("包含不存在的角色ID");
         }
+        return roles.stream().collect(Collectors.toMap(SysRole::getId, Function.identity(), (a, b) -> a));
+    }
+
+    private void assertCanAssignRoles(LoginUser operator, Map<Long, SysRole> targetRoleMap) {
+        if (operator == null || SecurityScopeUtils.isAdmin(operator)) {
+            return;
+        }
+        boolean includesAdminRole = targetRoleMap.values().stream()
+                .anyMatch(r -> RoleCode.ADMIN.equalsIgnoreCase(r.getRoleCode()));
+        if (includesAdminRole) {
+            throw new BusinessException(ResultCode.FORBIDDEN, "非系统管理员不允许分配 ADMIN 角色");
+        }
+        List<Long> targetRoleIds = targetRoleMap.keySet().stream().toList();
+        if (targetRoleIds.isEmpty()) {
+            return;
+        }
+        Set<Long> permIds = sysRolePermissionMapper.selectList(
+                        new LambdaQueryWrapper<SysRolePermission>().in(SysRolePermission::getRoleId, targetRoleIds))
+                .stream()
+                .map(SysRolePermission::getPermissionId)
+                .collect(Collectors.toSet());
+        if (permIds.isEmpty()) {
+            return;
+        }
+        Set<String> operatorPerms = operator.getPermissions() == null
+                ? Collections.emptySet()
+                : Set.copyOf(operator.getPermissions());
+        List<SysPermission> targetPerms = sysPermissionMapper.selectList(
+                new LambdaQueryWrapper<SysPermission>().in(SysPermission::getId, permIds));
+        for (SysPermission perm : targetPerms) {
+            if (!operatorPerms.contains(perm.getPermCode())) {
+                throw new BusinessException(ResultCode.FORBIDDEN, "不能分配包含超出自身权限范围的角色");
+            }
+        }
+    }
+
+    private LoginUser extractCurrentLoginUser() {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth != null && auth.getPrincipal() instanceof LoginUser lu) {
+            return lu;
+        }
+        return null;
     }
 
     private void bindUserRoles(Long userId, List<Long> roleIds) {

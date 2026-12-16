@@ -18,6 +18,7 @@ import org.springframework.util.StringUtils;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
+import java.util.Objects;
 
 /**
  * JWT 请求认证过滤器：解析请求头 Bearer Token，校验黑名单并注入 SecurityContext
@@ -44,7 +45,9 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
                 if (StringUtils.hasText(username) && !tokenBlacklistService.isRevoked(jti)) {
                     LoginUser loginUser = (LoginUser) userDetailsService.loadUserByUsername(username);
-                    if (loginUser.isEnabled()) {
+                    int claimTokenVersion = jwtTokenProvider.getTokenVersion(claims);
+                    int userTokenVersion = loginUser.getTokenVersion() != null ? loginUser.getTokenVersion() : 0;
+                    if (loginUser.isEnabled() && Objects.equals(claimTokenVersion, userTokenVersion)) {
                         UsernamePasswordAuthenticationToken authentication =
                                 new UsernamePasswordAuthenticationToken(loginUser, null, loginUser.getAuthorities());
                         authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));

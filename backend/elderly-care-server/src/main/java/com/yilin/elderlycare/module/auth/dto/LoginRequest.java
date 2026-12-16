@@ -1,6 +1,7 @@
 package com.yilin.elderlycare.module.auth.dto;
 
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import lombok.Data;
 
 /**
@@ -13,5 +14,6 @@ public class LoginRequest {
     private String username;
 
     @NotBlank(message = "登录密码不能为空")
+    @Size(max = 64, message = "登录密码长度不能超过64个字符")
     private String password;
 }

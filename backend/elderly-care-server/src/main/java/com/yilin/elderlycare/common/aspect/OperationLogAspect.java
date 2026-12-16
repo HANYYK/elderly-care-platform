@@ -1,5 +1,6 @@
 package com.yilin.elderlycare.common.aspect;
 
+import com.yilin.elderlycare.module.auth.dto.LoginRequest;
 import com.yilin.elderlycare.module.system.entity.SysOperationLog;
 import com.yilin.elderlycare.module.system.mapper.SysOperationLogMapper;
 import com.yilin.elderlycare.security.LoginUser;
@@ -45,7 +46,7 @@ public class OperationLogAspect {
             errorMessage = (msg != null && msg.length() > 480) ? msg.substring(0, 480) : msg;
             throw ex;
         } finally {
-            saveAuditLog(operationLog, System.currentTimeMillis() - startMs, success, errorMessage, preLoginUser);
+            saveAuditLog(joinPoint, operationLog, System.currentTimeMillis() - startMs, success, errorMessage, preLoginUser);
         }
     }
 
@@ -57,7 +58,8 @@ public class OperationLogAspect {
         return null;
     }
 
-    private void saveAuditLog(OperationLog operationLog,
+    private void saveAuditLog(ProceedingJoinPoint joinPoint,
+                              OperationLog operationLog,
                               long costMs,
                               int success,
                               String errorMessage,
@@ -78,17 +80,18 @@ public class OperationLogAspect {
             }
             if (loginUser != null) {
                 logEntity.setUserId(loginUser.getUserId());
-                logEntity.setUsername(loginUser.getUsername());
+                logEntity.setUsername(truncate(loginUser.getUsername(), 50));
             } else {
-                logEntity.setUsername("anonymous");
+                String attemptedUsername = extractAttemptedUsername(joinPoint);
+                logEntity.setUsername(attemptedUsername != null ? truncate(attemptedUsername, 50) : "anonymous");
             }
 
             ServletRequestAttributes attrs = (ServletRequestAttributes) RequestContextHolder.getRequestAttributes();
             if (attrs != null) {
                 HttpServletRequest request = attrs.getRequest();
-                logEntity.setRequestMethod(request.getMethod());
-                logEntity.setRequestUri(request.getRequestURI());
-                logEntity.setClientIp(extractClientIp(request));
+                logEntity.setRequestMethod(truncate(request.getMethod(), 16));
+                logEntity.setRequestUri(truncate(request.getRequestURI(), 255));
+                logEntity.setClientIp(truncate(extractClientIp(request), 64));
             } else {
                 logEntity.setRequestMethod("UNKNOWN");
                 logEntity.setRequestUri("UNKNOWN");
@@ -99,11 +102,23 @@ public class OperationLogAspect {
         }
     }
 
-    private String extractClientIp(HttpServletRequest request) {
-        String forwarded = request.getHeader("X-Forwarded-For");
-        if (forwarded != null && !forwarded.isBlank()) {
-            return forwarded.split(",")[0].trim();
+    private String extractAttemptedUsername(ProceedingJoinPoint joinPoint) {
+        for (Object arg : joinPoint.getArgs()) {
+            if (arg instanceof LoginRequest req && req.getUsername() != null && !req.getUsername().isBlank()) {
+                return req.getUsername().trim();
+            }
         }
+        return null;
+    }
+
+    private String extractClientIp(HttpServletRequest request) {
         return request.getRemoteAddr();
+    }
+
+    private String truncate(String val, int maxLen) {
+        if (val == null) {
+            return null;
+        }
+        return val.length() <= maxLen ? val : val.substring(0, maxLen);
     }
 }

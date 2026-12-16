@@ -7,6 +7,7 @@ import com.yilin.elderlycare.common.api.ResultCode;
 import com.yilin.elderlycare.common.constant.OrderStatus;
 import com.yilin.elderlycare.common.constant.RoleCode;
 import com.yilin.elderlycare.common.exception.BusinessException;
+import com.yilin.elderlycare.common.security.SecurityScopeUtils;
 import com.yilin.elderlycare.common.util.CsvExportUtils;
 import com.yilin.elderlycare.module.elder.entity.ElderProfile;
 import com.yilin.elderlycare.module.elder.mapper.ElderProfileMapper;
@@ -73,6 +74,7 @@ public class ServiceOrderService {
     private static final DateTimeFormatter ORDER_NO_FMT = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
     private static final int MAX_ORDER_NO_RETRIES = 3;
     private static final int EXPORT_BATCH_SIZE = 200;
+    private static final long MAX_EXPORT_ROWS = 50_000L;
 
     private final ServiceOrderMapper serviceOrderMapper;
     private final OrderDispatchMapper orderDispatchMapper;
@@ -150,13 +152,13 @@ public class ServiceOrderService {
     }
 
     /**
-     * 流式导出订单 CSV（先校验权限、范围与筛选参数，再按 id DESC 分页流式写入响应流）
+     * 流式导出订单 CSV（先校验权限、范围与筛选参数，再按主键游标分页流式写入响应流）
      */
     public void exportOrders(OrderQueryRequest query,
                              LoginUser loginUser,
                              HttpServletResponse response) throws IOException {
-        LambdaQueryWrapper<ServiceOrder> wrapper = buildOrderQueryWrapper(query, loginUser);
-        wrapper.orderByDesc(ServiceOrder::getId);
+        // 先预检权限与筛选参数合法性，再设置响应头
+        buildOrderQueryWrapper(query, loginUser);
 
         Map<Long, String> communityMap = communityInfoMapper.selectList(null).stream()
                 .collect(Collectors.toMap(CommunityInfo::getId, CommunityInfo::getCommunityName, (a, b) -> a));
@@ -171,11 +173,15 @@ public class ServiceOrderService {
                 "预约日期", "预约时段", "联系人电话(后四位)", "订单金额(元)", "订单状态", "下单时间"
         ));
 
-        long pageNum = 1L;
-        while (true) {
-            Page<ServiceOrder> page = serviceOrderMapper.selectPage(
-                    new Page<>(pageNum, EXPORT_BATCH_SIZE, false), wrapper);
-            List<ServiceOrder> records = page.getRecords();
+        Long lastId = null;
+        long exportedCount = 0L;
+        while (exportedCount < MAX_EXPORT_ROWS) {
+            LambdaQueryWrapper<ServiceOrder> batchWrapper = buildOrderQueryWrapper(query, loginUser);
+            if (lastId != null) {
+                batchWrapper.lt(ServiceOrder::getId, lastId);
+            }
+            batchWrapper.orderByDesc(ServiceOrder::getId).last("LIMIT " + EXPORT_BATCH_SIZE);
+            List<ServiceOrder> records = serviceOrderMapper.selectList(batchWrapper);
             if (records.isEmpty()) {
                 break;
             }
@@ -190,6 +196,9 @@ public class ServiceOrderService {
                     .collect(Collectors.toMap(ServiceItem::getId, i -> i, (a, b) -> a));
 
             for (ServiceOrder order : records) {
+                if (exportedCount >= MAX_EXPORT_ROWS) {
+                    break;
+                }
                 ElderProfile elder = elderMap.get(order.getElderId());
                 ServiceItem item = itemMap.get(order.getServiceItemId());
                 String amountStr = order.getTotalAmount() != null
@@ -209,12 +218,13 @@ public class ServiceOrderService {
                         translateOrderStatus(order.getOrderStatus()),
                         CsvExportUtils.formatDateTime(order.getCreateTime())
                 ));
+                exportedCount++;
             }
             writer.flush();
             if (records.size() < EXPORT_BATCH_SIZE) {
                 break;
             }
-            pageNum++;
+            lastId = records.get(records.size() - 1).getId();
         }
         writer.flush();
     }
@@ -236,13 +246,10 @@ public class ServiceOrderService {
 
         if (StringUtils.hasText(query.getKeyword())) {
             String kw = query.getKeyword().trim();
-            List<Long> matchedElderIds = serviceOrderMapper.selectElderIdsByNameLike(kw);
-            if (matchedElderIds.isEmpty()) {
-                wrapper.like(ServiceOrder::getOrderNo, kw);
-            } else {
-                wrapper.and(w -> w.like(ServiceOrder::getOrderNo, kw)
-                        .or().in(ServiceOrder::getElderId, matchedElderIds));
-            }
+            wrapper.and(w -> w.like(ServiceOrder::getOrderNo, kw)
+                    .or().apply(
+                            "EXISTS (SELECT 1 FROM elder_profile ep WHERE ep.id = service_order.elder_id AND ep.deleted = 0 AND ep.name LIKE {0})",
+                            "%" + kw + "%"));
         }
 
         if (query.getDateFrom() != null) {
@@ -431,10 +438,9 @@ public class ServiceOrderService {
         if (hasRole(loginUser, RoleCode.FAMILY)) {
             List<Long> boundElderIds = serviceOrderMapper.selectApprovedElderIdsByFamilyUserId(loginUser.getUserId());
             if (!boundElderIds.isEmpty()) {
-                wrapper.and(w -> w.eq(ServiceOrder::getRequesterUserId, loginUser.getUserId())
-                        .or().in(ServiceOrder::getElderId, boundElderIds));
+                wrapper.in(ServiceOrder::getElderId, boundElderIds);
             } else {
-                wrapper.eq(ServiceOrder::getRequesterUserId, loginUser.getUserId());
+                wrapper.apply("1 = 0");
             }
             return;
         }
@@ -485,9 +491,7 @@ public class ServiceOrderService {
         }
         if (hasRole(loginUser, RoleCode.FAMILY)) {
             List<Long> boundElderIds = serviceOrderMapper.selectApprovedElderIdsByFamilyUserId(loginUser.getUserId());
-            boolean allowed = Objects.equals(order.getRequesterUserId(), loginUser.getUserId())
-                    || boundElderIds.contains(order.getElderId());
-            if (!allowed) {
+            if (!boundElderIds.contains(order.getElderId())) {
                 throw new BusinessException(ResultCode.FORBIDDEN, "无权访问未绑定老人的订单");
             }
             return order;
@@ -582,18 +586,15 @@ public class ServiceOrderService {
     }
 
     private boolean isAdmin(LoginUser loginUser) {
-        return hasRole(loginUser, RoleCode.ADMIN);
+        return SecurityScopeUtils.isAdmin(loginUser);
     }
 
     private boolean hasRole(LoginUser loginUser, String roleCode) {
-        return loginUser != null && loginUser.getRoles() != null && loginUser.getRoles().contains(roleCode);
+        return SecurityScopeUtils.hasRole(loginUser, roleCode);
     }
 
     private Long requireStaffCommunityId(LoginUser loginUser) {
-        if (loginUser == null || loginUser.getCommunityId() == null) {
-            throw new BusinessException(ResultCode.FORBIDDEN, "当前工作人员未绑定所属社区");
-        }
-        return loginUser.getCommunityId();
+        return SecurityScopeUtils.requireDispatcherCommunityId(loginUser);
     }
 
     private String translateCategory(String category) {

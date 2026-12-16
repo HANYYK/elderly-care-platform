@@ -116,17 +116,23 @@ function handleReset() {
 }
 
 async function openDetail(row: EmergencyEventVO) {
+  detailData.value = null;
   detailVisible.value = true;
   detailLoading.value = true;
   try {
     const res = await getEmergencyDetailApi(row.id);
     detailData.value = res.data;
+  } catch {
+    // 统一由 http 拦截器提示
   } finally {
     detailLoading.value = false;
   }
 }
 
+const acceptingId = ref<number | null>(null);
+
 async function handleAccept(row: EmergencyEventVO) {
+  if (acceptingId.value === row.id) return;
   try {
     await ElMessageBox.confirm(
       `确认立即受理老人【${row.elderName}】的紧急求助（编号 ${row.eventNo}，${EmergencyTypeLabelMap[row.eventType] ?? row.eventType}）？受理后状态将流转为“处置中”。`,
@@ -141,9 +147,16 @@ async function handleAccept(row: EmergencyEventVO) {
     return;
   }
 
-  await handleEmergencyApi(row.id);
-  ElMessage.success('已受理该紧急事件，请尽快上门或电话核查处置');
-  await fetchEmergencies();
+  acceptingId.value = row.id;
+  try {
+    await handleEmergencyApi(row.id);
+    ElMessage.success('已受理该紧急事件，请尽快上门或电话核查处置');
+    await fetchEmergencies();
+  } catch {
+    // 统一由 http 拦截器提示
+  } finally {
+    acceptingId.value = null;
+  }
 }
 
 function openResolveDialog(row: EmergencyEventVO) {
@@ -170,6 +183,8 @@ async function submitResolve() {
     ElMessage.success(resolveForm.resultStatus === 'FALSE_ALARM' ? '已标记为误报结案' : '紧急事件已处置结案');
     resolveDialogVisible.value = false;
     await fetchEmergencies();
+  } catch {
+    // 统一由 http 拦截器提示
   } finally {
     resolveSubmitting.value = false;
   }
@@ -323,10 +338,11 @@ onMounted(() => {
                 详情
               </el-button>
               <el-button
-                v-if="canHandle && (row.eventStatus === 'REPORTED' || row.eventStatus === 'DISPATCHED')"
+                v-if="canHandle && row.eventStatus === 'REPORTED'"
                 link
                 type="primary"
                 :icon="Check"
+                :loading="acceptingId === row.id"
                 @click="handleAccept(row)"
               >
                 受理

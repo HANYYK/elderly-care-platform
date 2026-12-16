@@ -6,6 +6,10 @@ import com.yilin.elderlycare.common.api.PageResult;
 import com.yilin.elderlycare.common.api.ResultCode;
 import com.yilin.elderlycare.common.constant.RoleCode;
 import com.yilin.elderlycare.common.exception.BusinessException;
+import com.yilin.elderlycare.common.security.SchedulerOnly;
+import com.yilin.elderlycare.common.security.SecurityScopeUtils;
+import com.yilin.elderlycare.module.order.entity.OrderDispatch;
+import com.yilin.elderlycare.module.order.mapper.OrderDispatchMapper;
 import com.yilin.elderlycare.module.staff.dto.StaffCreateRequest;
 import com.yilin.elderlycare.module.staff.dto.StaffQueryRequest;
 import com.yilin.elderlycare.module.staff.dto.StaffSkillItemRequest;
@@ -18,18 +22,22 @@ import com.yilin.elderlycare.module.staff.entity.ServiceStaff;
 import com.yilin.elderlycare.module.staff.entity.StaffSkillRel;
 import com.yilin.elderlycare.module.staff.mapper.ServiceSkillMapper;
 import com.yilin.elderlycare.module.staff.mapper.ServiceStaffMapper;
+import com.yilin.elderlycare.module.staff.mapper.StaffScheduleMapper;
 import com.yilin.elderlycare.module.staff.mapper.StaffSkillRelMapper;
 import com.yilin.elderlycare.module.system.entity.CommunityInfo;
+import com.yilin.elderlycare.module.system.entity.SysUser;
 import com.yilin.elderlycare.module.system.mapper.CommunityInfoMapper;
 import com.yilin.elderlycare.module.system.mapper.SysUserMapper;
 import com.yilin.elderlycare.security.LoginUser;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -42,15 +50,19 @@ import java.util.stream.Collectors;
 /**
  * 社区服务人员与技能关联业务服务
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class StaffService {
 
     private static final Set<String> VALID_SERVICE_STATUS = Set.of("ACTIVE", "LEAVE", "INACTIVE");
+    private static final int MAX_STAFF_CODE_RETRIES = 3;
 
     private final ServiceStaffMapper serviceStaffMapper;
     private final ServiceSkillMapper serviceSkillMapper;
     private final StaffSkillRelMapper staffSkillRelMapper;
+    private final StaffScheduleMapper staffScheduleMapper;
+    private final OrderDispatchMapper orderDispatchMapper;
     private final CommunityInfoMapper communityInfoMapper;
     private final SysUserMapper sysUserMapper;
 
@@ -120,17 +132,16 @@ public class StaffService {
         return toVO(staff, communityMap, skills);
     }
 
+    @SchedulerOnly
     @Transactional(rollbackFor = Exception.class)
     public Long createStaff(StaffCreateRequest request, LoginUser loginUser) {
         Long targetCommunityId = resolveTargetCommunityId(request.getCommunityId(), loginUser);
-        validateUserBinding(request.getUserId());
+        validateUserBinding(request.getUserId(), targetCommunityId);
         String serviceStatus = validateServiceStatus(request.getServiceStatus(), "ACTIVE");
 
-        String staffCode = generateStaffCode(targetCommunityId);
         ServiceStaff entity = new ServiceStaff();
         entity.setUserId(request.getUserId());
         entity.setCommunityId(targetCommunityId);
-        entity.setStaffCode(staffCode);
         entity.setStaffName(request.getStaffName().trim());
         entity.setPhone(request.getPhone().trim());
         entity.setGender(request.getGender() != null ? request.getGender() : 2);
@@ -140,26 +151,43 @@ public class StaffService {
         entity.setAvgRating(new BigDecimal("5.00"));
         entity.setServiceStatus(serviceStatus);
 
-        try {
-            serviceStaffMapper.insert(entity);
-        } catch (DuplicateKeyException ex) {
-            throw translateDuplicateException(ex);
+        for (int attempt = 1; attempt <= MAX_STAFF_CODE_RETRIES; attempt++) {
+            entity.setStaffCode(generateStaffCode(targetCommunityId));
+            try {
+                serviceStaffMapper.insert(entity);
+                return entity.getId();
+            } catch (DuplicateKeyException ex) {
+                String msg = ex.getMessage();
+                if ((msg != null && msg.contains("uk_staff_user_id")) || attempt == MAX_STAFF_CODE_RETRIES) {
+                    throw translateDuplicateException(ex);
+                }
+            }
         }
-        return entity.getId();
+        throw new BusinessException(ResultCode.CONFLICT, "服务人员创建失败，请重试");
     }
 
+    @SchedulerOnly
     @Transactional(rollbackFor = Exception.class)
     public void updateStaff(Long id, StaffUpdateRequest request, LoginUser loginUser) {
         ServiceStaff existing = findAndCheckCommunityAccess(id, loginUser);
         Long nextCommunityId = existing.getCommunityId();
+        boolean communityChanged = false;
         if (request.getCommunityId() != null && !Objects.equals(request.getCommunityId(), existing.getCommunityId())) {
             if (!isAdmin(loginUser)) {
                 throw new BusinessException(ResultCode.FORBIDDEN, "无权跨社区迁移服务人员");
             }
             validateCommunityExists(request.getCommunityId());
+            long activeDispatchCount = orderDispatchMapper.selectCount(
+                    new LambdaQueryWrapper<OrderDispatch>()
+                            .eq(OrderDispatch::getStaffId, id)
+                            .eq(OrderDispatch::getDispatchStatus, "PENDING_ACCEPT"));
+            if (activeDispatchCount > 0) {
+                throw new BusinessException(ResultCode.CONFLICT, "该人员仍有待接单派单，暂不允许跨社区调岗");
+            }
             nextCommunityId = request.getCommunityId();
+            communityChanged = true;
         }
-        validateUserBinding(request.getUserId());
+        validateUserBinding(request.getUserId(), nextCommunityId);
         String serviceStatus = validateServiceStatus(request.getServiceStatus(), existing.getServiceStatus());
 
         existing.setUserId(request.getUserId());
@@ -183,16 +211,39 @@ public class StaffService {
         } catch (DuplicateKeyException ex) {
             throw translateDuplicateException(ex);
         }
+
+        if (communityChanged) {
+            staffScheduleMapper.updateFutureSchedulesCommunity(id, nextCommunityId, LocalDate.now());
+        }
     }
 
+    @SchedulerOnly
     @Transactional(rollbackFor = Exception.class)
     public void updateStaffStatus(Long id, String serviceStatus, LoginUser loginUser) {
         ServiceStaff existing = findAndCheckCommunityAccess(id, loginUser);
         String validStatus = validateServiceStatus(serviceStatus, null);
+        if ("INACTIVE".equals(validStatus)) {
+            long pendingAccept = orderDispatchMapper.selectCount(
+                    new LambdaQueryWrapper<OrderDispatch>()
+                            .eq(OrderDispatch::getStaffId, id)
+                            .eq(OrderDispatch::getDispatchStatus, "PENDING_ACCEPT"));
+            if (pendingAccept > 0) {
+                throw new BusinessException(ResultCode.CONFLICT, "该服务人员尚有待接单任务，请先处理后再设为离岗");
+            }
+        } else if ("LEAVE".equals(validStatus)) {
+            long pendingAccept = orderDispatchMapper.selectCount(
+                    new LambdaQueryWrapper<OrderDispatch>()
+                            .eq(OrderDispatch::getStaffId, id)
+                            .eq(OrderDispatch::getDispatchStatus, "PENDING_ACCEPT"));
+            if (pendingAccept > 0) {
+                log.warn("服务人员 staffId={} 存在 {} 笔待接单任务时切换为休假状态", id, pendingAccept);
+            }
+        }
         existing.setServiceStatus(validStatus);
         serviceStaffMapper.updateById(existing);
     }
 
+    @SchedulerOnly
     @Transactional(rollbackFor = Exception.class)
     public List<StaffSkillVO> replaceStaffSkills(Long id, StaffSkillReplaceRequest request, LoginUser loginUser) {
         findAndCheckCommunityAccess(id, loginUser);
@@ -292,9 +343,22 @@ public class StaffService {
         }
     }
 
-    private void validateUserBinding(Long userId) {
-        if (userId != null && sysUserMapper.selectById(userId) == null) {
+    private void validateUserBinding(Long userId, Long targetCommunityId) {
+        if (userId == null) {
+            return;
+        }
+        SysUser user = sysUserMapper.selectById(userId);
+        if (user == null) {
             throw new BusinessException(ResultCode.BAD_REQUEST, "关联登录账号不存在");
+        }
+        if (!Objects.equals(user.getCommunityId(), targetCommunityId)) {
+            throw new BusinessException(ResultCode.BAD_REQUEST, "关联登录账号所属社区与服务人员不一致");
+        }
+        List<String> roleCodes = sysUserMapper.selectRoleCodesByUserId(userId);
+        boolean isWorker = roleCodes.contains(RoleCode.WORKER);
+        boolean isPrivileged = roleCodes.contains(RoleCode.ADMIN) || roleCodes.contains(RoleCode.DISPATCHER);
+        if (!isWorker || isPrivileged) {
+            throw new BusinessException(ResultCode.BAD_REQUEST, "仅允许绑定纯粹的 WORKER 角色登录账号");
         }
     }
 
@@ -314,16 +378,21 @@ public class StaffService {
 
     private String generateStaffCode(Long communityId) {
         String prefix = String.format("ST%03d", communityId);
-        String maxCode = serviceStaffMapper.selectMaxSeqCodeByPrefix(prefix);
-        int nextSeq = 1;
-        if (StringUtils.hasText(maxCode) && maxCode.length() > prefix.length()) {
-            try {
-                nextSeq = Integer.parseInt(maxCode.substring(prefix.length())) + 1;
-            } catch (NumberFormatException ignored) {
-                nextSeq = 1;
+        List<String> existingCodes = serviceStaffMapper.selectCodesByPrefix(prefix);
+        int maxSeq = 0;
+        for (String code : existingCodes) {
+            if (code != null && code.length() > prefix.length()) {
+                try {
+                    int seq = Integer.parseInt(code.substring(prefix.length()));
+                    if (seq > maxSeq) {
+                        maxSeq = seq;
+                    }
+                } catch (NumberFormatException ignored) {
+                    // 忽略非标准流水后缀
+                }
             }
         }
-        return prefix + String.format("%03d", nextSeq);
+        return prefix + String.format("%03d", maxSeq + 1);
     }
 
     private BusinessException translateDuplicateException(DuplicateKeyException ex) {
@@ -335,18 +404,15 @@ public class StaffService {
     }
 
     private boolean isAdmin(LoginUser loginUser) {
-        return hasRole(loginUser, RoleCode.ADMIN);
+        return SecurityScopeUtils.isAdmin(loginUser);
     }
 
     private boolean hasRole(LoginUser loginUser, String roleCode) {
-        return loginUser != null && loginUser.getRoles() != null && loginUser.getRoles().contains(roleCode);
+        return SecurityScopeUtils.hasRole(loginUser, roleCode);
     }
 
     private Long requireStaffCommunityId(LoginUser loginUser) {
-        if (loginUser == null || loginUser.getCommunityId() == null) {
-            throw new BusinessException(ResultCode.FORBIDDEN, "当前工作人员未绑定所属社区");
-        }
-        return loginUser.getCommunityId();
+        return SecurityScopeUtils.requireDispatcherCommunityId(loginUser);
     }
 
     private Map<Long, String> loadCommunityNameMap() {

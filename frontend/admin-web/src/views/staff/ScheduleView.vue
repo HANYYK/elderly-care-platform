@@ -172,6 +172,8 @@ async function fetchSchedules() {
       communityId: isAdmin.value ? query.communityId : undefined,
     });
     scheduleList.value = res.data.records;
+  } catch {
+    // 统一由拦截器提示
   } finally {
     loading.value = false;
   }
@@ -219,6 +221,8 @@ async function handleCreateSubmit() {
     ElMessage.success('新增排班成功');
     createDialogVisible.value = false;
     await fetchSchedules();
+  } catch {
+    // 统一由拦截器提示
   } finally {
     submitting.value = false;
   }
@@ -242,6 +246,8 @@ async function handleEditSubmit() {
     ElMessage.success('排班配置已更新');
     editDialogVisible.value = false;
     await fetchSchedules();
+  } catch {
+    // 统一由拦截器提示
   } finally {
     submitting.value = false;
   }
@@ -306,6 +312,8 @@ async function handleBatchSubmit() {
     );
     batchDialogVisible.value = false;
     await fetchSchedules();
+  } catch {
+    // 统一由拦截器提示
   } finally {
     batchSubmitting.value = false;
   }

@@ -69,6 +69,8 @@ async function fetchBindings() {
     });
     tableData.value = res.data.records;
     total.value = res.data.total;
+  } catch {
+    // 统一由拦截器提示
   } finally {
     loading.value = false;
   }
@@ -111,6 +113,8 @@ async function submitReview() {
     ElMessage.success(reviewForm.pass ? '已审核通过' : '已驳回申请');
     reviewDialogVisible.value = false;
     await fetchBindings();
+  } catch {
+    // 统一由拦截器提示
   } finally {
     reviewSubmitting.value = false;
   }

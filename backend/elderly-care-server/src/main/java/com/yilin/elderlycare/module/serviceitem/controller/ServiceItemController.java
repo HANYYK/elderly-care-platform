@@ -4,6 +4,9 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.yilin.elderlycare.common.api.PageResult;
 import com.yilin.elderlycare.common.api.Result;
 import com.yilin.elderlycare.common.aspect.OperationLog;
+import com.yilin.elderlycare.common.security.SecurityScopeUtils;
+import com.yilin.elderlycare.module.elder.entity.ElderProfile;
+import com.yilin.elderlycare.module.elder.service.FamilyRelationService;
 import com.yilin.elderlycare.module.serviceitem.dto.ServiceItemCreateRequest;
 import com.yilin.elderlycare.module.serviceitem.dto.ServiceItemQueryRequest;
 import com.yilin.elderlycare.module.serviceitem.dto.ServiceItemStatusRequest;
@@ -61,15 +64,17 @@ public class ServiceItemController {
 
     private final ServiceItemMapper serviceItemMapper;
     private final ServiceItemService serviceItemService;
+    private final FamilyRelationService familyRelationService;
 
     @Operation(summary = "查询当前社区可用已上架服务项目列表")
     @PreAuthorize("hasAuthority('service:item:list')")
     @GetMapping
-    public Result<List<ServiceItem>> listAvailableItems(
+    public Result<List<ServiceItemVO>> listAvailableItems(
             @RequestParam(required = false) String category,
             @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) Long elderId,
             @AuthenticationPrincipal LoginUser loginUser) {
-        LambdaQueryWrapper<ServiceItem> wrapper = buildScopedQuery(loginUser);
+        LambdaQueryWrapper<ServiceItem> wrapper = buildScopedQuery(loginUser, elderId);
         if (StringUtils.hasText(category)) {
             wrapper.eq(ServiceItem::getCategory, category.trim());
         }
@@ -79,14 +84,16 @@ public class ServiceItemController {
                     .or().like(ServiceItem::getDescription, kw));
         }
         wrapper.orderByAsc(ServiceItem::getId);
-        return Result.success(serviceItemMapper.selectList(wrapper));
+        return Result.success(serviceItemService.toVOList(serviceItemMapper.selectList(wrapper)));
     }
 
     @Operation(summary = "查询当前社区可用服务分类及项目数量统计")
     @PreAuthorize("hasAuthority('service:item:list')")
     @GetMapping("/categories")
-    public Result<List<Map<String, Object>>> listCategories(@AuthenticationPrincipal LoginUser loginUser) {
-        List<ServiceItem> items = serviceItemMapper.selectList(buildScopedQuery(loginUser));
+    public Result<List<Map<String, Object>>> listCategories(
+            @RequestParam(required = false) Long elderId,
+            @AuthenticationPrincipal LoginUser loginUser) {
+        List<ServiceItem> items = serviceItemMapper.selectList(buildScopedQuery(loginUser, elderId));
         Map<String, Long> countMap = items.stream()
                 .collect(Collectors.groupingBy(ServiceItem::getCategory, Collectors.counting()));
 
@@ -105,7 +112,7 @@ public class ServiceItemController {
     }
 
     @Operation(summary = "管理端分页查询服务项目（含下架项目）")
-    @PreAuthorize("hasAuthority('service:item:list')")
+    @PreAuthorize("hasAnyRole('ADMIN','DISPATCHER')")
     @GetMapping("/page")
     public Result<PageResult<ServiceItemVO>> pageItems(ServiceItemQueryRequest query,
                                                        @AuthenticationPrincipal LoginUser loginUser) {
@@ -159,13 +166,32 @@ public class ServiceItemController {
         return Result.success("删除服务项目成功", null);
     }
 
-    private LambdaQueryWrapper<ServiceItem> buildScopedQuery(LoginUser loginUser) {
+    private LambdaQueryWrapper<ServiceItem> buildScopedQuery(LoginUser loginUser, Long elderId) {
         LambdaQueryWrapper<ServiceItem> wrapper = new LambdaQueryWrapper<ServiceItem>()
                 .eq(ServiceItem::getStatus, 1);
-        if (loginUser != null && loginUser.getCommunityId() != null) {
-            Long commId = loginUser.getCommunityId();
+        if (SecurityScopeUtils.isAdmin(loginUser)) {
+            if (elderId != null) {
+                ElderProfile elder = familyRelationService.assertCanOperateElder(elderId, loginUser);
+                Long commId = elder.getCommunityId();
+                wrapper.and(w -> w.isNull(ServiceItem::getCommunityId)
+                        .or().eq(ServiceItem::getCommunityId, commId));
+            }
+            return wrapper;
+        }
+        Long targetCommunityId = null;
+        if (elderId != null) {
+            ElderProfile elder = familyRelationService.assertCanOperateElder(elderId, loginUser);
+            targetCommunityId = elder.getCommunityId();
+        } else if (loginUser != null && loginUser.getCommunityId() != null) {
+            targetCommunityId = loginUser.getCommunityId();
+        }
+
+        if (targetCommunityId != null) {
+            Long commId = targetCommunityId;
             wrapper.and(w -> w.isNull(ServiceItem::getCommunityId)
                     .or().eq(ServiceItem::getCommunityId, commId));
+        } else {
+            wrapper.isNull(ServiceItem::getCommunityId);
         }
         return wrapper;
     }

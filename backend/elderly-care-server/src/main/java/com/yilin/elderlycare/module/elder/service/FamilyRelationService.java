@@ -6,6 +6,8 @@ import com.yilin.elderlycare.common.api.PageResult;
 import com.yilin.elderlycare.common.api.ResultCode;
 import com.yilin.elderlycare.common.constant.RoleCode;
 import com.yilin.elderlycare.common.exception.BusinessException;
+import com.yilin.elderlycare.common.security.SchedulerOnly;
+import com.yilin.elderlycare.common.security.SecurityScopeUtils;
 import com.yilin.elderlycare.module.elder.dto.FamilyBindQueryRequest;
 import com.yilin.elderlycare.module.elder.dto.FamilyBindRequest;
 import com.yilin.elderlycare.module.elder.dto.FamilyBindReviewRequest;
@@ -86,12 +88,20 @@ public class FamilyRelationService {
             throw new BusinessException(ResultCode.BAD_REQUEST, "不能将本人账号绑定为家属");
         }
 
-        // 已存在未删除的绑定记录（无论 PENDING/APPROVED/REJECTED）均拒绝重复申请
-        Long activeCount = familyRelationMapper.selectCount(
+        // 已存在未删除记录时：被驳回的记录允许原位重新发起申请，PENDING/APPROVED 拒绝重复提交
+        FamilyRelation existing = familyRelationMapper.selectOne(
                 new LambdaQueryWrapper<FamilyRelation>()
                         .eq(FamilyRelation::getElderId, elder.getId())
-                        .eq(FamilyRelation::getFamilyUserId, loginUser.getUserId()));
-        if (activeCount != null && activeCount > 0) {
+                        .eq(FamilyRelation::getFamilyUserId, loginUser.getUserId())
+                        .last("LIMIT 1"));
+        if (existing != null) {
+            if (STATUS_REJECTED.equals(existing.getBindStatus())) {
+                int updated = familyRelationMapper.reapplyRejectedRelation(existing.getId(), relationType, isPrimary);
+                if (updated == 0) {
+                    throw new BusinessException(ResultCode.CONFLICT, "绑定状态已变更，请刷新后重试");
+                }
+                return existing.getId();
+            }
             throw new BusinessException(ResultCode.CONFLICT, "已提交过绑定申请");
         }
 
@@ -141,17 +151,9 @@ public class FamilyRelationService {
 
         // 按社区范围限定所属老人集合，保证 DISPATCHER 无法越权看到其他社区申请
         if (communityScope != null) {
-            List<Long> communityElderIds = elderProfileMapper.selectList(
-                            new LambdaQueryWrapper<ElderProfile>()
-                                    .select(ElderProfile::getId)
-                                    .eq(ElderProfile::getCommunityId, communityScope))
-                    .stream()
-                    .map(ElderProfile::getId)
-                    .toList();
-            if (communityElderIds.isEmpty()) {
-                return new PageResult<>(0, safePageNum, safePageSize, Collections.emptyList());
-            }
-            wrapper.in(FamilyRelation::getElderId, communityElderIds);
+            wrapper.apply(
+                    "EXISTS (SELECT 1 FROM elder_profile ep WHERE ep.id = family_relation.elder_id AND ep.deleted = 0 AND ep.community_id = {0})",
+                    communityScope);
         }
 
         if (StringUtils.hasText(query.getBindStatus())) {
@@ -163,45 +165,17 @@ public class FamilyRelationService {
         }
 
         if (StringUtils.hasText(query.getKeyword())) {
-            String kw = query.getKeyword().trim();
-            List<Long> matchedElderIds = elderProfileMapper.selectList(
-                            new LambdaQueryWrapper<ElderProfile>()
-                                    .select(ElderProfile::getId)
-                                    .and(w -> w.like(ElderProfile::getName, kw)
-                                            .or().like(ElderProfile::getElderCode, kw)))
-                    .stream()
-                    .map(ElderProfile::getId)
-                    .toList();
-            List<Long> matchedUserIds = sysUserMapper.selectList(
-                            new LambdaQueryWrapper<SysUser>()
-                                    .select(SysUser::getId)
-                                    .and(w -> w.like(SysUser::getRealName, kw)
-                                            .or().like(SysUser::getPhone, kw)))
-                    .stream()
-                    .map(SysUser::getId)
-                    .toList();
-
-            if (matchedElderIds.isEmpty() && matchedUserIds.isEmpty()) {
-                return new PageResult<>(0, safePageNum, safePageSize, Collections.emptyList());
-            }
-            wrapper.and(w -> {
-                boolean hasPrev = false;
-                if (!matchedElderIds.isEmpty()) {
-                    w.in(FamilyRelation::getElderId, matchedElderIds);
-                    hasPrev = true;
-                }
-                if (!matchedUserIds.isEmpty()) {
-                    if (hasPrev) {
-                        w.or();
-                    }
-                    w.in(FamilyRelation::getFamilyUserId, matchedUserIds);
-                }
-            });
+            String likeKw = "%" + query.getKeyword().trim() + "%";
+            wrapper.and(w -> w.apply(
+                    "EXISTS (SELECT 1 FROM elder_profile ep WHERE ep.id = family_relation.elder_id AND ep.deleted = 0 AND (ep.name LIKE {0} OR ep.elder_code LIKE {1}))",
+                    likeKw, likeKw)
+                    .or().apply(
+                            "EXISTS (SELECT 1 FROM sys_user u WHERE u.id = family_relation.family_user_id AND u.deleted = 0 AND (u.real_name LIKE {0} OR u.phone LIKE {1}))",
+                            likeKw, likeKw));
         }
 
-        // 待审核记录优先展示，其次按最新提交时间倒序
-        wrapper.orderByAsc(FamilyRelation::getBindStatus)
-                .orderByDesc(FamilyRelation::getId);
+        // 待审核记录优先展示，其次按已通过/已驳回及 ID 倒序
+        wrapper.last("ORDER BY CASE bind_status WHEN 'PENDING' THEN 0 WHEN 'APPROVED' THEN 1 ELSE 2 END, id DESC");
 
         Page<FamilyRelation> page = familyRelationMapper.selectPage(new Page<>(safePageNum, safePageSize), wrapper);
         List<FamilyRelationVO> records = assembleVOList(page.getRecords());
@@ -225,6 +199,7 @@ public class FamilyRelationService {
     /**
      * 社区工作人员/管理员审核家属绑定申请
      */
+    @SchedulerOnly
     @Transactional(rollbackFor = Exception.class)
     public void reviewBinding(Long id, FamilyBindReviewRequest request, LoginUser loginUser) {
         FamilyRelation relation = familyRelationMapper.selectById(id);
@@ -243,24 +218,21 @@ public class FamilyRelationService {
         }
 
         String remark = request.getReviewRemark() != null ? request.getReviewRemark().trim() : "";
-        if (Boolean.TRUE.equals(request.getPass())) {
-            relation.setBindStatus(STATUS_APPROVED);
-            relation.setReviewerId(loginUser.getUserId());
-            relation.setReviewRemark(StringUtils.hasText(remark) ? remark : "社区审核通过");
-            familyRelationMapper.updateById(relation);
+        boolean pass = Boolean.TRUE.equals(request.getPass());
+        if (!pass && !StringUtils.hasText(remark)) {
+            throw new BusinessException(ResultCode.BAD_REQUEST, "驳回时必须填写审核备注");
+        }
 
-            // 第一联系人唯一约束：本条为第一联系人时，将其余记录清零
-            if (Integer.valueOf(1).equals(relation.getIsPrimary())) {
-                familyRelationMapper.clearOtherPrimaryByElderId(relation.getElderId(), relation.getId());
-            }
-        } else {
-            if (!StringUtils.hasText(remark)) {
-                throw new BusinessException(ResultCode.BAD_REQUEST, "驳回时必须填写审核备注");
-            }
-            relation.setBindStatus(STATUS_REJECTED);
-            relation.setReviewerId(loginUser.getUserId());
-            relation.setReviewRemark(remark);
-            familyRelationMapper.updateById(relation);
+        String nextStatus = pass ? STATUS_APPROVED : STATUS_REJECTED;
+        String finalRemark = pass ? (StringUtils.hasText(remark) ? remark : "社区审核通过") : remark;
+        int updated = familyRelationMapper.reviewBindingAtomically(
+                id, nextStatus, loginUser.getUserId(), finalRemark);
+        if (updated == 0) {
+            throw new BusinessException(ResultCode.CONFLICT, "当前绑定申请已被审核，无法重复操作");
+        }
+
+        if (pass && Integer.valueOf(1).equals(relation.getIsPrimary())) {
+            familyRelationMapper.clearOtherPrimaryByElderId(relation.getElderId(), relation.getId());
         }
     }
 
@@ -272,10 +244,6 @@ public class FamilyRelationService {
         FamilyRelation relation = familyRelationMapper.selectById(id);
         if (relation == null) {
             throw new BusinessException(ResultCode.NOT_FOUND, "绑定记录不存在");
-        }
-
-        if (!STATUS_APPROVED.equals(relation.getBindStatus())) {
-            throw new BusinessException(ResultCode.CONFLICT, "仅已通过的绑定关系支持解除");
         }
 
         if (hasRole(loginUser, RoleCode.ADMIN)) {
@@ -292,6 +260,10 @@ public class FamilyRelationService {
             }
         } else {
             throw new BusinessException(ResultCode.FORBIDDEN, "无权解除家属绑定关系");
+        }
+
+        if (!STATUS_APPROVED.equals(relation.getBindStatus())) {
+            throw new BusinessException(ResultCode.CONFLICT, "仅已通过的绑定关系支持解除");
         }
 
         familyRelationMapper.deleteById(id);
@@ -397,13 +369,10 @@ public class FamilyRelationService {
     }
 
     private Long requireStaffCommunityId(LoginUser loginUser) {
-        if (loginUser == null || loginUser.getCommunityId() == null) {
-            throw new BusinessException(ResultCode.FORBIDDEN, "当前工作人员未绑定所属社区");
-        }
-        return loginUser.getCommunityId();
+        return SecurityScopeUtils.requireDispatcherCommunityId(loginUser);
     }
 
     private boolean hasRole(LoginUser loginUser, String roleCode) {
-        return loginUser != null && loginUser.getRoles() != null && loginUser.getRoles().contains(roleCode);
+        return SecurityScopeUtils.hasRole(loginUser, roleCode);
     }
 }

@@ -1,6 +1,6 @@
 -- =============================================================================
 -- 颐邻云 —— 社区养老服务管理系统 MySQL 8.0 数据库建表脚本
--- 说明：共包含 21 张核心业务表，采用模块化单体设计，支持逻辑删除与审计时间字段
+-- 说明：共包含 22 张核心业务表，采用模块化单体设计，支持逻辑删除与审计时间字段
 -- =============================================================================
 
 CREATE DATABASE IF NOT EXISTS `elderly_care_db`
@@ -49,8 +49,9 @@ CREATE TABLE `sys_user` (
     `gender` TINYINT NOT NULL DEFAULT 0 COMMENT '性别：0-未知，1-男，2-女',
     `avatar_url` VARCHAR(255) DEFAULT NULL COMMENT '头像地址',
     `community_id` BIGINT UNSIGNED DEFAULT NULL COMMENT '所属社区ID（系统管理员可为空）',
-    `user_type` VARCHAR(20) NOT NULL DEFAULT 'ELDER' COMMENT '账号业务分类：ADMIN/STAFF/ELDER/FAMILY',
+    `user_type` VARCHAR(20) NOT NULL DEFAULT 'ELDER' COMMENT '账号业务分类：ADMIN/DISPATCHER/WORKER/ELDER/FAMILY',
     `status` TINYINT NOT NULL DEFAULT 1 COMMENT '账号状态：1-启用，0-禁用',
+    `token_version` INT NOT NULL DEFAULT 0 COMMENT '令牌版本号，改密/重置/禁用递增以全局失效旧JWT',
     `last_login_time` DATETIME DEFAULT NULL COMMENT '最后登录时间',
     `create_time` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
     `update_time` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
@@ -68,7 +69,7 @@ CREATE TABLE `sys_user` (
 DROP TABLE IF EXISTS `sys_role`;
 CREATE TABLE `sys_role` (
     `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '角色ID',
-    `role_code` VARCHAR(32) NOT NULL COMMENT '角色编码（如 ADMIN/STAFF/ELDER/FAMILY）',
+    `role_code` VARCHAR(32) NOT NULL COMMENT '角色编码（如 ADMIN/DISPATCHER/WORKER/ELDER/FAMILY）',
     `role_name` VARCHAR(50) NOT NULL COMMENT '角色名称',
     `data_scope` VARCHAR(32) NOT NULL DEFAULT 'SELF' COMMENT '数据范围：ALL/COMMUNITY/SELF/FAMILY_ELDER',
     `description` VARCHAR(255) DEFAULT NULL COMMENT '角色描述',
@@ -174,6 +175,8 @@ CREATE TABLE `sys_notification` (
     `deleted` TINYINT NOT NULL DEFAULT 0 COMMENT '逻辑删除：0-未删除，1-已删除',
     PRIMARY KEY (`id`),
     KEY `idx_notify_receiver_read` (`receiver_user_id`, `is_read`, `deleted`),
+    KEY `idx_notify_user_read_time` (`receiver_user_id`, `deleted`, `is_read`, `create_time`),
+    KEY `idx_notify_user_biz_time` (`receiver_user_id`, `biz_id`, `create_time`),
     CONSTRAINT `fk_notify_user` FOREIGN KEY (`receiver_user_id`) REFERENCES `sys_user` (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='站内通知消息表';
 
@@ -390,6 +393,9 @@ CREATE TABLE `service_order` (
     `reviewed_at` DATETIME DEFAULT NULL COMMENT '审核时间',
     `review_remark` VARCHAR(255) DEFAULT NULL COMMENT '审核意见/驳回原因',
     `cancel_reason` VARCHAR(255) DEFAULT NULL COMMENT '取消原因',
+    `depart_time` DATETIME DEFAULT NULL COMMENT '服务人员出发时间',
+    `depart_lng` DECIMAL(10,7) DEFAULT NULL COMMENT '出发位置经度（可选）',
+    `depart_lat` DECIMAL(10,7) DEFAULT NULL COMMENT '出发位置纬度（可选）',
     `version` INT NOT NULL DEFAULT 0 COMMENT '乐观锁版本号',
     `create_time` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
     `update_time` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
@@ -397,6 +403,8 @@ CREATE TABLE `service_order` (
     PRIMARY KEY (`id`),
     UNIQUE KEY `uk_order_no` (`order_no`),
     KEY `idx_order_community_status` (`community_id`, `order_status`, `deleted`),
+    KEY `idx_order_status_create` (`order_status`, `deleted`, `create_time`),
+    KEY `idx_order_community_create` (`community_id`, `deleted`, `create_time`),
     KEY `idx_order_appt_slot` (`community_id`, `appointment_date`, `appointment_slot`),
     KEY `idx_order_create_time` (`create_time`),
     KEY `idx_order_elder` (`elder_id`, `appointment_date`),
@@ -429,6 +437,7 @@ CREATE TABLE `order_dispatch` (
     PRIMARY KEY (`id`),
     KEY `idx_dispatch_order` (`order_id`, `dispatch_status`),
     KEY `idx_dispatch_staff` (`staff_id`, `dispatch_status`),
+    KEY `idx_dispatch_status_time` (`dispatch_status`, `deleted`, `dispatched_at`),
     CONSTRAINT `fk_disp_order` FOREIGN KEY (`order_id`) REFERENCES `service_order` (`id`),
     CONSTRAINT `fk_disp_staff` FOREIGN KEY (`staff_id`) REFERENCES `service_staff` (`id`),
     CONSTRAINT `fk_disp_schedule` FOREIGN KEY (`schedule_id`) REFERENCES `staff_schedule` (`id`),
@@ -444,6 +453,9 @@ CREATE TABLE `service_execution_record` (
     `order_id` BIGINT UNSIGNED NOT NULL COMMENT '服务订单ID',
     `staff_id` BIGINT UNSIGNED NOT NULL COMMENT '执行服务人员ID',
     `check_in_time` DATETIME DEFAULT NULL COMMENT '上门签到时间',
+    `check_in_photo_url` VARCHAR(500) DEFAULT NULL COMMENT '上门签到照片访问路径',
+    `check_in_lng` DECIMAL(10,7) DEFAULT NULL COMMENT '签到经度',
+    `check_in_lat` DECIMAL(10,7) DEFAULT NULL COMMENT '签到纬度',
     `check_out_time` DATETIME DEFAULT NULL COMMENT '服务完成签退时间',
     `service_summary` VARCHAR(1000) DEFAULT NULL COMMENT '服务过程与执行总结',
     `abnormal_note` VARCHAR(500) DEFAULT NULL COMMENT '异常情况补充说明',
@@ -456,6 +468,7 @@ CREATE TABLE `service_execution_record` (
     PRIMARY KEY (`id`),
     UNIQUE KEY `uk_exec_order` (`order_id`),
     KEY `idx_exec_staff` (`staff_id`, `exec_status`),
+    KEY `idx_exec_checkin_photo` (`check_in_photo_url`(64)),
     CONSTRAINT `fk_exec_order` FOREIGN KEY (`order_id`) REFERENCES `service_order` (`id`),
     CONSTRAINT `fk_exec_staff` FOREIGN KEY (`staff_id`) REFERENCES `service_staff` (`id`),
     CONSTRAINT `fk_exec_confirm_user` FOREIGN KEY (`confirmed_by_user_id`) REFERENCES `sys_user` (`id`)
@@ -481,6 +494,7 @@ CREATE TABLE `service_evaluation` (
     PRIMARY KEY (`id`),
     UNIQUE KEY `uk_eval_order` (`order_id`),
     KEY `idx_eval_staff` (`staff_id`, `overall_score`),
+    KEY `idx_eval_deleted_create` (`deleted`, `create_time`),
     CONSTRAINT `fk_eval_order` FOREIGN KEY (`order_id`) REFERENCES `service_order` (`id`),
     CONSTRAINT `fk_eval_elder` FOREIGN KEY (`elder_id`) REFERENCES `elder_profile` (`id`),
     CONSTRAINT `fk_eval_staff` FOREIGN KEY (`staff_id`) REFERENCES `service_staff` (`id`),
@@ -518,5 +532,30 @@ CREATE TABLE `emergency_event` (
     CONSTRAINT `fk_emg_reporter` FOREIGN KEY (`reporter_user_id`) REFERENCES `sys_user` (`id`),
     CONSTRAINT `fk_emg_handler` FOREIGN KEY (`handler_user_id`) REFERENCES `sys_user` (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='紧急事件上报与社区人工处置表';
+
+-- -----------------------------------------------------------------------------
+-- 22. 服务凭证文件上传元数据与上传者归属表
+-- -----------------------------------------------------------------------------
+DROP TABLE IF EXISTS `sys_file_upload`;
+CREATE TABLE `sys_file_upload` (
+    `id`               BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '上传记录主键ID',
+    `file_key`         VARCHAR(64)     NOT NULL COMMENT '服务端生成的32位UUID不可枚举文件标识',
+    `uploader_user_id` BIGINT UNSIGNED NOT NULL COMMENT '上传人用户ID（关联 sys_user.id）',
+    `relative_path`    VARCHAR(255)    NOT NULL COMMENT '相对上传根目录路径（yyyyMMdd/uuid.ext，严禁存储服务器绝对路径）',
+    `content_type`     VARCHAR(64)     NOT NULL COMMENT '实测图片 MIME 类型（image/jpeg、image/png、image/webp）',
+    `file_size`        BIGINT UNSIGNED NOT NULL DEFAULT 0 COMMENT '文件字节大小（上限 5MB）',
+    `biz_type`         VARCHAR(32)     NULL     DEFAULT 'EXECUTION_CHECKIN' COMMENT '业务归属类型',
+    `biz_id`           BIGINT UNSIGNED NULL     DEFAULT NULL COMMENT '关联业务主键ID（签到绑定后回填 service_order.id）',
+    `create_time`      DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    `update_time`      DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+    `deleted`          TINYINT         NOT NULL DEFAULT 0 COMMENT '逻辑删除标记：0-未删，1-已删',
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uk_file_upload_key` (`file_key`),
+    KEY `idx_file_upload_uploader` (`uploader_user_id`, `deleted`),
+    KEY `idx_file_upload_biz` (`biz_type`, `biz_id`, `deleted`),
+    CONSTRAINT `fk_file_uploader` FOREIGN KEY (`uploader_user_id`) REFERENCES `sys_user` (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='服务凭证文件上传元数据与上传者归属表';
+
+SET FOREIGN_KEY_CHECKS = 1;
 
 SET FOREIGN_KEY_CHECKS = 1;

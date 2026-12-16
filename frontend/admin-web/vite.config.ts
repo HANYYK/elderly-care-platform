@@ -14,12 +14,25 @@ export default defineConfig({
     host: '127.0.0.1',
     port: 5173,
     fs: {
-      allow: ['..'],
+      allow: ['.', '../shared'],
     },
     proxy: {
       '/api': {
         target: 'http://127.0.0.1:8080',
         changeOrigin: true,
+      },
+    },
+  },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('node_modules/echarts')) return 'echarts';
+          if (id.includes('node_modules/element-plus') || id.includes('node_modules/@element-plus')) {
+            return 'element-plus';
+          }
+          if (id.includes('node_modules')) return 'vendor';
+        },
       },
     },
   },

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
   showConfirmDialog,
@@ -14,6 +14,7 @@ import {
   OrderStatusLabelMap,
   ShiftSlotLabelMap,
   formatDateTime,
+  sanitizeTel,
   type ExecutionRecordVO,
   type OrderDetailVO,
 } from '@shared/index';
@@ -38,6 +39,7 @@ const photoBlobUrl = ref('');
 
 const checkInPopupVisible = ref(false);
 const checkInSubmitting = ref(false);
+const acceptSubmitting = ref(false);
 const departSubmitting = ref(false);
 const departGeoHint = ref('');
 const uploaderFiles = ref<UploaderFileListItem[]>([]);
@@ -59,12 +61,15 @@ const submitForm = reactive({
   abnormalNote: '',
 });
 
-const orderId = computed(() => Number(route.params.id));
-
-const telHref = computed(() => {
-  const raw = detail.value?.contactPhone?.trim() || '';
-  return raw ? `tel:${raw}` : '';
+const orderId = computed(() => {
+  const num = Number(route.params.id);
+  return Number.isFinite(num) && num > 0 ? num : 0;
 });
+
+const telHref = computed(() => sanitizeTel(detail.value?.contactPhone));
+
+let photoFetchSeq = 0;
+let isUnmounted = false;
 
 function formatHm(dateTime?: string | null): string {
   if (!dateTime) return '';
@@ -121,6 +126,8 @@ async function handleDepart() {
       showSuccessToast('已记录出发时间与位置');
     }
     await loadDetail();
+  } catch {
+    // 统一由拦截器提示
   } finally {
     departSubmitting.value = false;
   }
@@ -142,11 +149,16 @@ function revokePhotoBlob() {
   }
 }
 
-async function loadCheckInPhoto(photoUrlOrKey?: string | null) {
+async function loadCheckInPhoto(photoUrlOrKey: string | null | undefined, seq: number) {
   revokePhotoBlob();
   if (!photoUrlOrKey) return;
   try {
-    photoBlobUrl.value = await fetchAuthorizedFileBlobUrl(photoUrlOrKey);
+    const objUrl = await fetchAuthorizedFileBlobUrl(photoUrlOrKey);
+    if (isUnmounted || seq !== photoFetchSeq) {
+      URL.revokeObjectURL(objUrl);
+      return;
+    }
+    photoBlobUrl.value = objUrl;
   } catch {
     photoBlobUrl.value = '';
   }
@@ -160,22 +172,26 @@ function previewCheckInPhoto() {
 
 async function loadDetail() {
   if (!orderId.value) return;
+  const seq = ++photoFetchSeq;
   loading.value = true;
   try {
     const [detailRes, execRes] = await Promise.all([
       getOrderDetailApi(orderId.value),
       getOrderExecutionApi(orderId.value),
     ]);
+    if (isUnmounted || seq !== photoFetchSeq) return;
     detail.value = detailRes.data;
     execution.value = execRes.data;
-    await loadCheckInPhoto(execRes.data?.checkInPhotoUrl || execRes.data?.checkInPhotoKey);
+    await loadCheckInPhoto(execRes.data?.checkInPhotoUrl || execRes.data?.checkInPhotoKey, seq);
+  } catch {
+    // 统一由拦截器提示
   } finally {
     loading.value = false;
   }
 }
 
 async function handleAccept() {
-  if (!detail.value) return;
+  if (!detail.value || acceptSubmitting.value) return;
   try {
     await showConfirmDialog({
       title: '确认接单',
@@ -186,9 +202,31 @@ async function handleAccept() {
   } catch {
     return;
   }
-  await acceptDispatchApi(detail.value.id);
-  showSuccessToast('已确认接单');
-  await loadDetail();
+  acceptSubmitting.value = true;
+  try {
+    await acceptDispatchApi(detail.value.id);
+    showSuccessToast('已确认接单');
+    await loadDetail();
+  } catch {
+    // 统一由拦截器提示
+  } finally {
+    acceptSubmitting.value = false;
+  }
+}
+
+function openRejectPopup() {
+  rejectReason.value = '';
+  rejectPopupVisible.value = true;
+}
+
+function openSubmitPopup() {
+  submitForm.serviceSummary = '';
+  submitForm.abnormalNote = '';
+  submitPopupVisible.value = true;
+}
+
+function handlePhotoOversize() {
+  showFailToast('签到照片大小不能超过 5MB');
 }
 
 async function confirmReject() {
@@ -204,6 +242,8 @@ async function confirmReject() {
     showSuccessToast('已拒单并退回派单队列');
     rejectPopupVisible.value = false;
     await router.replace('/staff/tasks');
+  } catch {
+    // 统一由拦截器提示
   } finally {
     rejectSubmitting.value = false;
   }
@@ -273,6 +313,8 @@ async function confirmCheckIn() {
     showSuccessToast('上门签到成功');
     checkInPopupVisible.value = false;
     await loadDetail();
+  } catch {
+    // 统一由拦截器提示
   } finally {
     checkInSubmitting.value = false;
   }
@@ -294,13 +336,23 @@ async function confirmSubmitExecution() {
     showSuccessToast('完工记录已提交，待用户确认');
     submitPopupVisible.value = false;
     await loadDetail();
+  } catch {
+    // 统一由拦截器提示
   } finally {
     submitSubmitting.value = false;
   }
 }
 
+watch(orderId, () => {
+  loadDetail();
+});
+
 onMounted(loadDetail);
-onBeforeUnmount(revokePhotoBlob);
+onBeforeUnmount(() => {
+  isUnmounted = true;
+  photoFetchSeq++;
+  revokePhotoBlob();
+});
 </script>
 
 <template>
@@ -458,7 +510,14 @@ onBeforeUnmount(revokePhotoBlob);
         <!-- 底部操作区 -->
         <div class="bottom-actions">
           <template v-if="detail.orderStatus === OrderStatus.DISPATCHED">
-            <van-button type="primary" size="large" block round @click="handleAccept">
+            <van-button
+              type="primary"
+              size="large"
+              block
+              round
+              :loading="acceptSubmitting"
+              @click="handleAccept"
+            >
               确认接单
             </van-button>
             <van-button
@@ -467,7 +526,7 @@ onBeforeUnmount(revokePhotoBlob);
               size="large"
               block
               round
-              @click="rejectPopupVisible = true"
+              @click="openRejectPopup"
             >
               拒单退回
             </van-button>
@@ -517,7 +576,7 @@ onBeforeUnmount(revokePhotoBlob);
             size="large"
             block
             round
-            @click="submitPopupVisible = true"
+            @click="openSubmitPopup"
           >
             完工提交
           </van-button>
@@ -537,9 +596,11 @@ onBeforeUnmount(revokePhotoBlob);
           <van-uploader
             v-model="uploaderFiles"
             :max-count="1"
+            :max-size="5 * 1024 * 1024"
             capture="environment"
             accept="image/jpeg,image/png,image/webp"
             :after-read="handlePhotoAfterRead"
+            @oversize="handlePhotoOversize"
             @delete="checkInPhotoKey = ''"
           />
         </div>
@@ -549,7 +610,7 @@ onBeforeUnmount(revokePhotoBlob);
             已获取定位：{{ geoCoords.lng }}, {{ geoCoords.lat }}
           </span>
           <span v-else class="geo-text warn">未获取定位（仍可直接拍照完成签到）</span>
-          <van-button plain size="mini" round @click="requestCheckInLocation">重新定位</van-button>
+          <van-button plain size="small" round @click="requestCheckInLocation">重新定位</van-button>
         </div>
         <div class="sheet-actions">
           <van-button block round @click="checkInPopupVisible = false">取消</van-button>
@@ -670,9 +731,10 @@ onBeforeUnmount(revokePhotoBlob);
 
 .kv-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 0.8rem;
+  gap: 0.25rem 0.8rem;
   font-size: var(--elder-scale-body);
 }
 
@@ -698,7 +760,7 @@ onBeforeUnmount(revokePhotoBlob);
   padding: 0.2rem 0.65rem;
   border-radius: 999px;
   background-color: var(--elder-brand-soft);
-  color: var(--elder-brand);
+  color: var(--elder-brand-text);
   font-weight: 700;
   text-decoration: none;
 }
@@ -827,7 +889,7 @@ onBeforeUnmount(revokePhotoBlob);
 }
 
 .depart-primary-btn {
-  height: 54px;
+  height: var(--van-button-large-height);
   font-size: var(--elder-scale-body);
   font-weight: 700;
 }
@@ -835,7 +897,7 @@ onBeforeUnmount(revokePhotoBlob);
 .depart-primary-btn.is-departed {
   background-color: #f0fdfa;
   border-color: #99f6e4;
-  color: #0f766e;
+  color: var(--elder-brand-text);
   opacity: 1;
 }
 
@@ -853,7 +915,7 @@ onBeforeUnmount(revokePhotoBlob);
   border-radius: 10px;
   background-color: #f0fdfa;
   border: 1px solid #99f6e4;
-  color: #0f766e;
+  color: var(--elder-brand-text);
   font-size: var(--elder-scale-small);
   font-weight: 600;
 }

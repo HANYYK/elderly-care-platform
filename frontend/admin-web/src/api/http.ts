@@ -17,9 +17,14 @@ export function clearAdminToken(): void {
 }
 
 let unauthorizedHandler: (() => void) | null = null;
+let handlingUnauthorized = false;
 
 export function registerUnauthorizedHandler(handler: () => void): void {
   unauthorizedHandler = handler;
+}
+
+export function resetUnauthorizedState(): void {
+  handlingUnauthorized = false;
 }
 
 const service = axios.create({
@@ -30,8 +35,9 @@ const service = axios.create({
 service.interceptors.request.use(
   (config) => {
     const token = getAdminToken();
-    if (token) {
-      config.headers = config.headers ?? {};
+    config.headers = config.headers ?? {};
+    // 保留显式传入的 overrideToken（如端拦截强制吊销请求）
+    if (token && !config.headers.Authorization) {
       config.headers.Authorization = `Bearer ${token}`;
     }
     return config;
@@ -77,9 +83,15 @@ service.interceptors.response.use(
     }
 
     if (status === 401) {
-      clearAdminToken();
-      unauthorizedHandler?.();
-      ElMessage.error(message || '登录状态已失效，请重新登录');
+      if (!handlingUnauthorized) {
+        handlingUnauthorized = true;
+        clearAdminToken();
+        unauthorizedHandler?.();
+        ElMessage.error(message || '登录状态已失效，请重新登录');
+        window.setTimeout(() => {
+          handlingUnauthorized = false;
+        }, 1200);
+      }
     } else if (status === 403) {
       ElMessage.error(message || '当前账号无权执行该操作');
     } else {

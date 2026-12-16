@@ -2,6 +2,7 @@
 import { computed, onMounted, ref, type Component } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
+import { resolveDefaultAdminRoute } from '@/router';
 import {
   ArrowDown,
   Avatar,
@@ -96,6 +97,8 @@ async function fetchNotifications() {
       isRead: notifyFilterUnreadOnly.value ? 0 : undefined,
     });
     notifications.value = res.data.records;
+  } catch {
+    // 统一由 http 拦截器提示
   } finally {
     notifyLoading.value = false;
   }
@@ -112,28 +115,36 @@ async function handleToggleNotifyFilter(unreadOnly: boolean) {
 }
 
 async function handleClickNotification(item: NotificationVO) {
-  if (item.isRead === 0) {
-    await markNotificationReadApi(item.id);
-    item.isRead = 1;
-    unreadCount.value = Math.max(0, unreadCount.value - 1);
-  }
-  if (item.notifyType === 'EMERGENCY' && authStore.hasPermission('emergency:manage')) {
-    notifyDrawerVisible.value = false;
-    router.push('/emergencies');
-  } else if (item.notifyType === 'DISPATCH' && authStore.hasPermission('order:execute')) {
-    notifyDrawerVisible.value = false;
-    router.push('/my-tasks');
-  } else if (item.notifyType === 'ORDER' && authStore.hasPermission('order:view')) {
-    notifyDrawerVisible.value = false;
-    router.push('/orders');
+  try {
+    if (item.isRead === 0) {
+      await markNotificationReadApi(item.id);
+      item.isRead = 1;
+      unreadCount.value = Math.max(0, unreadCount.value - 1);
+    }
+    if (item.notifyType === 'EMERGENCY' && authStore.hasPermission('emergency:manage')) {
+      notifyDrawerVisible.value = false;
+      router.push('/emergencies');
+    } else if (
+      (item.notifyType === 'DISPATCH' || item.notifyType === 'ORDER') &&
+      authStore.hasPermission('order:view')
+    ) {
+      notifyDrawerVisible.value = false;
+      router.push('/orders');
+    }
+  } catch {
+    // 统一由 http 拦截器提示
   }
 }
 
 async function handleMarkAllRead() {
-  const res = await markAllNotificationsReadApi();
-  unreadCount.value = 0;
-  ElMessage.success(res.data > 0 ? `已将 ${res.data} 条未读消息标记为已读` : '当前没有未读消息');
-  await fetchNotifications();
+  try {
+    const res = await markAllNotificationsReadApi();
+    unreadCount.value = 0;
+    ElMessage.success(res.data > 0 ? `已将 ${res.data} 条未读消息标记为已读` : '当前没有未读消息');
+    await fetchNotifications();
+  } catch {
+    // 统一由 http 拦截器提示
+  }
 }
 
 function notifyTagType(type: string): 'primary' | 'success' | 'warning' | 'danger' | 'info' {
@@ -145,6 +156,7 @@ onMounted(() => {
 });
 
 const currentUser = computed(() => authStore.user);
+const defaultHomePath = computed(() => resolveDefaultAdminRoute(authStore));
 const primaryRoleLabel = computed(() => {
   const firstRole = currentUser.value?.roles?.[0];
   return firstRole ? RoleLabelMap[firstRole] ?? firstRole : '社区调度员';
@@ -268,7 +280,7 @@ async function handleCommand(cmd: string) {
           </button>
 
           <el-breadcrumb separator="/">
-            <el-breadcrumb-item :to="{ path: '/dashboard' }">首页</el-breadcrumb-item>
+            <el-breadcrumb-item :to="{ path: defaultHomePath }">首页</el-breadcrumb-item>
             <el-breadcrumb-item v-if="currentGroup">{{ currentGroup }}</el-breadcrumb-item>
             <el-breadcrumb-item>{{ currentTitle }}</el-breadcrumb-item>
           </el-breadcrumb>

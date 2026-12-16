@@ -2,6 +2,7 @@ package com.yilin.elderlycare.common.exception;
 
 import com.yilin.elderlycare.common.api.Result;
 import com.yilin.elderlycare.common.api.ResultCode;
+import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
@@ -34,6 +35,7 @@ public class GlobalExceptionHandler {
             case 403 -> HttpStatus.FORBIDDEN;
             case 404 -> HttpStatus.NOT_FOUND;
             case 409 -> HttpStatus.CONFLICT;
+            case 429 -> HttpStatus.TOO_MANY_REQUESTS;
             default -> HttpStatus.BAD_REQUEST;
         };
         return ResponseEntity.status(status).body(Result.fail(ex.getCode(), ex.getMessage()));
@@ -49,7 +51,14 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(ConstraintViolationException.class)
     public ResponseEntity<Result<Void>> handleConstraintViolation(ConstraintViolationException ex) {
-        return ResponseEntity.badRequest().body(Result.fail(ResultCode.BAD_REQUEST, ex.getMessage()));
+        String message = ex.getConstraintViolations().stream()
+                .map(ConstraintViolation::getMessage)
+                .filter(m -> m != null && !m.isBlank())
+                .collect(Collectors.joining("；"));
+        if (message.isBlank()) {
+            message = ResultCode.BAD_REQUEST.getMessage();
+        }
+        return ResponseEntity.badRequest().body(Result.fail(ResultCode.BAD_REQUEST, message));
     }
 
     @ExceptionHandler(HttpMessageNotReadableException.class)

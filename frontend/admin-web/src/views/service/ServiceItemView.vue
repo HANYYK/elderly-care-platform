@@ -104,6 +104,8 @@ async function fetchItems() {
     });
     tableData.value = res.data.records;
     total.value = res.data.total;
+  } catch {
+    // 统一由拦截器提示
   } finally {
     loading.value = false;
   }
@@ -194,6 +196,8 @@ async function handleSubmit() {
     }
     dialogVisible.value = false;
     await fetchItems();
+  } catch {
+    // 统一由拦截器提示
   } finally {
     submitting.value = false;
   }
@@ -222,6 +226,9 @@ async function handleDelete(row: ServiceItemVO) {
     });
     await deleteServiceItemApi(row.id);
     ElMessage.success('删除成功');
+    if (tableData.value.length === 1 && query.pageNum > 1) {
+      query.pageNum -= 1;
+    }
     await fetchItems();
   } catch {
     // 取消或报错已处理

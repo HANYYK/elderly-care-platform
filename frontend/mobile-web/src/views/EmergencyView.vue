@@ -80,6 +80,8 @@ async function initData() {
     if (elders.value.length > 0) {
       selectElder(elders.value[0]);
     }
+  } catch {
+    // 统一由拦截器提示
   } finally {
     loading.value = false;
   }
@@ -114,7 +116,7 @@ async function handleSubmitReport() {
         `发生地点：${location}\n\n` +
         '确认后将立即通知社区全部值班工作人员受理！',
       confirmButtonText: '立即发送求助',
-      confirmButtonColor: '#dc2626',
+      confirmButtonColor: '#b91c1c',
       cancelButtonText: '返回检查',
     });
   } catch {
@@ -131,6 +133,8 @@ async function handleSubmitReport() {
       description: desc,
     });
     submittedEvent.value = res.data;
+  } catch {
+    // 统一由拦截器提示
   } finally {
     submitting.value = false;
   }
@@ -229,14 +233,16 @@ onMounted(initData);
           家属账号需先完成老人绑定并由社区审核通过后，方可代为发起紧急求助上报。
         </p>
         <van-button type="primary" size="large" block round @click="router.push('/family')">
-          前往家属绑定
+          {{ authStore.isFamilyPort ? '去绑定' : '前往家属绑定' }}
         </van-button>
       </div>
 
       <form v-else class="report-form" @submit.prevent="handleSubmitReport">
         <!-- 1. 涉事老人选择 -->
         <section class="elder-card form-section">
-          <h2 class="elder-section-heading section-heading">1. 选择求助老人</h2>
+          <h2 class="elder-section-heading section-heading">
+            {{ authStore.isFamilyPort ? '1. 选择需要求助的家人' : '1. 选择求助老人' }}
+          </h2>
           <div class="elder-chip-list">
             <button
               v-for="elder in elders"
@@ -338,7 +344,15 @@ onMounted(initData);
             :disabled="submitting"
           >
             <van-icon name="warning-o" size="26" aria-hidden="true" />
-            <span>{{ submitting ? '正在发送求助...' : '立即求助' }}</span>
+            <span>
+              {{
+                submitting
+                  ? '正在发送求助...'
+                  : authStore.isFamilyPort
+                    ? '提交紧急情况上报（家人）'
+                    : '立即求助'
+              }}
+            </span>
           </button>
         </div>
       </form>
@@ -351,7 +365,7 @@ onMounted(initData);
   display: flex;
   flex-direction: column;
   gap: 1rem;
-  padding-bottom: calc(5.5rem + env(safe-area-inset-bottom, 0px));
+  padding-bottom: calc(7rem + env(safe-area-inset-bottom, 0px));
 }
 
 .life-safety-banner {
@@ -391,7 +405,7 @@ onMounted(initData);
   gap: 0.35rem;
   padding: 0.35rem 0.9rem;
   border-radius: 999px;
-  background-color: #dc2626;
+  background-color: var(--elder-urgent-strong);
   color: #ffffff;
   font-size: var(--elder-scale-small);
   font-weight: 700;
@@ -422,7 +436,7 @@ onMounted(initData);
 
 .elder-chip {
   flex: 1 1 44%;
-  min-height: 54px;
+  min-height: var(--elder-touch-min);
   padding: 0.65rem 0.9rem;
   border-radius: 12px;
   border: 2px solid #cbd5e1;
@@ -438,7 +452,7 @@ onMounted(initData);
 .elder-chip.active {
   border-color: #0f766e;
   background-color: #f0fdfa;
-  color: #0f766e;
+  color: var(--elder-brand-text);
 }
 
 .chip-name {
@@ -448,7 +462,7 @@ onMounted(initData);
 
 .chip-sub {
   font-size: var(--elder-scale-small);
-  color: #64748b;
+  color: var(--elder-text-muted);
 }
 
 .type-grid {
@@ -488,30 +502,32 @@ onMounted(initData);
   color: #475569;
 }
 
+/* 紧急程度：放大后三列放不下提示语，改为每行一项、等级左提示右 */
 .severity-row {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.6rem;
 }
 
 .severity-btn {
-  min-height: 68px;
-  padding: 0.65rem 0.5rem;
+  min-height: var(--elder-touch-min);
+  padding: 0.65rem 1rem;
   border-radius: 12px;
   border: 2px solid #cbd5e1;
   background: #ffffff;
   color: #1e293b;
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: center;
-  gap: 0.2rem;
+  justify-content: space-between;
+  gap: 0.2rem 0.75rem;
+  text-align: left;
   cursor: pointer;
 }
 
 .severity-btn.sev-high.active {
   border-color: #dc2626;
-  background-color: #dc2626;
+  background-color: var(--elder-urgent-strong);
   color: #ffffff;
 }
 
@@ -524,7 +540,7 @@ onMounted(initData);
 .severity-btn.sev-low.active {
   border-color: #0f766e;
   background-color: #f0fdfa;
-  color: #0f766e;
+  color: var(--elder-brand-text);
 }
 
 .sev-label {
@@ -558,7 +574,7 @@ onMounted(initData);
 }
 
 .large-input {
-  min-height: 50px;
+  min-height: var(--elder-touch-min);
 }
 
 .large-input:focus-visible,
@@ -608,11 +624,11 @@ onMounted(initData);
 
 .submit-sos-btn {
   width: 100%;
-  min-height: 56px;
+  min-height: var(--van-button-large-height);
   padding: 0.85rem 1rem;
   border-radius: 999px;
   border: none;
-  background: linear-gradient(135deg, #dc2626 0%, #b91c1c 100%);
+  background: var(--elder-urgent-gradient);
   color: #ffffff;
   font-size: var(--elder-scale-title);
   font-weight: 800;
@@ -676,23 +692,26 @@ onMounted(initData);
 
 .receipt-row {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: 0.75rem;
+  gap: 0.25rem 0.75rem;
   font-size: var(--elder-scale-body);
   color: #475569;
 }
 
 .receipt-row strong {
+  min-width: 0;
   color: #0f172a;
   text-align: right;
+  word-break: break-word;
 }
 
 .text-danger {
-  color: #dc2626 !important;
+  color: var(--elder-urgent-text) !important;
 }
 
 .text-brand {
-  color: #0f766e !important;
+  color: var(--elder-brand-text) !important;
 }
 
 .contact-box {

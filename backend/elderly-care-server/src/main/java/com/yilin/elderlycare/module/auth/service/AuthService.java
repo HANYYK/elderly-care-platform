@@ -11,6 +11,7 @@ import com.yilin.elderlycare.module.system.entity.SysUser;
 import com.yilin.elderlycare.module.system.mapper.SysUserMapper;
 import com.yilin.elderlycare.security.JwtProperties;
 import com.yilin.elderlycare.security.JwtTokenProvider;
+import com.yilin.elderlycare.security.LoginRateLimiter;
 import com.yilin.elderlycare.security.LoginUser;
 import com.yilin.elderlycare.security.TokenBlacklistService;
 import io.jsonwebtoken.Claims;
@@ -19,6 +20,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -44,10 +46,25 @@ public class AuthService {
     private final TokenBlacklistService tokenBlacklistService;
     private final SysUserMapper sysUserMapper;
     private final PasswordEncoder passwordEncoder;
+    private final LoginRateLimiter loginRateLimiter;
 
     public LoginResponse login(LoginRequest request) {
-        Authentication authentication = authenticationManager.authenticate(
-                new UsernamePasswordAuthenticationToken(request.getUsername().trim(), request.getPassword()));
+        return login(request, null);
+    }
+
+    public LoginResponse login(LoginRequest request, String clientIp) {
+        String username = request.getUsername().trim();
+        loginRateLimiter.checkAllowed(username, clientIp);
+
+        Authentication authentication;
+        try {
+            authentication = authenticationManager.authenticate(
+                    new UsernamePasswordAuthenticationToken(username, request.getPassword()));
+        } catch (AuthenticationException ex) {
+            loginRateLimiter.recordFailure(username, clientIp);
+            throw ex;
+        }
+        loginRateLimiter.clearOnSuccess(username, clientIp);
         SecurityContextHolder.getContext().setAuthentication(authentication);
 
         LoginUser loginUser = (LoginUser) authentication.getPrincipal();
@@ -118,6 +135,7 @@ public class AuthService {
         SysUser update = new SysUser();
         update.setId(user.getId());
         update.setPasswordHash(passwordEncoder.encode(request.getNewPassword()));
+        update.setTokenVersion((user.getTokenVersion() != null ? user.getTokenVersion() : 0) + 1);
         sysUserMapper.updateById(update);
 
         // 改密后立即吊销当前会话令牌，强制使用新口令重新登录

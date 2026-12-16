@@ -62,8 +62,9 @@ public class SysUserController {
     @OperationLog(module = "用户管理", action = "新增用户")
     @PreAuthorize("hasAuthority('system:user:create')")
     @PostMapping
-    public Result<Long> createUser(@Valid @RequestBody UserCreateRequest request) {
-        return Result.success("创建用户成功", sysUserService.createUser(request));
+    public Result<Long> createUser(@Valid @RequestBody UserCreateRequest request,
+                                   @AuthenticationPrincipal LoginUser loginUser) {
+        return Result.success("创建用户成功", sysUserService.createUser(request, loginUser));
     }
 
     @Operation(summary = "更新系统用户信息及角色")
@@ -73,7 +74,7 @@ public class SysUserController {
     public Result<Void> updateUser(@PathVariable Long id,
                                    @Valid @RequestBody UserUpdateRequest request,
                                    @AuthenticationPrincipal LoginUser loginUser) {
-        sysUserService.updateUser(id, request, loginUser.getUserId());
+        sysUserService.updateUser(id, request, loginUser.getUserId(), loginUser);
         return Result.success("更新用户成功", null);
     }
 

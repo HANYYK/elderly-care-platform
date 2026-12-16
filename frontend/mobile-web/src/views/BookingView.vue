@@ -1,13 +1,16 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { showFailToast, showSuccessToast } from 'vant';
 import {
+  FamilyRelationTypeLabelMap,
   ServiceCategoryLabelMap,
   type ElderProfileVO,
+  type FamilyRelationVO,
   type ServiceItemVO,
   type ShiftSlot,
 } from '@shared/index';
+import { listMyFamilyBindingsApi } from '@/api/familyBinding';
 import { createOrderApi, listBookableEldersApi } from '@/api/order';
 import { listServiceItemsApi } from '@/api/service';
 import { useMobileAuthStore } from '@/stores/auth';
@@ -49,9 +52,26 @@ const SLOT_OPTIONS: { code: ShiftSlot; label: string; timeText: string }[] = [
 const loading = ref(false);
 const submitting = ref(false);
 const elders = ref<ElderProfileVO[]>([]);
+const bindings = ref<FamilyRelationVO[]>([]);
 const services = ref<ServiceItemVO[]>([]);
 const servicePickerOpen = ref(false);
+const elderPickerOpen = ref(false);
 const calendarOpen = ref(false);
+
+const isFamilyPort = computed(() => authStore.isFamilyPort);
+const lastElderStorageKey = computed(
+  () => `yilin_family_last_elder_${authStore.user?.id ?? 'anon'}`,
+);
+
+const elderRelationMap = computed(() => {
+  const map = new Map<number, string>();
+  for (const b of bindings.value) {
+    if (b.bindStatus === 'APPROVED') {
+      map.set(b.elderId, FamilyRelationTypeLabelMap[b.relationType] ?? b.relationType);
+    }
+  }
+  return map;
+});
 
 const form = reactive({
   elderId: 0,
@@ -65,6 +85,9 @@ const form = reactive({
 
 const selectedElder = computed(
   () => elders.value.find((e) => e.id === form.elderId) ?? null,
+);
+const selectedElderRelation = computed(() =>
+  selectedElder.value ? elderRelationMap.value.get(selectedElder.value.id) ?? '' : '',
 );
 
 const availableServices = computed(() => {
@@ -96,10 +119,18 @@ function selectElder(elder: ElderProfileVO) {
   form.elderId = elder.id;
   form.serviceAddress = elder.address || form.serviceAddress;
   form.contactPhone = authStore.user?.phone || elder.phone || form.contactPhone;
+  if (isFamilyPort.value) {
+    localStorage.setItem(lastElderStorageKey.value, String(elder.id));
+  }
   // 切换老人后若原选项目不适用该老人社区，则重置为首项
   if (!availableServices.value.some((s) => s.id === form.serviceItemId)) {
     form.serviceItemId = availableServices.value[0]?.id ?? 0;
   }
+}
+
+function chooseElder(elder: ElderProfileVO) {
+  selectElder(elder);
+  elderPickerOpen.value = false;
 }
 
 function chooseService(item: ServiceItemVO) {
@@ -107,18 +138,46 @@ function chooseService(item: ServiceItemVO) {
   servicePickerOpen.value = false;
 }
 
+function pickInitialElder(): ElderProfileVO | null {
+  if (elders.value.length === 0) return null;
+  if (!isFamilyPort.value) {
+    return elders.value[0];
+  }
+  const queryElderId = Number(route.query.elderId);
+  if (queryElderId) {
+    const matched = elders.value.find((e) => e.id === queryElderId);
+    if (matched) return matched;
+  }
+  const savedId = Number(localStorage.getItem(lastElderStorageKey.value));
+  if (savedId) {
+    const matched = elders.value.find((e) => e.id === savedId);
+    if (matched) return matched;
+  }
+  const primaryBind = bindings.value.find((b) => b.bindStatus === 'APPROVED' && b.isPrimary === 1);
+  if (primaryBind) {
+    const matched = elders.value.find((e) => e.id === primaryBind.elderId);
+    if (matched) return matched;
+  }
+  return elders.value[0];
+}
+
 async function initBookingData() {
   loading.value = true;
   try {
-    const [elderRes, itemRes] = await Promise.all([
+    const [elderRes, itemRes, bindRes] = await Promise.all([
       listBookableEldersApi(),
       listServiceItemsApi(),
+      isFamilyPort.value
+        ? listMyFamilyBindingsApi().catch(() => ({ data: [] as FamilyRelationVO[] }))
+        : Promise.resolve({ data: [] as FamilyRelationVO[] }),
     ]);
     elders.value = elderRes.data.records;
     services.value = itemRes.data;
+    bindings.value = bindRes.data ?? [];
 
-    if (elders.value.length > 0) {
-      selectElder(elders.value[0]);
+    const initialElder = pickInitialElder();
+    if (initialElder) {
+      selectElder(initialElder);
     }
     const queryItemId = Number(route.query.serviceItemId);
     if (queryItemId && availableServices.value.some((s) => s.id === queryItemId)) {
@@ -126,10 +185,24 @@ async function initBookingData() {
     } else if (availableServices.value.length > 0) {
       form.serviceItemId = availableServices.value[0].id;
     }
+  } catch {
+    // 统一由拦截器提示
   } finally {
     loading.value = false;
   }
 }
+
+watch(
+  () => route.query.elderId,
+  (val) => {
+    const id = Number(val);
+    if (!id || !isFamilyPort.value || elders.value.length === 0) return;
+    const matched = elders.value.find((e) => e.id === id);
+    if (matched) {
+      selectElder(matched);
+    }
+  },
+);
 
 async function handleSubmit() {
   if (!form.elderId) {
@@ -166,6 +239,8 @@ async function handleSubmit() {
     });
     showSuccessToast('预约提交成功');
     router.replace(`/orders/${res.data}`);
+  } catch {
+    // 统一由拦截器提示
   } finally {
     submitting.value = false;
   }
@@ -175,45 +250,45 @@ onMounted(initBookingData);
 </script>
 
 <template>
-  <div class="booking-page">
+  <div class="booking-page" :class="{ 'is-family-booking': isFamilyPort }">
     <van-skeleton title :row="6" :loading="loading">
       <div v-if="elders.length === 0" class="elder-card empty-box">
-        <p class="empty-title">暂无可用的老人档案</p>
-        <p class="empty-desc">
-          家属账号需先绑定老人档案并经社区审核通过后方可代约，请联系社区服务驿站协助处理。
-        </p>
+        <template v-if="isFamilyPort">
+          <p class="empty-title">还没有绑定家人</p>
+          <p class="empty-desc">
+            绑定家人档案并经社区审核通过后，即可在这里为家人预约社区养老服务。
+          </p>
+          <van-button type="primary" size="large" block round class="empty-cta" @click="router.push('/family')">
+            去绑定
+          </van-button>
+        </template>
+        <template v-else>
+          <p class="empty-title">请先完善老人档案</p>
+          <p class="empty-desc">
+            当前账号暂未关联本人老人档案，请联系社区服务驿站协助完善后再进行预约。
+          </p>
+        </template>
       </div>
 
       <template v-else>
-        <!-- 1. 服务对象 -->
-        <section class="elder-card step-card">
-          <div class="step-head">
-            <span class="step-num">1</span>
-            <h2 class="step-title">选择服务对象</h2>
+        <!-- 家属端：固定顶部显示正在为谁预约与切换入口；老年端完全隐藏选人UI -->
+        <section v-if="isFamilyPort && selectedElder" class="elder-card family-elder-bar">
+          <div class="family-elder-info">
+            <span class="family-bar-label">正在为</span>
+            <strong class="family-bar-name">{{ selectedElder.name }}</strong>
+            <span v-if="selectedElderRelation" class="family-bar-rel">（{{ selectedElderRelation }}）</span>
+            <span class="family-bar-label">预约</span>
           </div>
-          <div class="elder-list">
-            <button
-              v-for="elder in elders"
-              :key="elder.id"
-              type="button"
-              class="select-box touch-target"
-              :class="{ 'is-active': form.elderId === elder.id }"
-              @click="selectElder(elder)"
-            >
-              <div class="select-main">
-                <span class="select-name">{{ elder.name }}</span>
-                <span class="select-tag">{{ elder.communityName }}</span>
-              </div>
-              <p class="select-sub">{{ elder.address }}</p>
-            </button>
-          </div>
+          <button type="button" class="link-btn switch-elder-btn touch-target" @click="elderPickerOpen = true">
+            切换
+          </button>
         </section>
 
-        <!-- 2. 服务项目 -->
+        <!-- 1. 服务项目 -->
         <section class="elder-card step-card">
           <div class="step-head between">
             <div class="head-left">
-              <span class="step-num">2</span>
+              <span class="step-num">1</span>
               <h2 class="step-title">确认服务项目</h2>
             </div>
             <button type="button" class="link-btn touch-target" @click="servicePickerOpen = true">
@@ -235,10 +310,10 @@ onMounted(initBookingData);
           <div v-else class="empty-desc">暂无可用服务项目</div>
         </section>
 
-        <!-- 3. 预约日期与时段 -->
+        <!-- 2. 预约日期与时段 -->
         <section class="elder-card step-card">
           <div class="step-head">
-            <span class="step-num">3</span>
+            <span class="step-num">2</span>
             <h2 class="step-title">选择预约时间</h2>
           </div>
 
@@ -298,10 +373,10 @@ onMounted(initBookingData);
           </div>
         </section>
 
-        <!-- 4. 地址电话与备注 -->
+        <!-- 3. 地址电话与备注 -->
         <section class="elder-card step-card">
           <div class="step-head">
-            <span class="step-num">4</span>
+            <span class="step-num">3</span>
             <h2 class="step-title">上门地址与联系方式</h2>
           </div>
 
@@ -351,7 +426,7 @@ onMounted(initBookingData);
             :loading="submitting"
             @click="handleSubmit"
           >
-            确认提交预约
+            {{ isFamilyPort && selectedElder ? `为 ${selectedElder.name} 提交预约` : '确认提交预约' }}
           </van-button>
         </div>
       </template>
@@ -364,6 +439,33 @@ onMounted(initBookingData);
       confirm-text="确定日期"
       @confirm="onCalendarConfirm"
     />
+
+    <van-popup v-model:show="elderPickerOpen" position="bottom" round closeable>
+      <div class="picker-sheet">
+        <h3 class="sheet-title">选择要预约的家人</h3>
+        <div class="picker-list">
+          <button
+            v-for="elder in elders"
+            :key="elder.id"
+            type="button"
+            class="select-box touch-target"
+            :class="{ 'is-active': form.elderId === elder.id }"
+            @click="chooseElder(elder)"
+          >
+            <div class="select-main">
+              <span class="select-name">
+                {{ elder.name }}
+                <template v-if="elderRelationMap.get(elder.id)">
+                  （{{ elderRelationMap.get(elder.id) }}）
+                </template>
+              </span>
+              <span class="select-tag">{{ elder.communityName }}</span>
+            </div>
+            <p class="select-sub">{{ elder.address }}</p>
+          </button>
+        </div>
+      </div>
+    </van-popup>
 
     <van-popup v-model:show="servicePickerOpen" position="bottom" round closeable>
       <div class="picker-sheet">
@@ -396,7 +498,53 @@ onMounted(initBookingData);
   display: flex;
   flex-direction: column;
   gap: 0.9rem;
-  padding-bottom: calc(5.5rem + env(safe-area-inset-bottom, 0px));
+  padding-bottom: calc(7rem + env(safe-area-inset-bottom, 0px));
+}
+
+.booking-page.is-family-booking {
+  padding-bottom: calc(var(--van-tabbar-height) + 6.5rem + env(safe-area-inset-bottom, 0px));
+}
+
+.family-elder-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  border-left: 4px solid var(--elder-brand);
+  background: linear-gradient(180deg, #ffffff 0%, #f7fcfa 100%);
+}
+
+.family-elder-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem;
+  min-width: 0;
+  font-size: var(--elder-scale-body);
+}
+
+.family-bar-label {
+  color: var(--elder-text-secondary);
+}
+
+.family-bar-name {
+  font-weight: 800;
+  color: var(--elder-text-primary);
+}
+
+.family-bar-rel {
+  font-size: var(--elder-scale-small);
+  color: var(--elder-brand-text);
+  font-weight: 600;
+}
+
+.switch-elder-btn {
+  flex-shrink: 0;
+  padding: 0 0.45rem;
+}
+
+.empty-cta {
+  margin-top: 1rem;
 }
 
 .step-card {
@@ -444,7 +592,7 @@ onMounted(initBookingData);
 .link-btn {
   border: none;
   background: transparent;
-  color: var(--elder-brand);
+  color: var(--elder-brand-text);
   font-size: var(--elder-scale-body);
   font-weight: 700;
   cursor: pointer;
@@ -487,7 +635,7 @@ onMounted(initBookingData);
 
 .select-tag {
   font-size: var(--elder-scale-small);
-  color: var(--elder-brand);
+  color: var(--elder-brand-text);
   font-weight: 600;
 }
 
@@ -506,9 +654,10 @@ onMounted(initBookingData);
 
 .chosen-top {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
-  gap: 0.5rem;
+  gap: 0.25rem 0.5rem;
 }
 
 .chosen-name {
@@ -520,7 +669,7 @@ onMounted(initBookingData);
 .chosen-price {
   font-size: var(--elder-scale-title);
   font-weight: 800;
-  color: var(--elder-brand);
+  color: var(--elder-brand-text);
 }
 
 .chosen-meta {
@@ -567,22 +716,24 @@ onMounted(initBookingData);
   line-height: 1.25;
 }
 
+/* 时段：放大字号后三列放不下「08:00 - 12:00」，改为每行一个、名称左时间右 */
 .slot-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.55rem;
   margin-top: 0.25rem;
 }
 
 .slot-btn {
-  padding: 0.7rem 0.4rem;
+  padding: 0.7rem 1rem;
   border-radius: 12px;
   border: 1.5px solid var(--elder-border);
   background: #ffffff;
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 0.2rem;
+  justify-content: space-between;
+  gap: 0.2rem 0.75rem;
   cursor: pointer;
 }
 
@@ -600,6 +751,8 @@ onMounted(initBookingData);
 .slot-time {
   font-size: var(--elder-scale-small);
   color: var(--elder-text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .field-label {
@@ -611,7 +764,7 @@ onMounted(initBookingData);
 .elder-input,
 .elder-textarea {
   width: 100%;
-  min-block-size: 48px;
+  min-block-size: var(--elder-touch-min);
   padding: 0.65rem 0.85rem;
   border-radius: 10px;
   border: 1.5px solid var(--elder-border);
@@ -646,6 +799,7 @@ onMounted(initBookingData);
 .bar-price-col {
   display: flex;
   flex-direction: column;
+  flex-shrink: 0;
 }
 
 .bar-price-label {
@@ -656,14 +810,17 @@ onMounted(initBookingData);
 .bar-price-value {
   font-size: var(--elder-scale-title);
   font-weight: 800;
-  color: var(--elder-brand);
+  color: var(--elder-brand-text);
 }
 
 .bar-submit-btn {
   flex: 1;
+  min-width: 0;
   max-width: 240px;
+  padding-inline: 1rem;
   font-size: var(--elder-scale-body);
   font-weight: 700;
+  white-space: nowrap;
 }
 
 .empty-box {

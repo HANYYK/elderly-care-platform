@@ -61,4 +61,41 @@ public interface FamilyRelationMapper extends BaseMapper<FamilyRelation> {
     int reactivateDeletedRelation(@Param("id") Long id,
                                   @Param("relationType") String relationType,
                                   @Param("isPrimary") Integer isPrimary);
+
+    /**
+     * 驳回后允许家属重新发起申请：原位重置为待审核状态
+     */
+    @Update("""
+            UPDATE family_relation
+            SET relation_type = #{relationType},
+                is_primary = #{isPrimary},
+                bind_status = 'PENDING',
+                reviewer_id = NULL,
+                review_remark = NULL,
+                update_time = NOW()
+            WHERE id = #{id}
+              AND bind_status = 'REJECTED'
+              AND deleted = 0
+            """)
+    int reapplyRejectedRelation(@Param("id") Long id,
+                                @Param("relationType") String relationType,
+                                @Param("isPrimary") Integer isPrimary);
+
+    /**
+     * 原子条件审核家属绑定申请（防止并发审核互相覆盖）
+     */
+    @Update("""
+            UPDATE family_relation
+            SET bind_status = #{bindStatus},
+                reviewer_id = #{reviewerId},
+                review_remark = #{reviewRemark},
+                update_time = NOW()
+            WHERE id = #{id}
+              AND bind_status = 'PENDING'
+              AND deleted = 0
+            """)
+    int reviewBindingAtomically(@Param("id") Long id,
+                                @Param("bindStatus") String bindStatus,
+                                @Param("reviewerId") Long reviewerId,
+                                @Param("reviewRemark") String reviewRemark);
 }

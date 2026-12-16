@@ -25,6 +25,7 @@ public class LoginUser implements UserDetails {
     private final String communityName;
     private final String userType;
     private final boolean enabled;
+    private final Integer tokenVersion;
     private final List<String> roles;
     private final List<String> permissions;
     private final Collection<? extends GrantedAuthority> authorities;
@@ -41,6 +42,22 @@ public class LoginUser implements UserDetails {
             boolean enabled,
             List<String> roles,
             List<String> permissions) {
+        this(userId, username, password, realName, phone, communityId, communityName, userType, enabled, 0, roles, permissions);
+    }
+
+    public LoginUser(
+            Long userId,
+            String username,
+            String password,
+            String realName,
+            String phone,
+            Long communityId,
+            String communityName,
+            String userType,
+            boolean enabled,
+            Integer tokenVersion,
+            List<String> roles,
+            List<String> permissions) {
         this.userId = userId;
         this.username = username;
         this.password = password;
@@ -50,6 +67,7 @@ public class LoginUser implements UserDetails {
         this.communityName = communityName;
         this.userType = userType;
         this.enabled = enabled;
+        this.tokenVersion = tokenVersion != null ? tokenVersion : 0;
         this.roles = roles;
         this.permissions = permissions;
 

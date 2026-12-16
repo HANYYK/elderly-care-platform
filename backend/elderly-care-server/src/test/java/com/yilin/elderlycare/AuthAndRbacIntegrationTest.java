@@ -117,12 +117,16 @@ class AuthAndRbacIntegrationTest {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value(403));
 
-        // 社区调度员(DISPATCHER)可看看板，但无权管理用户账号
+        // 社区调度员(DISPATCHER)无权访问系统级概览看板（含审计日志）与用户管理，但可访问业务运营看板
         mockMvc.perform(get("/api/v1/dashboard/overview")
                         .header("Authorization", "Bearer " + staffToken))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(403));
+
+        mockMvc.perform(get("/api/v1/dashboard/business")
+                        .header("Authorization", "Bearer " + staffToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.code").value(200))
-                .andExpect(jsonPath("$.data.totalUsers").value(greaterThanOrEqualTo(8)));
+                .andExpect(jsonPath("$.code").value(200));
 
         mockMvc.perform(get("/api/v1/system/users")
                         .header("Authorization", "Bearer " + staffToken))

@@ -114,7 +114,7 @@ BEGIN
         IF v_i <= 120 THEN
             SET v_comm_id = 1;
             SET v_elder_id = v_c1_elder_min + (v_i % 6);
-            SET v_requester_id = CASE WHEN v_i % 3 = 0 THEN 4 WHEN v_i % 3 = 1 THEN 6 ELSE 2 END;
+            SET v_requester_id = CASE WHEN v_i % 2 = 0 THEN 4 ELSE 6 END;
             SET v_reviewer_id = 2;
             SET v_address = CONCAT('阳光花园', ((v_i % 8) + 1), '号楼', ((v_i % 5) + 1), '0', ((v_i % 4) + 1), '室');
             SET v_phone = CONCAT('1391000010', ((v_i % 6) + 1));
@@ -144,7 +144,7 @@ BEGIN
         ELSE
             SET v_comm_id = 2;
             SET v_elder_id = v_c2_elder_min + (v_i % 4);
-            SET v_requester_id = CASE WHEN v_i % 2 = 0 THEN 5 ELSE 3 END;
+            SET v_requester_id = 5;
             SET v_reviewer_id = 3;
             SET v_address = CONCAT('翠湖雅苑', ((v_i % 6) + 1), '号楼', ((v_i % 4) + 1), '0', ((v_i % 3) + 1), '室');
             SET v_phone = CONCAT('1391000010', ((v_i % 4) + 7));
@@ -190,7 +190,7 @@ BEGIN
             DATE_SUB(CURDATE(), INTERVAL v_days_ago DAY),
             INTERVAL (8 + (v_i % 10)) HOUR
         );
-        SET v_appt_date = DATE_ADD(DATE(v_create_time), INTERVAL 1 DAY);
+        SET v_appt_date = DATE(v_create_time);
 
         -- 状态分配：最近数天集中放置待审核/待派单/在途订单，其余大部分为已完成与已评价
         -- 确保两个社区都覆盖全部 10 种状态
@@ -337,3 +337,13 @@ DELIMITER ;
 
 CALL `sp_generate_yilin_demo_data`();
 DROP PROCEDURE IF EXISTS `sp_generate_yilin_demo_data`;
+
+-- 同步重算演示人员综合评分，确保 avg_rating 与 service_evaluation 严格一致
+UPDATE `service_staff` s
+SET s.`avg_rating` = COALESCE(
+    (SELECT ROUND(AVG(e.`overall_score`), 2)
+     FROM `service_evaluation` e
+     WHERE e.`staff_id` = s.`id` AND e.`deleted` = 0),
+    5.00
+)
+WHERE s.`deleted` = 0;

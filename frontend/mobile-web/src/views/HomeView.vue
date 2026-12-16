@@ -10,6 +10,7 @@ import {
 } from '@shared/index';
 import { listCommunitiesApi, listServiceItemsApi } from '@/api/service';
 import { useMobileAuthStore } from '@/stores/auth';
+import FamilyHomeView from '@/views/FamilyHomeView.vue';
 
 const router = useRouter();
 const authStore = useMobileAuthStore();
@@ -67,11 +68,17 @@ function handleEmergencyNotice() {
   });
 }
 
-onMounted(loadHomeData);
+onMounted(() => {
+  if (!authStore.isFamilyPort) {
+    loadHomeData();
+  }
+});
 </script>
 
 <template>
-  <div class="home-page">
+  <FamilyHomeView v-if="authStore.isFamilyPort" />
+
+  <div v-else class="home-page">
     <section class="elder-card greeting-card">
       <div class="greeting-top">
         <div class="greeting-user">
@@ -85,9 +92,6 @@ onMounted(loadHomeData);
         </div>
         <span class="role-badge">{{ roleLabel }}</span>
       </div>
-      <p v-if="user?.userType === 'FAMILY'" class="greeting-tip">
-        您可随时查看社区养老服务项目并关注老人动态
-      </p>
     </section>
 
     <section class="emergency-hero-wrap" aria-label="一键紧急求助">
@@ -213,15 +217,17 @@ onMounted(loadHomeData);
 
 .greeting-top {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: flex-start;
-  gap: 0.75rem;
+  gap: 0.5rem 0.75rem;
 }
 
 .greeting-user {
   display: flex;
   align-items: center;
   gap: 0.75rem;
+  min-width: 0;
 }
 
 .greeting-avatar {
@@ -229,7 +235,7 @@ onMounted(loadHomeData);
   height: 44px;
   border-radius: 50%;
   background: var(--elder-brand-soft);
-  color: var(--elder-brand);
+  color: var(--elder-brand-text);
   font-size: var(--elder-scale-title);
   font-weight: 700;
   display: inline-flex;
@@ -255,7 +261,7 @@ onMounted(loadHomeData);
   padding: 0.25rem 0.75rem;
   border-radius: 999px;
   background: var(--elder-brand-soft);
-  color: var(--elder-brand);
+  color: var(--elder-brand-text);
   font-size: var(--elder-scale-small);
   font-weight: 600;
   flex-shrink: 0;
@@ -279,7 +285,7 @@ onMounted(loadHomeData);
   padding: 1.15rem;
   border-radius: 16px;
   border: none;
-  background: linear-gradient(135deg, #dc2626 0%, #b91c1c 100%);
+  background: var(--elder-urgent-gradient);
   color: #ffffff;
   display: flex;
   align-items: center;
@@ -361,17 +367,21 @@ onMounted(loadHomeData);
 
 .section-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
+  gap: 0.4rem 0.75rem;
 }
 
 .more-btn {
   padding: 0.25rem 0.5rem;
   border: none;
   background: transparent;
-  color: var(--elder-brand);
+  color: var(--elder-brand-text);
   font-size: var(--elder-scale-body);
   font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
   cursor: pointer;
 }
 
@@ -389,13 +399,15 @@ onMounted(loadHomeData);
 
 .item-top {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: flex-start;
-  gap: 0.75rem;
+  gap: 0.35rem 0.75rem;
 }
 
 .item-name {
   margin: 0;
+  min-width: 0;
   font-size: var(--elder-scale-title);
   font-weight: 700;
   color: var(--elder-text-primary);
@@ -458,7 +470,7 @@ onMounted(loadHomeData);
   gap: 0.45rem;
   font-size: var(--elder-scale-body);
   font-weight: 600;
-  color: var(--elder-brand);
+  color: var(--elder-brand-text);
 }
 
 .popup-desc {

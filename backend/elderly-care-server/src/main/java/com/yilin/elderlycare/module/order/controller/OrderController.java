@@ -159,7 +159,7 @@ public class OrderController {
     @PreAuthorize("hasAuthority('order:execute')")
     @PostMapping("/{id}/depart")
     public Result<DepartResultVO> departOrder(@PathVariable Long id,
-                                              @RequestBody(required = false) DepartRequest request,
+                                              @RequestBody(required = false) @Valid DepartRequest request,
                                               @AuthenticationPrincipal LoginUser loginUser) {
         return Result.success("已记录出发信息", executionRecordService.departOrder(id, request, loginUser));
     }

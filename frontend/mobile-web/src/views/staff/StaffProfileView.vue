@@ -1,17 +1,21 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { showConfirmDialog, showSuccessToast } from 'vant';
 import {
   OrderStatus,
   RoleLabelMap,
   StaffServiceStatusLabelMap,
-  type OrderVO,
   type StaffVO,
 } from '@shared/index';
+import { changePasswordApi, updateProfileApi } from '@/api/auth';
+import { getUnreadCountApi } from '@/api/notification';
 import { pageOrdersApi } from '@/api/order';
 import { pageStaffApi } from '@/api/staff';
 import { useMobileAuthStore } from '@/stores/auth';
+
+const PASSWORD_STRENGTH_RE = /^(?=.*[A-Za-z])(?=.*\d)\S{8,32}$/;
+const PHONE_RE = /^1[3-9]\d{9}$/;
 
 const router = useRouter();
 const authStore = useMobileAuthStore();
@@ -19,6 +23,22 @@ const authStore = useMobileAuthStore();
 const loading = ref(false);
 const staffProfile = ref<StaffVO | null>(null);
 const monthCompletedCount = ref(0);
+const unreadCount = ref(0);
+
+const profilePopupOpen = ref(false);
+const profileSubmitting = ref(false);
+const profileForm = reactive({
+  realName: '',
+  phone: '',
+});
+
+const passwordPopupOpen = ref(false);
+const passwordSubmitting = ref(false);
+const passwordForm = reactive({
+  oldPassword: '',
+  newPassword: '',
+  confirmPassword: '',
+});
 
 const user = computed(() => authStore.user);
 const displayName = computed(
@@ -47,11 +67,11 @@ async function loadProfile() {
   loading.value = true;
   try {
     const { dateFrom, dateTo } = getCurrentMonthBounds();
-    const [staffRes, completedRes, evaluatedRes] = await Promise.all([
+    const [staffRes, completedRes, evaluatedRes, unreadRes] = await Promise.all([
       pageStaffApi({ pageNum: 1, pageSize: 100 }),
       pageOrdersApi({
         pageNum: 1,
-        pageSize: 100,
+        pageSize: 1,
         orderStatus: OrderStatus.COMPLETED,
         assignedToMe: true,
         dateFrom,
@@ -59,26 +79,99 @@ async function loadProfile() {
       }),
       pageOrdersApi({
         pageNum: 1,
-        pageSize: 100,
+        pageSize: 1,
         orderStatus: OrderStatus.EVALUATED,
         assignedToMe: true,
         dateFrom,
         dateTo,
       }),
+      getUnreadCountApi().catch(() => ({ data: 0 })),
     ]);
 
     const currentUserId = authStore.user?.id;
     staffProfile.value =
       staffRes.data.records.find((s) => s.userId === currentUserId) ?? null;
 
-    const uniqueIds = new Set<number>();
-    const merged: OrderVO[] = [...completedRes.data.records, ...evaluatedRes.data.records];
-    for (const item of merged) {
-      uniqueIds.add(item.id);
-    }
-    monthCompletedCount.value = uniqueIds.size;
+    monthCompletedCount.value =
+      Number(completedRes.data.total ?? 0) + Number(evaluatedRes.data.total ?? 0);
+    unreadCount.value = Number(unreadRes.data ?? 0);
+  } catch {
+    // 统一由拦截器提示
   } finally {
     loading.value = false;
+  }
+}
+
+function openEditProfile() {
+  profileForm.realName = user.value?.realName ?? '';
+  profileForm.phone = user.value?.phone ?? '';
+  profilePopupOpen.value = true;
+}
+
+function openChangePassword() {
+  passwordForm.oldPassword = '';
+  passwordForm.newPassword = '';
+  passwordForm.confirmPassword = '';
+  passwordPopupOpen.value = true;
+}
+
+function validateRealName(val: string): boolean | string {
+  const trimmed = (val ?? '').trim();
+  if (!trimmed) return '请输入真实姓名';
+  if (trimmed.length > 50) return '真实姓名长度不能超过50个字符';
+  return true;
+}
+
+function validateNewPassword(val: string): boolean | string {
+  if (!PASSWORD_STRENGTH_RE.test(val || '')) {
+    return '新密码需为8-32位且同时包含字母和数字';
+  }
+  if (val === passwordForm.oldPassword) {
+    return '新密码不能与原密码相同';
+  }
+  return true;
+}
+
+function validateConfirmPassword(val: string): boolean | string {
+  if (val !== passwordForm.newPassword) {
+    return '两次输入的新密码不一致';
+  }
+  return true;
+}
+
+async function handleSubmitProfile() {
+  profileSubmitting.value = true;
+  try {
+    await updateProfileApi({
+      realName: profileForm.realName.trim(),
+      phone: profileForm.phone.trim(),
+    });
+    await authStore.fetchCurrentUser();
+    profilePopupOpen.value = false;
+    showSuccessToast('个人资料已更新');
+  } catch {
+    // 统一由拦截器提示
+  } finally {
+    profileSubmitting.value = false;
+  }
+}
+
+async function handleSubmitPassword() {
+  passwordSubmitting.value = true;
+  try {
+    await changePasswordApi({
+      oldPassword: passwordForm.oldPassword,
+      newPassword: passwordForm.newPassword,
+      confirmPassword: passwordForm.confirmPassword,
+    });
+    passwordPopupOpen.value = false;
+    showSuccessToast('密码已修改，请重新登录');
+    authStore.clearSession();
+    await router.replace('/login');
+  } catch {
+    // 统一由拦截器提示
+  } finally {
+    passwordSubmitting.value = false;
   }
 }
 
@@ -170,10 +263,121 @@ onMounted(loadProfile);
         </div>
       </section>
 
+      <section class="elder-card menu-card">
+        <van-cell-group :border="false">
+          <van-cell
+            title="站内消息通知"
+            label="新派单提醒与系统公告"
+            icon="bell-o"
+            is-link
+            clickable
+            @click="router.push('/notifications')"
+          >
+            <template v-if="unreadCount > 0" #value>
+              <van-badge :content="unreadCount" max="99" />
+            </template>
+          </van-cell>
+          <van-cell
+            title="修改个人资料"
+            icon="edit"
+            is-link
+            clickable
+            @click="openEditProfile"
+          />
+          <van-cell
+            title="修改登录密码"
+            icon="lock"
+            is-link
+            clickable
+            @click="openChangePassword"
+          />
+        </van-cell-group>
+      </section>
+
       <van-button type="danger" plain size="large" block round @click="handleLogout">
         退出登录
       </van-button>
     </van-skeleton>
+
+    <van-popup v-model:show="profilePopupOpen" position="bottom" round closeable>
+      <div class="sheet-wrap">
+        <h3 class="sheet-title">修改个人资料</h3>
+        <van-form @submit="handleSubmitProfile">
+          <van-cell-group inset>
+            <van-field
+              v-model="profileForm.realName"
+              name="realName"
+              label="真实姓名"
+              label-align="top"
+              placeholder="请输入真实姓名"
+              maxlength="50"
+              :rules="[{ validator: validateRealName }]"
+            />
+            <van-field
+              v-model="profileForm.phone"
+              name="phone"
+              label="联系电话"
+              label-align="top"
+              type="tel"
+              maxlength="11"
+              placeholder="请输入11位手机号"
+              :rules="[
+                { required: true, message: '请输入联系电话' },
+                { pattern: PHONE_RE, message: '请输入正确的11位手机号' },
+              ]"
+            />
+          </van-cell-group>
+          <div class="sheet-submit">
+            <van-button type="primary" size="large" block round native-type="submit" :loading="profileSubmitting">
+              保存资料
+            </van-button>
+          </div>
+        </van-form>
+      </div>
+    </van-popup>
+
+    <van-popup v-model:show="passwordPopupOpen" position="bottom" round closeable>
+      <div class="sheet-wrap">
+        <h3 class="sheet-title">修改登录密码</h3>
+        <p class="sheet-tip">新密码需为 8-32 位字母与数字组合，改密成功后需重新登录</p>
+        <van-form @submit="handleSubmitPassword">
+          <van-cell-group inset>
+            <van-field
+              v-model="passwordForm.oldPassword"
+              name="oldPassword"
+              type="password"
+              label="原密码"
+              label-align="top"
+              placeholder="请输入当前登录密码"
+              :rules="[{ required: true, message: '请输入原密码' }]"
+            />
+            <van-field
+              v-model="passwordForm.newPassword"
+              name="newPassword"
+              type="password"
+              label="新密码"
+              label-align="top"
+              placeholder="请输入8-32位字母+数字组合"
+              :rules="[{ validator: validateNewPassword }]"
+            />
+            <van-field
+              v-model="passwordForm.confirmPassword"
+              name="confirmPassword"
+              type="password"
+              label="确认密码"
+              label-align="top"
+              placeholder="请再次输入新密码"
+              :rules="[{ validator: validateConfirmPassword }]"
+            />
+          </van-cell-group>
+          <div class="sheet-submit">
+            <van-button type="primary" size="large" block round native-type="submit" :loading="passwordSubmitting">
+              确认修改
+            </van-button>
+          </div>
+        </van-form>
+      </div>
+    </van-popup>
   </div>
 </template>
 
@@ -256,9 +460,10 @@ onMounted(loadProfile);
 
 .kv-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 0.75rem;
+  gap: 0.25rem 0.75rem;
   font-size: var(--elder-scale-body);
 }
 
@@ -268,8 +473,10 @@ onMounted(loadProfile);
 }
 
 .kv-val {
+  min-width: 0;
   color: var(--elder-text-primary);
   text-align: right;
+  word-break: break-word;
 }
 
 .kv-val.strong {
@@ -288,5 +495,33 @@ onMounted(loadProfile);
   display: flex;
   flex-wrap: wrap;
   gap: 0.4rem;
+}
+
+.menu-card {
+  padding: 0.2rem 0.25rem;
+}
+
+.sheet-wrap {
+  padding: 1.2rem 1rem 1.4rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.sheet-title {
+  margin: 0;
+  text-align: center;
+  font-size: var(--elder-scale-title);
+}
+
+.sheet-tip {
+  margin: -0.25rem 0 0;
+  text-align: center;
+  font-size: var(--elder-scale-small);
+  color: var(--elder-text-secondary);
+}
+
+.sheet-submit {
+  margin-top: 0.9rem;
 }
 </style>

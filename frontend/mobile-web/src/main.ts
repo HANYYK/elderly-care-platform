@@ -6,6 +6,7 @@ import 'vant/lib/index.css';
 import App from './App.vue';
 import router from './router';
 import './styles/elder-theme.css';
+import './styles/family-theme.css';
 
 const app = createApp(App);
 

@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue';
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
-import { ArrowDown, Check, Download, Promotion, Refresh, Search, Stamp, View } from '@element-plus/icons-vue';
+import { Check, Download, Promotion, Refresh, Search, Stamp, View } from '@element-plus/icons-vue';
 import PageContainer from '@/components/PageContainer.vue';
 import FilterCard from '@/components/FilterCard.vue';
 import DataTableCard from '@/components/DataTableCard.vue';
@@ -11,6 +11,7 @@ import {
   DispatchStatusLabelMap,
   ExecStatusLabelMap,
   formatDateTime,
+  formatTodayYmd,
   OrderStatusLabelMap,
   OrderStatusToneMap,
   RoleCode,
@@ -25,7 +26,6 @@ import {
   type StaffVO,
 } from '@shared/index';
 import {
-  acceptDispatchApi,
   confirmOrderApi,
   dispatchOrderApi,
   exportOrdersCsvApi,
@@ -34,9 +34,9 @@ import {
   getOrderExecutionApi,
   pageOrdersApi,
   recommendStaffApi,
-  rejectDispatchApi,
   reviewOrderApi,
 } from '@/api/order';
+import { http } from '@/api/http';
 import { pageStaffApi } from '@/api/staff';
 import { listCommunitiesApi } from '@/api/system';
 import { useAuthStore } from '@/stores/auth';
@@ -47,7 +47,6 @@ const authStore = useAuthStore();
 const isAdmin = computed(() => authStore.roles.includes(RoleCode.ADMIN));
 const canReview = computed(() => authStore.hasPermission('order:review'));
 const canDispatch = computed(() => authStore.hasPermission('order:dispatch'));
-const canExecute = computed(() => authStore.hasPermission('order:execute'));
 const canConfirm = computed(() => authStore.hasPermission('order:confirm'));
 
 const loading = ref(false);
@@ -60,6 +59,16 @@ const communityList = ref<CommunityInfo[]>([]);
 const detailData = ref<OrderDetailVO | null>(null);
 const executionData = ref<ExecutionRecordVO | null>(null);
 const evaluationData = ref<EvaluationVO | null>(null);
+const checkInPhotoUrl = ref('');
+let checkInPhotoSeq = 0;
+let isOrderListUnmounted = false;
+
+function revokeCheckInPhoto() {
+  if (checkInPhotoUrl.value) {
+    URL.revokeObjectURL(checkInPhotoUrl.value);
+    checkInPhotoUrl.value = '';
+  }
+}
 
 const query = reactive({
   pageNum: 1,
@@ -87,12 +96,6 @@ const dispatchTarget = ref<OrderVO | null>(null);
 const recommendList = ref<RecommendStaffVO[]>([]);
 const manualStaffOptions = ref<StaffVO[]>([]);
 const manualStaffId = ref<number | undefined>(undefined);
-
-// 拒单弹窗状态
-const rejectDialogVisible = ref(false);
-const rejectSubmitting = ref(false);
-const rejectTarget = ref<OrderVO | null>(null);
-const rejectReason = ref('');
 
 function statusTone(status: string) {
   return OrderStatusToneMap[status] ?? 'info';
@@ -123,15 +126,14 @@ function dispatchTagType(status: string): 'primary' | 'success' | 'warning' | 'd
   return 'info';
 }
 
-function handleMoreAction(row: OrderVO, cmd: string) {
-  if (cmd === 'reject') openRejectDialog(row);
-  if (cmd === 'confirm') handleConfirmOrder(row);
-}
-
 async function loadCommunities() {
   if (!isAdmin.value) return;
-  const res = await listCommunitiesApi();
-  communityList.value = res.data;
+  try {
+    const res = await listCommunitiesApi();
+    communityList.value = res.data;
+  } catch {
+    // 统一由拦截器提示
+  }
 }
 
 async function fetchOrders() {
@@ -148,6 +150,8 @@ async function fetchOrders() {
     });
     tableData.value = res.data.records;
     total.value = res.data.total;
+  } catch {
+    // 统一由拦截器提示
   } finally {
     loading.value = false;
   }
@@ -174,17 +178,11 @@ function handleReset() {
   query.dateRange = null;
   query.pageNum = 1;
   if (route.query.orderStatus) {
+    // router.replace 会触发 route.query.orderStatus 监听并重新加载，避免重复请求
     router.replace({ path: '/orders' });
+    return;
   }
   fetchOrders();
-}
-
-function formatTodayYmd(): string {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
-  return `${y}${m}${d}`;
 }
 
 async function handleExportCsv() {
@@ -218,6 +216,8 @@ async function handleExportCsv() {
 }
 
 async function openDetailDrawer(row: OrderVO) {
+  const seq = ++checkInPhotoSeq;
+  revokeCheckInPhoto();
   drawerVisible.value = true;
   detailLoading.value = true;
   detailData.value = null;
@@ -229,9 +229,27 @@ async function openDetailDrawer(row: OrderVO) {
       getOrderExecutionApi(row.id),
       getOrderEvaluationApi(row.id),
     ]);
+    if (isOrderListUnmounted || seq !== checkInPhotoSeq) return;
     detailData.value = detailRes.data;
     executionData.value = execRes.data;
     evaluationData.value = evalRes.data;
+    const photoKey = execRes.data?.checkInPhotoKey;
+    if (photoKey) {
+      try {
+        const blob = await http.getBlob(`/files/${photoKey}`);
+        const objUrl = URL.createObjectURL(blob);
+        if (isOrderListUnmounted || seq !== checkInPhotoSeq || !drawerVisible.value) {
+          URL.revokeObjectURL(objUrl);
+        } else {
+          revokeCheckInPhoto();
+          checkInPhotoUrl.value = objUrl;
+        }
+      } catch {
+        // 凭证照片加载失败不影响主详情展示
+      }
+    }
+  } catch {
+    // 统一由拦截器提示
   } finally {
     detailLoading.value = false;
   }
@@ -274,6 +292,8 @@ async function handleReviewSubmit() {
     ElMessage.success(reviewForm.reviewPass ? '订单审核通过，已进入待派单队列' : '订单已审核驳回');
     reviewDialogVisible.value = false;
     await fetchOrders();
+  } catch {
+    // 统一由拦截器提示
   } finally {
     reviewSubmitting.value = false;
   }
@@ -297,6 +317,8 @@ async function openDispatchDrawer(row: OrderVO) {
     ]);
     recommendList.value = recRes.data;
     manualStaffOptions.value = staffRes.data.records;
+  } catch {
+    // 统一由拦截器提示
   } finally {
     recommendLoading.value = false;
   }
@@ -314,46 +336,10 @@ async function confirmDispatch(staffId: number, scheduleId?: number) {
     }
     dispatchDrawerVisible.value = false;
     await fetchOrders();
+  } catch {
+    // 统一由拦截器提示
   } finally {
     dispatchSubmitting.value = false;
-  }
-}
-
-async function handleAcceptDispatch(row: OrderVO) {
-  try {
-    await ElMessageBox.confirm(`确定代表/确认接单「${row.orderNo}」吗？`, '接单确认', {
-      confirmButtonText: '确认接单',
-      cancelButtonText: '取消',
-      type: 'info',
-    });
-    await acceptDispatchApi(row.id);
-    ElMessage.success('已确认接单');
-    await fetchOrders();
-  } catch {
-    // 取消或拦截器提示
-  }
-}
-
-function openRejectDialog(row: OrderVO) {
-  rejectTarget.value = row;
-  rejectReason.value = '';
-  rejectDialogVisible.value = true;
-}
-
-async function handleRejectSubmit() {
-  if (!rejectTarget.value) return;
-  if (!rejectReason.value.trim()) {
-    ElMessage.warning('请填写拒单原因');
-    return;
-  }
-  rejectSubmitting.value = true;
-  try {
-    await rejectDispatchApi(rejectTarget.value.id, { rejectReason: rejectReason.value.trim() });
-    ElMessage.success('已拒单并释放排班名额，订单已退回待派单');
-    rejectDialogVisible.value = false;
-    await fetchOrders();
-  } finally {
-    rejectSubmitting.value = false;
   }
 }
 
@@ -369,6 +355,12 @@ watch(
 onMounted(async () => {
   applyRouteQuery();
   await Promise.all([loadCommunities(), fetchOrders()]);
+});
+
+onUnmounted(() => {
+  isOrderListUnmounted = true;
+  checkInPhotoSeq++;
+  revokeCheckInPhoto();
 });
 </script>
 
@@ -523,15 +515,6 @@ onMounted(async () => {
                 推荐派单
               </el-button>
               <el-button
-                v-else-if="canExecute && row.orderStatus === 'DISPATCHED'"
-                link
-                type="primary"
-                :icon="Check"
-                @click="handleAcceptDispatch(row)"
-              >
-                接单
-              </el-button>
-              <el-button
                 v-else-if="canConfirm && row.orderStatus === 'PENDING_CONFIRM'"
                 link
                 type="primary"
@@ -540,28 +523,19 @@ onMounted(async () => {
               >
                 代确认
               </el-button>
-
-              <el-dropdown
-                v-if="canExecute && row.orderStatus === 'DISPATCHED'"
-                trigger="click"
-                @command="(cmd: string) => handleMoreAction(row, cmd)"
-              >
-                <el-button link type="primary">
-                  更多<el-icon class="el-icon--right"><ArrowDown /></el-icon>
-                </el-button>
-                <template #dropdown>
-                  <el-dropdown-menu>
-                    <el-dropdown-item command="reject">拒单</el-dropdown-item>
-                  </el-dropdown-menu>
-                </template>
-              </el-dropdown>
             </div>
           </template>
         </el-table-column>
     </DataTableCard>
 
     <!-- 订单详情与派单记录抽屉 -->
-    <el-drawer v-model="drawerVisible" title="服务订单详情" size="580px" class="order-detail-drawer">
+    <el-drawer
+      v-model="drawerVisible"
+      title="服务订单详情"
+      size="580px"
+      class="order-detail-drawer"
+      @closed="revokeCheckInPhoto"
+    >
       <div v-loading="detailLoading" class="drawer-body">
         <template v-if="detailData">
           <el-descriptions :column="2" class="clean-descriptions">
@@ -661,6 +635,14 @@ onMounted(async () => {
                       </el-tag>
                       <span class="sub-text num-tabular">{{ formatDateTime(executionData.checkInTime) }}</span>
                     </div>
+                  </div>
+                  <div v-if="checkInPhotoUrl" style="margin-top: 8px">
+                    <el-image
+                      :src="checkInPhotoUrl"
+                      :preview-src-list="[checkInPhotoUrl]"
+                      fit="cover"
+                      style="width: 88px; height: 88px; border-radius: 6px; border: 1px solid #e2e8f0"
+                    />
                   </div>
                 </div>
               </el-timeline-item>
@@ -873,24 +855,6 @@ onMounted(async () => {
         </div>
       </div>
     </el-drawer>
-
-    <!-- 拒单弹窗 -->
-    <el-dialog v-model="rejectDialogVisible" title="派单拒单说明" width="440px" destroy-on-close>
-      <el-input
-        v-model="rejectReason"
-        type="textarea"
-        :rows="3"
-        maxlength="255"
-        show-word-limit
-        placeholder="请输入拒单原因（提交后订单将回到待派单队列并释放排班）"
-      />
-      <template #footer>
-        <el-button @click="rejectDialogVisible = false">取消</el-button>
-        <el-button type="danger" :loading="rejectSubmitting" @click="handleRejectSubmit">
-          确认拒单
-        </el-button>
-      </template>
-    </el-dialog>
   </PageContainer>
 </template>
 

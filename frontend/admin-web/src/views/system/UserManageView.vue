@@ -102,9 +102,13 @@ const formRules = computed<FormRules>(() => ({
 }));
 
 async function loadOptions() {
-  const [rolesRes, commRes] = await Promise.all([listRolesApi(), listCommunitiesApi()]);
-  roleList.value = rolesRes.data;
-  communityList.value = commRes.data;
+  try {
+    const [rolesRes, commRes] = await Promise.all([listRolesApi(), listCommunitiesApi()]);
+    roleList.value = rolesRes.data;
+    communityList.value = commRes.data;
+  } catch {
+    // 统一由拦截器提示
+  }
 }
 
 async function fetchUsers() {
@@ -119,6 +123,8 @@ async function fetchUsers() {
     });
     tableData.value = res.data.records;
     total.value = res.data.total;
+  } catch {
+    // 统一由拦截器提示
   } finally {
     loading.value = false;
   }
@@ -208,6 +214,8 @@ async function handleSubmit() {
     }
     dialogVisible.value = false;
     await fetchUsers();
+  } catch {
+    // 统一由拦截器提示
   } finally {
     submitting.value = false;
   }
@@ -232,6 +240,9 @@ async function handleDelete(row: UserVO) {
     });
     await deleteUserApi(row.id);
     ElMessage.success('删除成功');
+    if (tableData.value.length === 1 && query.pageNum > 1) {
+      query.pageNum -= 1;
+    }
     await fetchUsers();
   } catch {
     // 取消或报错已处理

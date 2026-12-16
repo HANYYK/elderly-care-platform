@@ -5,6 +5,7 @@ import com.yilin.elderlycare.common.constant.AnalyticsMetricsConstants;
 import com.yilin.elderlycare.common.constant.OrderStatus;
 import com.yilin.elderlycare.common.constant.RoleCode;
 import com.yilin.elderlycare.common.exception.BusinessException;
+import com.yilin.elderlycare.common.security.SecurityScopeUtils;
 import com.yilin.elderlycare.module.system.dto.BusinessDashboardVO;
 import com.yilin.elderlycare.module.system.mapper.DashboardAnalyticsMapper;
 import com.yilin.elderlycare.security.LoginUser;
@@ -37,6 +38,9 @@ public class BusinessDashboardService {
         // 1. 先按角色校验数据访问范围，再进行指标计算，避免越权数据进入聚合逻辑
         if (loginUser == null || loginUser.getRoles() == null) {
             throw new BusinessException(ResultCode.FORBIDDEN, "无权访问业务运营看板");
+        }
+        if (SecurityScopeUtils.isWorker(loginUser)) {
+            throw new BusinessException(ResultCode.FORBIDDEN, "上门服务人员无权访问管理端运营看板");
         }
         boolean isAdmin = loginUser.getRoles().contains(RoleCode.ADMIN);
         boolean isDispatcher = loginUser.getRoles().contains(RoleCode.DISPATCHER);

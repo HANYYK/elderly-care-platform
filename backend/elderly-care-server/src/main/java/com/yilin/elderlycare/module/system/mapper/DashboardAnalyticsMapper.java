@@ -149,6 +149,7 @@ public interface DashboardAnalyticsMapper {
             INNER JOIN service_order o ON d.order_id = o.id AND o.deleted = 0
             WHERE d.deleted = 0
               AND d.dispatch_status IN ('PENDING_ACCEPT', 'ACCEPTED')
+              AND o.order_status IN ('DISPATCHED', 'ACCEPTED', 'IN_SERVICE', 'PENDING_CONFIRM')
             <if test="communityId != null">
               AND o.community_id = #{communityId}
             </if>

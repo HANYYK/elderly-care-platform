@@ -6,7 +6,8 @@ import PageContainer from '@/components/PageContainer.vue';
 import FilterCard from '@/components/FilterCard.vue';
 import DataTableCard from '@/components/DataTableCard.vue';
 import StatusDot from '@/components/StatusDot.vue';
-import { formatDateTime, type ServiceSkillVO } from '@shared/index';
+import { formatDateTime, RoleCode, type ServiceSkillVO } from '@shared/index';
+import { useAuthStore } from '@/stores/auth';
 import {
   createServiceSkillApi,
   deleteServiceSkillApi,
@@ -14,6 +15,8 @@ import {
   updateServiceSkillApi,
 } from '@/api/staff';
 
+const authStore = useAuthStore();
+const isAdmin = computed(() => authStore.roles.includes(RoleCode.ADMIN));
 const loading = ref(false);
 const submitting = ref(false);
 const keyword = ref('');
@@ -109,6 +112,8 @@ async function handleSubmit() {
     }
     dialogVisible.value = false;
     await fetchSkills();
+  } catch {
+    // 统一由 http 拦截器提示
   } finally {
     submitting.value = false;
   }
@@ -140,7 +145,7 @@ onMounted(fetchSkills);
   <PageContainer title="技能字典" description="维护服务项目与服务人员共用的技能标签及资质要求">
     <template #actions>
       <el-button
-        v-permission="'staff:profile:write'"
+        v-if="isAdmin"
         type="primary"
         :icon="Plus"
         @click="openCreateDialog"
@@ -189,10 +194,9 @@ onMounted(fetchSkills);
             <span class="num-tabular">{{ formatDateTime(row.updateTime) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="120" fixed="right">
+        <el-table-column v-if="isAdmin" label="操作" width="120" fixed="right">
           <template #default="{ row }">
             <el-button
-              v-permission="'staff:profile:write'"
               link
               type="primary"
               @click="openEditDialog(row)"
@@ -200,7 +204,6 @@ onMounted(fetchSkills);
               编辑
             </el-button>
             <el-button
-              v-permission="'staff:profile:write'"
               link
               type="danger"
               @click="handleDelete(row)"

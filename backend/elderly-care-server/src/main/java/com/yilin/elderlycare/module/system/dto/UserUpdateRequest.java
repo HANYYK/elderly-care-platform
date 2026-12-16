@@ -1,5 +1,7 @@
 package com.yilin.elderlycare.module.system.dto;
 
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.Pattern;
@@ -21,6 +23,8 @@ public class UserUpdateRequest {
     @Pattern(regexp = "^$|^1[3-9]\\d{9}$", message = "手机号格式不正确")
     private String phone;
 
+    @Min(value = 0, message = "性别参数非法")
+    @Max(value = 2, message = "性别参数非法")
     private Integer gender = 0;
 
     private Long communityId;
@@ -28,12 +32,15 @@ public class UserUpdateRequest {
     @NotBlank(message = "账号业务类型不能为空")
     private String userType;
 
+    @Min(value = 0, message = "状态参数非法")
+    @Max(value = 1, message = "状态参数非法")
     private Integer status = 1;
 
     /**
      * 可选：非空时重置密码
      */
-    @Size(min = 6, max = 32, message = "密码长度需在6到32个字符之间")
+    @Size(max = 32, message = "密码长度不能超过32个字符")
+    @Pattern(regexp = "^(?:|(?=.*[A-Za-z])(?=.*\\d)\\S{8,32})$", message = "重置密码需为8-32位且同时包含字母和数字")
     private String password;
 
     @NotEmpty(message = "请至少保留一个角色")

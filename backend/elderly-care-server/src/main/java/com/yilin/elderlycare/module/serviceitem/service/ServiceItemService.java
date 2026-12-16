@@ -6,6 +6,8 @@ import com.yilin.elderlycare.common.api.PageResult;
 import com.yilin.elderlycare.common.api.ResultCode;
 import com.yilin.elderlycare.common.constant.RoleCode;
 import com.yilin.elderlycare.common.exception.BusinessException;
+import com.yilin.elderlycare.common.security.SchedulerOnly;
+import com.yilin.elderlycare.common.security.SecurityScopeUtils;
 import com.yilin.elderlycare.module.serviceitem.dto.ServiceItemCreateRequest;
 import com.yilin.elderlycare.module.serviceitem.dto.ServiceItemQueryRequest;
 import com.yilin.elderlycare.module.serviceitem.dto.ServiceItemStatusResponse;
@@ -40,6 +42,7 @@ public class ServiceItemService {
     private static final Set<String> VALID_CATEGORIES = Set.of(
             "MEAL", "CLEANING", "BATH", "ESCORT", "REHAB", "COMPANION"
     );
+    private static final int MAX_ITEM_CODE_RETRIES = 3;
 
     private final ServiceItemMapper serviceItemMapper;
     private final CommunityInfoMapper communityInfoMapper;
@@ -94,25 +97,24 @@ public class ServiceItemService {
         return serviceItemMapper.selectEnabledSkills();
     }
 
+    @SchedulerOnly
     @Transactional(rollbackFor = Exception.class)
     public Long createItem(ServiceItemCreateRequest request, LoginUser loginUser) {
         Long targetCommunityId = resolveCreateCommunityId(request.getCommunityId(), loginUser);
         String category = validateCategory(request.getCategory());
         String skillCode = validateSkillCode(request.getRequiredSkillCode());
 
-        String itemCode;
-        if (StringUtils.hasText(request.getItemCode())) {
+        boolean manualCode = StringUtils.hasText(request.getItemCode());
+        String itemCode = null;
+        if (manualCode) {
             itemCode = request.getItemCode().trim();
             if (serviceItemMapper.countAllByItemCode(itemCode) > 0) {
                 throw new BusinessException(ResultCode.CONFLICT, "服务项目编码已存在");
             }
-        } else {
-            itemCode = generateItemCode();
         }
 
         ServiceItem entity = new ServiceItem();
         entity.setCommunityId(targetCommunityId);
-        entity.setItemCode(itemCode);
         entity.setItemName(request.getItemName().trim());
         entity.setCategory(category);
         entity.setRequiredSkillCode(skillCode);
@@ -122,14 +124,22 @@ public class ServiceItemService {
         entity.setDescription(trimOrNull(request.getDescription()));
         entity.setStatus(request.getStatus() != null ? request.getStatus() : 1);
 
-        try {
-            serviceItemMapper.insert(entity);
-        } catch (DuplicateKeyException ex) {
-            throw new BusinessException(ResultCode.CONFLICT, "服务项目编码已存在");
+        int maxTries = manualCode ? 1 : MAX_ITEM_CODE_RETRIES;
+        for (int attempt = 1; attempt <= maxTries; attempt++) {
+            entity.setItemCode(manualCode ? itemCode : generateItemCode());
+            try {
+                serviceItemMapper.insert(entity);
+                return entity.getId();
+            } catch (DuplicateKeyException ex) {
+                if (attempt == maxTries) {
+                    throw new BusinessException(ResultCode.CONFLICT, "服务项目编码已存在");
+                }
+            }
         }
-        return entity.getId();
+        throw new BusinessException(ResultCode.CONFLICT, "服务项目创建失败，请重试");
     }
 
+    @SchedulerOnly
     @Transactional(rollbackFor = Exception.class)
     public void updateItem(Long id, ServiceItemUpdateRequest request, LoginUser loginUser) {
         ServiceItem existing = findAndCheckWritable(id, loginUser);
@@ -162,6 +172,7 @@ public class ServiceItemService {
         serviceItemMapper.updateById(existing);
     }
 
+    @SchedulerOnly
     @Transactional(rollbackFor = Exception.class)
     public ServiceItemStatusResponse updateStatus(Long id, Integer status, LoginUser loginUser) {
         ServiceItem existing = findAndCheckWritable(id, loginUser);
@@ -182,9 +193,14 @@ public class ServiceItemService {
         return new ServiceItemStatusResponse(existing.getId(), status, warning);
     }
 
+    @SchedulerOnly
     @Transactional(rollbackFor = Exception.class)
     public void deleteItem(Long id, LoginUser loginUser) {
         findAndCheckWritable(id, loginUser);
+        long activeCount = serviceItemMapper.countActiveOrdersByItemId(id);
+        if (activeCount > 0) {
+            throw new BusinessException(ResultCode.CONFLICT, "该项目仍关联未终结的服务订单，无法删除");
+        }
         serviceItemMapper.deleteById(id);
     }
 
@@ -255,15 +271,23 @@ public class ServiceItemService {
         return "SV" + String.format("%04d", nextSeq);
     }
 
+    public List<ServiceItemVO> toVOList(List<ServiceItem> items) {
+        if (items == null || items.isEmpty()) {
+            return Collections.emptyList();
+        }
+        Map<Long, String> communityMap = communityInfoMapper.selectList(null).stream()
+                .collect(Collectors.toMap(CommunityInfo::getId, CommunityInfo::getCommunityName, (a, b) -> a));
+        Map<String, String> skillMap = serviceItemMapper.selectAllSkillOptions().stream()
+                .collect(Collectors.toMap(SkillOptionVO::getSkillCode, SkillOptionVO::getSkillName, (a, b) -> a));
+        return items.stream().map(item -> toVO(item, communityMap, skillMap)).toList();
+    }
+
     private boolean isAdmin(LoginUser loginUser) {
-        return loginUser != null && loginUser.getRoles() != null && loginUser.getRoles().contains(RoleCode.ADMIN);
+        return SecurityScopeUtils.isAdmin(loginUser);
     }
 
     private Long requireStaffCommunityId(LoginUser loginUser) {
-        if (loginUser == null || loginUser.getCommunityId() == null) {
-            throw new BusinessException(ResultCode.FORBIDDEN, "当前工作人员未绑定所属社区");
-        }
-        return loginUser.getCommunityId();
+        return SecurityScopeUtils.requireDispatcherCommunityId(loginUser);
     }
 
     private String trimOrNull(String val) {

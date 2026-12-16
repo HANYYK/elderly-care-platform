@@ -6,6 +6,8 @@ import com.yilin.elderlycare.common.api.PageResult;
 import com.yilin.elderlycare.common.api.ResultCode;
 import com.yilin.elderlycare.common.constant.RoleCode;
 import com.yilin.elderlycare.common.exception.BusinessException;
+import com.yilin.elderlycare.common.security.SchedulerOnly;
+import com.yilin.elderlycare.common.security.SecurityScopeUtils;
 import com.yilin.elderlycare.module.elder.entity.ElderProfile;
 import com.yilin.elderlycare.module.elder.mapper.ElderProfileMapper;
 import com.yilin.elderlycare.module.elder.service.FamilyRelationService;
@@ -46,7 +48,6 @@ import java.util.stream.Collectors;
 public class EmergencyEventService {
 
     public static final String STATUS_REPORTED = "REPORTED";
-    public static final String STATUS_DISPATCHED = "DISPATCHED";
     public static final String STATUS_PROCESSING = "PROCESSING";
     public static final String STATUS_RESOLVED = "RESOLVED";
     public static final String STATUS_FALSE_ALARM = "FALSE_ALARM";
@@ -66,7 +67,7 @@ public class EmergencyEventService {
 
     private static final Set<String> VALID_SEVERITY_LEVELS = Set.of(SEVERITY_LOW, SEVERITY_MEDIUM, SEVERITY_HIGH);
     private static final Set<String> VALID_EVENT_STATUSES = Set.of(
-            STATUS_REPORTED, STATUS_DISPATCHED, STATUS_PROCESSING, STATUS_RESOLVED, STATUS_FALSE_ALARM
+            STATUS_REPORTED, STATUS_PROCESSING, STATUS_RESOLVED, STATUS_FALSE_ALARM
     );
     private static final Set<String> VALID_RESOLVE_STATUSES = Set.of(STATUS_RESOLVED, STATUS_FALSE_ALARM);
 
@@ -201,29 +202,33 @@ public class EmergencyEventService {
     }
 
     /**
-     * 社区受理紧急事件：REPORTED / DISPATCHED -> PROCESSING
+     * 社区受理紧急事件：REPORTED -> PROCESSING（原子条件更新防并发覆写）
      */
+    @SchedulerOnly
     @Transactional(rollbackFor = Exception.class)
     public EmergencyEventVO handleEmergency(Long id, LoginUser loginUser) {
         EmergencyEvent event = requireExistingEvent(id);
         checkManageCommunityScope(event.getCommunityId(), loginUser);
 
-        if (!STATUS_REPORTED.equals(event.getEventStatus()) && !STATUS_DISPATCHED.equals(event.getEventStatus())) {
+        if (!STATUS_REPORTED.equals(event.getEventStatus())) {
             throw new BusinessException(ResultCode.CONFLICT,
-                    "当前事件状态为 " + event.getEventStatus() + "，仅待受理或已分派状态支持受理");
+                    "当前事件状态为 " + event.getEventStatus() + "，仅待受理状态支持受理");
         }
 
-        event.setEventStatus(STATUS_PROCESSING);
-        event.setHandlerUserId(loginUser.getUserId());
-        event.setHandledAt(LocalDateTime.now());
-        emergencyEventMapper.updateById(event);
+        LocalDateTime now = LocalDateTime.now();
+        int updated = emergencyEventMapper.handleEmergencyAtomically(id, loginUser.getUserId(), now);
+        if (updated == 0) {
+            throw new BusinessException(ResultCode.CONFLICT, "该紧急事件已被其他调度员受理，请刷新");
+        }
 
-        return assembleVOList(List.of(event)).get(0);
+        EmergencyEvent fresh = emergencyEventMapper.selectById(id);
+        return assembleVOList(List.of(fresh != null ? fresh : event)).get(0);
     }
 
     /**
      * 社区结案紧急事件：仅 PROCESSING -> RESOLVED / FALSE_ALARM，处置结果不少于10字
      */
+    @SchedulerOnly
     @Transactional(rollbackFor = Exception.class)
     public EmergencyEventVO resolveEmergency(Long id, EmergencyResolveRequest request, LoginUser loginUser) {
         EmergencyEvent event = requireExistingEvent(id);
@@ -244,12 +249,14 @@ public class EmergencyEventService {
             throw new BusinessException(ResultCode.BAD_REQUEST, "处置结果说明不能为空且不少于10个字符");
         }
 
-        event.setEventStatus(resultStatus);
-        event.setHandleResult(handleResult);
-        event.setResolvedAt(LocalDateTime.now());
-        emergencyEventMapper.updateById(event);
+        LocalDateTime now = LocalDateTime.now();
+        int updated = emergencyEventMapper.resolveEmergencyAtomically(id, resultStatus, handleResult, now);
+        if (updated == 0) {
+            throw new BusinessException(ResultCode.CONFLICT, "该紧急事件状态已变更或已结案，请刷新");
+        }
 
-        return assembleVOList(List.of(event)).get(0);
+        EmergencyEvent fresh = emergencyEventMapper.selectById(id);
+        return assembleVOList(List.of(fresh != null ? fresh : event)).get(0);
     }
 
     private EmergencyEvent requireExistingEvent(Long id) {
@@ -274,10 +281,7 @@ public class EmergencyEventService {
     }
 
     private Long requireStaffCommunityId(LoginUser loginUser) {
-        if (loginUser == null || loginUser.getCommunityId() == null) {
-            throw new BusinessException(ResultCode.FORBIDDEN, "当前工作人员未绑定所属社区");
-        }
-        return loginUser.getCommunityId();
+        return SecurityScopeUtils.requireDispatcherCommunityId(loginUser);
     }
 
     private String generateEventNo() {
@@ -346,6 +350,6 @@ public class EmergencyEventService {
     }
 
     private boolean hasRole(LoginUser loginUser, String roleCode) {
-        return loginUser != null && loginUser.getRoles() != null && loginUser.getRoles().contains(roleCode);
+        return SecurityScopeUtils.hasRole(loginUser, roleCode);
     }
 }

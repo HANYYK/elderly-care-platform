@@ -13,7 +13,6 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/',
     component: () => import('@/layout/MainLayout.vue'),
-    redirect: '/dashboard',
     meta: { requiresAuth: true },
     children: [
       {
@@ -119,18 +118,6 @@ const routes: RouteRecordRaw[] = [
         },
       },
       {
-        path: 'my-tasks',
-        name: 'MyTasks',
-        component: () => import('@/views/order/MyTasksView.vue'),
-        meta: {
-          title: '待办服务',
-          permission: 'order:execute',
-          icon: 'List',
-          group: '养老业务',
-          requiresAuth: true,
-        },
-      },
-      {
         path: 'emergencies',
         name: 'EmergencyList',
         component: () => import('@/views/emergency/EmergencyListView.vue'),
@@ -204,6 +191,19 @@ const routes: RouteRecordRaw[] = [
   },
 ];
 
+export function resolveDefaultAdminRoute(authStore: ReturnType<typeof useAuthStore>): string {
+  const rootRoute = routes.find((r) => r.path === '/');
+  const children = rootRoute?.children ?? [];
+  for (const child of children) {
+    if (child.meta?.hidden) continue;
+    const perm = child.meta?.permission as string | undefined;
+    if (!perm || authStore.hasPermission(perm)) {
+      return child.path.startsWith('/') ? child.path : `/${child.path}`;
+    }
+  }
+  return '/403';
+}
+
 const router = createRouter({
   history: createWebHistory(),
   routes,
@@ -236,8 +236,9 @@ router.beforeEach(async (to) => {
         }
       }
       if (authStore.hasAdminPortalAccess) {
-        return '/dashboard';
+        return resolveDefaultAdminRoute(authStore);
       }
+      await authStore.logout();
     }
     return true;
   }
@@ -260,6 +261,10 @@ router.beforeEach(async (to) => {
       await authStore.logout();
       ElMessage.warning('仅系统管理员与社区调度员可进入管理后台');
       return '/login';
+    }
+
+    if (to.path === '/') {
+      return resolveDefaultAdminRoute(authStore);
     }
 
     const requiredPermission = to.meta.permission as string | undefined;

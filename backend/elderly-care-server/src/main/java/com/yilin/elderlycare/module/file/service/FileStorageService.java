@@ -52,6 +52,8 @@ public class FileStorageService {
 
     public static final long MAX_FILE_SIZE_BYTES = 5L * 1024 * 1024;
     public static final String FILE_URL_PREFIX = "/api/v1/files/";
+    private static final int MAX_IMAGE_DIMENSION = 4096;
+    private static final long MAX_IMAGE_PIXELS = 16_000_000L;
 
     private static final Set<String> ALLOWED_EXTENSIONS = Set.of("jpg", "jpeg", "png", "webp");
     private static final Set<String> ALLOWED_IMAGEIO_FORMATS = Set.of("jpeg", "jpg", "png", "webp");
@@ -113,7 +115,7 @@ public class FileStorageService {
             throw new BusinessException(ResultCode.INTERNAL_ERROR, "保存上传文件失败");
         }
 
-        // 将文件元数据与上传者归属持久化落库（重启后权限校验依然有效）
+        // 将文件元数据与上传者归属持久化落库（若落库失败立即清理磁盘文件防止孤儿文件泄漏）
         SysFileUpload uploadRecord = new SysFileUpload();
         uploadRecord.setFileKey(fileKey);
         uploadRecord.setUploaderUserId(loginUser.getUserId());
@@ -121,7 +123,16 @@ public class FileStorageService {
         uploadRecord.setContentType(resolveContentType(ext));
         uploadRecord.setFileSize((long) bytes.length);
         uploadRecord.setBizType(BIZ_TYPE_CHECKIN);
-        sysFileUploadMapper.insert(uploadRecord);
+        try {
+            sysFileUploadMapper.insert(uploadRecord);
+        } catch (Exception ex) {
+            try {
+                Files.deleteIfExists(targetFile);
+            } catch (IOException cleanupEx) {
+                log.warn("清理落盘失败文件异常: {}", targetFile, cleanupEx);
+            }
+            throw ex;
+        }
 
         return new FileUploadResponse(fileKey);
     }
@@ -146,30 +157,35 @@ public class FileStorageService {
     }
 
     /**
-     * 校验签到传入的 fileKey 格式合法且对应文件确实存在于服务端上传目录
+     * 校验签到传入的 fileKey 格式合法、文件存在于磁盘、归属当前上传者且尚未绑定其他订单
      */
-    public String requireExistingFileKey(String rawFileKey) {
+    public String requireExistingFileKey(String rawFileKey, Long uploaderUserId) {
         String normalizedKey = normalizeAndValidateFileKey(rawFileKey);
         Path located = locateStoredFile(normalizedKey);
         if (located == null || !Files.isRegularFile(located)) {
             throw new BusinessException(ResultCode.BAD_REQUEST, "签到照片不存在或已失效，请重新上传");
         }
+        SysFileUpload uploadRecord = sysFileUploadMapper.selectOne(
+                new LambdaQueryWrapper<SysFileUpload>()
+                        .eq(SysFileUpload::getFileKey, normalizedKey)
+                        .last("LIMIT 1"));
+        if (uploadRecord == null || !Objects.equals(uploadRecord.getUploaderUserId(), uploaderUserId)) {
+            throw new BusinessException(ResultCode.BAD_REQUEST, "无权使用该签到照片，请使用本人上传的凭证");
+        }
+        if (uploadRecord.getBizId() != null) {
+            throw new BusinessException(ResultCode.BAD_REQUEST, "该签到照片已绑定到其他订单，请重新拍照上传");
+        }
         return normalizedKey;
     }
 
     /**
-     * 签到落库时将上传凭证持久化关联至对应服务订单 ID
+     * 签到落库时将上传凭证原子单次关联至对应服务订单 ID
      */
-    public void bindFileToOrder(String fileKey, Long orderId) {
+    public void bindFileToOrder(String fileKey, Long orderId, Long uploaderUserId) {
         String normalizedKey = normalizeAndValidateFileKey(fileKey);
-        SysFileUpload record = sysFileUploadMapper.selectOne(
-                new LambdaQueryWrapper<SysFileUpload>()
-                        .eq(SysFileUpload::getFileKey, normalizedKey)
-                        .last("LIMIT 1"));
-        if (record != null) {
-            record.setBizType(BIZ_TYPE_CHECKIN);
-            record.setBizId(orderId);
-            sysFileUploadMapper.updateById(record);
+        int updated = sysFileUploadMapper.bindFileToOrderAtomically(normalizedKey, orderId, uploaderUserId);
+        if (updated != 1) {
+            throw new BusinessException(ResultCode.BAD_REQUEST, "签到照片不存在、无权使用或已被绑定到其他订单");
         }
     }
 
@@ -223,25 +239,39 @@ public class FileStorageService {
             return;
         }
 
-        String photoUrl = FILE_URL_PREFIX + fileKey;
-        ServiceExecutionRecord record = executionRecordMapper.selectOne(
-                new LambdaQueryWrapper<ServiceExecutionRecord>()
-                        .eq(ServiceExecutionRecord::getCheckInPhotoUrl, photoUrl)
+        // 优先通过 sys_file_upload 元数据（uk_file_upload_key O(1)）直接定位绑定订单
+        SysFileUpload uploadRecord = sysFileUploadMapper.selectOne(
+                new LambdaQueryWrapper<SysFileUpload>()
+                        .eq(SysFileUpload::getFileKey, fileKey)
                         .last("LIMIT 1"));
 
-        if (record == null) {
-            // 尚未关联订单时，依据持久化表 sys_file_upload 校验原上传者本人权限（重启不丢失）
-            SysFileUpload uploadRecord = sysFileUploadMapper.selectOne(
-                    new LambdaQueryWrapper<SysFileUpload>()
-                            .eq(SysFileUpload::getFileKey, fileKey)
-                            .last("LIMIT 1"));
-            if (uploadRecord != null && Objects.equals(uploadRecord.getUploaderUserId(), loginUser.getUserId())) {
-                return;
+        ServiceOrder order = null;
+        ServiceExecutionRecord record = null;
+        if (uploadRecord != null) {
+            if (uploadRecord.getBizId() == null) {
+                if (Objects.equals(uploadRecord.getUploaderUserId(), loginUser.getUserId())) {
+                    return;
+                }
+                throw new BusinessException(ResultCode.FORBIDDEN, "无权查看该服务凭证照片");
             }
-            throw new BusinessException(ResultCode.FORBIDDEN, "无权查看该服务凭证照片");
+            order = serviceOrderMapper.selectById(uploadRecord.getBizId());
+            if (order != null) {
+                record = executionRecordMapper.selectOne(
+                        new LambdaQueryWrapper<ServiceExecutionRecord>()
+                                .eq(ServiceExecutionRecord::getOrderId, order.getId())
+                                .last("LIMIT 1"));
+            }
+        } else {
+            String photoUrl = FILE_URL_PREFIX + fileKey;
+            record = executionRecordMapper.selectOne(
+                    new LambdaQueryWrapper<ServiceExecutionRecord>()
+                            .eq(ServiceExecutionRecord::getCheckInPhotoUrl, photoUrl)
+                            .last("LIMIT 1"));
+            if (record != null) {
+                order = serviceOrderMapper.selectById(record.getOrderId());
+            }
         }
 
-        ServiceOrder order = serviceOrderMapper.selectById(record.getOrderId());
         if (order == null) {
             throw new BusinessException(ResultCode.FORBIDDEN, "无权查看该服务凭证照片");
         }
@@ -258,7 +288,7 @@ public class FileStorageService {
                     new LambdaQueryWrapper<ServiceStaff>()
                             .eq(ServiceStaff::getUserId, loginUser.getUserId())
                             .last("LIMIT 1"));
-            if (selfStaff != null && Objects.equals(record.getStaffId(), selfStaff.getId())) {
+            if (selfStaff != null && record != null && Objects.equals(record.getStaffId(), selfStaff.getId())) {
                 return;
             }
             throw new BusinessException(ResultCode.FORBIDDEN, "无权查看其他服务人员的服务凭证照片");
@@ -276,9 +306,7 @@ public class FileStorageService {
 
         if (hasRole(loginUser, RoleCode.FAMILY)) {
             List<Long> boundElderIds = serviceOrderMapper.selectApprovedElderIdsByFamilyUserId(loginUser.getUserId());
-            boolean allowed = Objects.equals(order.getRequesterUserId(), loginUser.getUserId())
-                    || boundElderIds.contains(order.getElderId());
-            if (allowed) {
+            if (boundElderIds.contains(order.getElderId())) {
                 return;
             }
             throw new BusinessException(ResultCode.FORBIDDEN, "无权查看未绑定老人的服务凭证照片");
@@ -326,15 +354,27 @@ public class FileStorageService {
             if (iis != null) {
                 Iterator<ImageReader> readers = ImageIO.getImageReaders(iis);
                 if (readers.hasNext()) {
-                    String detectedFormat = readers.next().getFormatName().toLowerCase(Locale.ROOT);
-                    if (!ALLOWED_IMAGEIO_FORMATS.contains(detectedFormat)) {
-                        throw new BusinessException(ResultCode.BAD_REQUEST, "文件内容不是允许的图片格式");
+                    ImageReader reader = readers.next();
+                    try {
+                        String detectedFormat = reader.getFormatName().toLowerCase(Locale.ROOT);
+                        if (!ALLOWED_IMAGEIO_FORMATS.contains(detectedFormat) || !isFormatMatchingExtension(ext, detectedFormat)) {
+                            throw new BusinessException(ResultCode.BAD_REQUEST, "文件扩展名与真实图片格式不匹配");
+                        }
+                        reader.setInput(iis, true, true);
+                        int width = reader.getWidth(0);
+                        int height = reader.getHeight(0);
+                        if (width <= 0 || height <= 0 || width > MAX_IMAGE_DIMENSION || height > MAX_IMAGE_DIMENSION
+                                || (long) width * height > MAX_IMAGE_PIXELS) {
+                            throw new BusinessException(ResultCode.BAD_REQUEST, "图片尺寸超限（最大支持 4096x4096 且总像素不超过 1600 万）");
+                        }
+                        BufferedImage decoded = reader.read(0);
+                        if (decoded == null || decoded.getWidth() <= 0 || decoded.getHeight() <= 0) {
+                            throw new BusinessException(ResultCode.BAD_REQUEST, "无法解析图片内容，请上传有效图片");
+                        }
+                        return;
+                    } finally {
+                        reader.dispose();
                     }
-                    BufferedImage decoded = ImageIO.read(new ByteArrayInputStream(bytes));
-                    if (decoded == null || decoded.getWidth() <= 0 || decoded.getHeight() <= 0) {
-                        throw new BusinessException(ResultCode.BAD_REQUEST, "无法解析图片内容，请上传有效图片");
-                    }
-                    return;
                 }
             }
         } catch (BusinessException ex) {
@@ -343,11 +383,20 @@ public class FileStorageService {
             throw new BusinessException(ResultCode.BAD_REQUEST, "图片文件损坏或格式非法");
         }
 
-        // JDK 17 标准 ImageIO 默认未内置 WebP 解码插件，对 .webp 额外做严格 RIFF/WEBP 魔数头校验
+        // JDK 17 标准 ImageIO 默认未内置 WebP 解码插件，对 .webp 额外做严格 RIFF/WEBP 魔数与长度校验
         if ("webp".equals(ext) && isValidWebpContainer(bytes)) {
             return;
         }
         throw new BusinessException(ResultCode.BAD_REQUEST, "文件内容不是有效的图片，已拒绝上传");
+    }
+
+    private boolean isFormatMatchingExtension(String ext, String detectedFormat) {
+        return switch (ext) {
+            case "jpg", "jpeg" -> "jpeg".equals(detectedFormat) || "jpg".equals(detectedFormat);
+            case "png" -> "png".equals(detectedFormat);
+            case "webp" -> "webp".equals(detectedFormat);
+            default -> false;
+        };
     }
 
     private boolean isValidWebpContainer(byte[] bytes) {
@@ -357,9 +406,16 @@ public class FileStorageService {
         String riff = new String(bytes, 0, 4, StandardCharsets.US_ASCII);
         String webp = new String(bytes, 8, 4, StandardCharsets.US_ASCII);
         String chunk = new String(bytes, 12, 4, StandardCharsets.US_ASCII);
-        return "RIFF".equals(riff)
-                && "WEBP".equals(webp)
-                && ("VP8 ".equals(chunk) || "VP8L".equals(chunk) || "VP8X".equals(chunk));
+        if (!"RIFF".equals(riff) || !"WEBP".equals(webp)
+                || (!"VP8 ".equals(chunk) && !"VP8L".equals(chunk) && !"VP8X".equals(chunk))) {
+            return false;
+        }
+        long riffChunkSize = Integer.toUnsignedLong(
+                (bytes[4] & 0xFF)
+                        | ((bytes[5] & 0xFF) << 8)
+                        | ((bytes[6] & 0xFF) << 16)
+                        | ((bytes[7] & 0xFF) << 24));
+        return riffChunkSize + 8L == bytes.length;
     }
 
     private String extractExtensionQuietly(String fileName) {

@@ -1,30 +1,47 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue';
-import { useRouter } from 'vue-router';
+import { computed, onMounted, ref, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import { showFailToast, showSuccessToast } from 'vant';
+import { useMobileAuthStore } from '@/stores/auth';
 import {
   OrderStatusLabelMap,
   ShiftSlotLabelMap,
+  type ElderProfileVO,
   type OrderVO,
 } from '@shared/index';
-import { cancelOrderApi, pageOrdersApi } from '@/api/order';
+import { cancelOrderApi, listBookableEldersApi, pageOrdersApi } from '@/api/order';
 
+const route = useRoute();
 const router = useRouter();
+const authStore = useMobileAuthStore();
+const isFamilyPort = computed(() => authStore.isFamilyPort);
 
 const STATUS_TABS = [
   { code: '', label: '全部' },
   { code: 'PENDING_REVIEW', label: '待审核' },
   { code: 'PENDING_DISPATCH', label: '待派单' },
+  { code: 'DISPATCHED', label: '待接单' },
+  { code: 'ACCEPTED', label: '已接单' },
   { code: 'IN_SERVICE', label: '服务中' },
   { code: 'PENDING_CONFIRM', label: '待确认' },
   { code: 'COMPLETED', label: '待评价' },
   { code: 'EVALUATED', label: '已评价' },
+  { code: 'REVIEW_REJECTED', label: '已驳回' },
   { code: 'CANCELLED', label: '已取消' },
 ];
 
 const loading = ref(false);
 const activeStatus = ref('');
+const selectedElderId = ref(Number(route.query.elderId) || 0);
+const elders = ref<ElderProfileVO[]>([]);
 const orders = ref<OrderVO[]>([]);
+
+const filteredOrders = computed(() => {
+  if (!isFamilyPort.value || !selectedElderId.value) {
+    return orders.value;
+  }
+  return orders.value.filter((item) => item.elderId === selectedElderId.value);
+});
 
 const cancelDialogOpen = ref(false);
 const cancelSubmitting = ref(false);
@@ -44,15 +61,42 @@ function canCancel(status: string): boolean {
   return status === 'PENDING_REVIEW' || status === 'PENDING_DISPATCH';
 }
 
+function statusAccentClass(status: string): string {
+  if (status === 'PENDING_CONFIRM') return 'is-status-confirm';
+  if (status === 'COMPLETED' || status === 'EVALUATED') return 'is-status-done';
+  if (status === 'CANCELLED' || status === 'REVIEW_REJECTED') return 'is-status-urgent';
+  return 'is-status-active';
+}
+
+function goBookingFromList() {
+  if (isFamilyPort.value && selectedElderId.value) {
+    router.push({ path: '/booking', query: { elderId: String(selectedElderId.value) } });
+    return;
+  }
+  router.push('/booking');
+}
+
+async function fetchEldersIfFamily() {
+  if (!isFamilyPort.value) return;
+  try {
+    const res = await listBookableEldersApi();
+    elders.value = res.data.records;
+  } catch {
+    // 统一由拦截器提示
+  }
+}
+
 async function fetchOrders() {
   loading.value = true;
   try {
     const res = await pageOrdersApi({
       pageNum: 1,
-      pageSize: 30,
+      pageSize: isFamilyPort.value ? 100 : 30,
       orderStatus: activeStatus.value || undefined,
     });
     orders.value = res.data.records;
+  } catch {
+    // 统一由拦截器提示
   } finally {
     loading.value = false;
   }
@@ -78,30 +122,69 @@ async function submitCancel() {
     showSuccessToast('订单已取消');
     cancelDialogOpen.value = false;
     await fetchOrders();
+  } catch {
+    // 统一由拦截器提示
   } finally {
     cancelSubmitting.value = false;
   }
 }
 
-onMounted(fetchOrders);
+watch(
+  () => route.query.elderId,
+  (val) => {
+    selectedElderId.value = Number(val) || 0;
+  },
+);
+
+onMounted(async () => {
+  await Promise.all([fetchEldersIfFamily(), fetchOrders()]);
+});
 </script>
 
 <template>
   <div class="orders-page">
     <section class="top-bar">
-      <span class="top-tip">查看预约进度或管理订单</span>
-      <van-button type="primary" size="small" round @click="router.push('/booking')">
-        我要预约
+      <span class="top-tip">
+        {{ isFamilyPort ? '查看家人服务进度与待确认记录' : '查看预约进度或管理订单' }}
+      </span>
+      <van-button type="primary" size="small" round @click="goBookingFromList">
+        {{ isFamilyPort ? '为家人预约' : '我要预约' }}
       </van-button>
     </section>
+
+    <div
+      v-if="isFamilyPort && elders.length > 0"
+      class="elder-filter-bar"
+      role="group"
+      aria-label="按绑定家人筛选"
+    >
+      <button
+        type="button"
+        class="elder-filter-chip touch-target"
+        :class="{ 'is-active': selectedElderId === 0 }"
+        @click="selectedElderId = 0"
+      >
+        全部家人
+      </button>
+      <button
+        v-for="elder in elders"
+        :key="elder.id"
+        type="button"
+        class="elder-filter-chip touch-target"
+        :class="{ 'is-active': selectedElderId === elder.id }"
+        @click="selectedElderId = elder.id"
+      >
+        {{ elder.name }}
+      </button>
+    </div>
 
     <van-tabs
       v-model:active="activeStatus"
       sticky
-      offset-top="54"
+      :offset-top="authStore.topbarOffset"
       shrink
       color="#0f766e"
-      title-active-color="#0f766e"
+      title-active-color="#0f5f59"
       class="order-tabs"
       @change="fetchOrders"
     >
@@ -114,8 +197,8 @@ onMounted(fetchOrders);
     </van-tabs>
 
     <van-skeleton title :row="5" :loading="loading">
-      <div v-if="orders.length === 0" class="elder-card empty-box">
-        <van-empty description="暂无服务订单">
+      <div v-if="filteredOrders.length === 0" class="elder-card empty-box">
+        <van-empty :description="isFamilyPort ? '暂无服务记录' : '还没有预约，去预约'">
           <template #image>
             <svg viewBox="0 0 120 100" width="96" height="80" fill="none" aria-hidden="true">
               <circle cx="60" cy="50" r="38" fill="#e7f1f0" />
@@ -124,20 +207,21 @@ onMounted(fetchOrders);
             </svg>
           </template>
         </van-empty>
-        <van-button type="primary" round @click="router.push('/booking')">
-          立即预约社区服务
+        <van-button type="primary" round @click="goBookingFromList">
+          {{ isFamilyPort ? '为家人预约服务' : '立即预约社区服务' }}
         </van-button>
       </div>
 
       <div v-else class="order-cards">
         <article
-          v-for="order in orders"
+          v-for="order in filteredOrders"
           :key="order.id"
           class="elder-card order-card"
+          :class="isFamilyPort ? statusAccentClass(order.orderStatus) : ''"
         >
           <div class="card-head" @click="router.push(`/orders/${order.id}`)">
             <h2 class="service-name">{{ order.serviceItemName }}</h2>
-            <van-tag :type="statusTagType(order.orderStatus)" size="large">
+            <van-tag :type="statusTagType(order.orderStatus)" size="large" class="status-tag">
               {{ OrderStatusLabelMap[order.orderStatus] ?? order.orderStatus }}
             </van-tag>
           </div>
@@ -217,6 +301,7 @@ onMounted(fetchOrders);
 
 .top-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
@@ -235,6 +320,38 @@ onMounted(fetchOrders);
   box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
 }
 
+.elder-filter-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  overflow-x: auto;
+  padding-bottom: 0.15rem;
+  scrollbar-width: none;
+}
+
+.elder-filter-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.elder-filter-chip {
+  flex-shrink: 0;
+  padding: 0 0.85rem;
+  border-radius: 999px;
+  border: 1.5px solid var(--elder-border);
+  background: #ffffff;
+  color: var(--elder-text-secondary);
+  font-size: var(--elder-scale-small);
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.elder-filter-chip.is-active {
+  border-color: var(--elder-brand);
+  background: var(--elder-brand-soft);
+  color: var(--elder-brand-text);
+}
+
 .order-cards {
   display: flex;
   flex-direction: column;
@@ -249,14 +366,21 @@ onMounted(fetchOrders);
 
 .card-head {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 0.5rem;
   cursor: pointer;
 }
 
+/* 状态标签字号放大后保持单行，由服务名称换行让位 */
+.status-tag {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
 .service-name {
   margin: 0;
+  min-width: 0;
   font-size: var(--elder-scale-title);
   font-weight: 700;
   color: var(--elder-text-primary);
@@ -271,15 +395,16 @@ onMounted(fetchOrders);
 
 .price-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
-  gap: 0.5rem;
+  gap: 0.25rem 0.5rem;
 }
 
 .order-amount {
   font-size: var(--elder-scale-title);
   font-weight: 800;
-  color: var(--elder-brand);
+  color: var(--elder-brand-text);
   flex-shrink: 0;
 }
 
@@ -289,8 +414,10 @@ onMounted(fetchOrders);
   color: var(--elder-text-secondary);
 }
 
+/* 底部栏：订单号与操作按钮在窄屏/超大字下自动换行，操作区靠右 */
 .card-footer {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
@@ -299,6 +426,7 @@ onMounted(fetchOrders);
 }
 
 .order-no {
+  flex: 1 1 11rem;
   font-size: var(--elder-scale-small);
   color: var(--elder-text-muted);
   word-break: break-all;
@@ -309,6 +437,7 @@ onMounted(fetchOrders);
   align-items: center;
   gap: 0.65rem;
   flex-shrink: 0;
+  margin-left: auto;
 }
 
 .cancel-link-btn {

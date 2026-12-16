@@ -89,6 +89,8 @@ async function loadElders() {
       selectedElderId.value = elderList.value[0].id;
       await loadElderAssessments(elderList.value[0].id);
     }
+  } catch {
+    // 统一由拦截器提示
   } finally {
     elderLoading.value = false;
   }
@@ -103,6 +105,8 @@ async function loadElderAssessments(elderId: number) {
     ]);
     activeResult.value = latestRes.data;
     historyList.value = listRes.data;
+  } catch {
+    // 统一由拦截器提示
   } finally {
     historyLoading.value = false;
   }
@@ -154,6 +158,8 @@ async function handleSubmit() {
     ElMessage.success('需求辅助评估已提交并生成建议方案');
     form.assessmentNote = '';
     await loadElderAssessments(selectedElderId.value);
+  } catch {
+    // 统一由拦截器提示
   } finally {
     submitting.value = false;
   }

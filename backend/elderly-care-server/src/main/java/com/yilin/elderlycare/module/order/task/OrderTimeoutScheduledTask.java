@@ -7,7 +7,7 @@ import com.yilin.elderlycare.module.order.entity.OrderDispatch;
 import com.yilin.elderlycare.module.order.entity.ServiceOrder;
 import com.yilin.elderlycare.module.order.mapper.OrderDispatchMapper;
 import com.yilin.elderlycare.module.order.mapper.ServiceOrderMapper;
-import com.yilin.elderlycare.module.staff.mapper.StaffScheduleMapper;
+import com.yilin.elderlycare.module.order.service.OrderTimeoutTxService;
 import com.yilin.elderlycare.module.system.entity.CommunityInfo;
 import com.yilin.elderlycare.module.system.entity.SysNotification;
 import com.yilin.elderlycare.module.system.mapper.CommunityInfoMapper;
@@ -16,14 +16,17 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 /**
- * 订单超时自动处理与过期排班清理定时任务（Spring 原生 @Scheduled，由 SchedulingConfig 控制自动调度开关，全链路幂等）
+ * 订单超时自动处理与过期排班清理定时任务（委托独立 TxService 执行事务，避免同类自调用绕过 AOP）
  */
 @Slf4j
 @Component
@@ -31,14 +34,15 @@ import java.util.List;
 public class OrderTimeoutScheduledTask {
 
     public static final String REVIEW_TIMEOUT_TITLE = "预约待审核超时提醒";
+    private static final int SCAN_BATCH_LIMIT = 200;
     private static final int EXPIRED_SCHEDULE_BATCH_LIMIT = 500;
 
     private final OrderTimeoutProperties properties;
     private final ServiceOrderMapper serviceOrderMapper;
     private final OrderDispatchMapper orderDispatchMapper;
-    private final StaffScheduleMapper staffScheduleMapper;
     private final SysNotificationMapper sysNotificationMapper;
     private final CommunityInfoMapper communityInfoMapper;
+    private final OrderTimeoutTxService orderTimeoutTxService;
 
     @Scheduled(cron = "${app.schedule.review-timeout-cron:0 */10 * * * ?}")
     public void scheduledReviewTimeout() {
@@ -71,7 +75,6 @@ public class OrderTimeoutScheduledTask {
     /**
      * 任务 1：审核超时提醒（不自动改订单状态，仅同日幂等向本社区 DISPATCHER 发站内通知）
      */
-    @Transactional(rollbackFor = Exception.class)
     public int reviewTimeoutScan() {
         long startMs = System.currentTimeMillis();
         LocalDateTime cutoff = LocalDateTime.now().minusHours(properties.getReviewTimeoutHours());
@@ -83,19 +86,47 @@ public class OrderTimeoutScheduledTask {
                 new LambdaQueryWrapper<ServiceOrder>()
                         .eq(ServiceOrder::getOrderStatus, OrderStatus.PENDING_REVIEW.name())
                         .lt(ServiceOrder::getCreateTime, cutoff)
-                        .orderByAsc(ServiceOrder::getId));
+                        .orderByAsc(ServiceOrder::getId)
+                        .last("LIMIT " + SCAN_BATCH_LIMIT));
+
+        if (overdueOrders.isEmpty()) {
+            log.info("[定时任务] 审核超时提醒扫描结束，无超时订单，耗时={}ms", System.currentTimeMillis() - startMs);
+            return 0;
+        }
+
+        // 批量预加载各社区 DISPATCHER 列表，消除循环内 N+1 查询
+        Map<Long, List<Long>> communityDispatchers = new HashMap<>();
+        Set<Long> allDispatcherIds = new HashSet<>();
+        Set<Long> overdueOrderIds = new HashSet<>();
+        for (ServiceOrder order : overdueOrders) {
+            overdueOrderIds.add(order.getId());
+            List<Long> dispatchers = communityDispatchers.computeIfAbsent(
+                    order.getCommunityId(),
+                    serviceOrderMapper::selectCommunityStaffUserIds);
+            allDispatcherIds.addAll(dispatchers);
+        }
+
+        // 批量预加载今日已发送通知键，消除内层循环逐条 selectCount
+        Set<String> sentTodayKeys = new HashSet<>();
+        if (!allDispatcherIds.isEmpty() && !overdueOrderIds.isEmpty()) {
+            List<SysNotification> existingList = sysNotificationMapper.selectList(
+                    new LambdaQueryWrapper<SysNotification>()
+                            .select(SysNotification::getReceiverUserId, SysNotification::getBizId)
+                            .in(SysNotification::getReceiverUserId, allDispatcherIds)
+                            .in(SysNotification::getBizId, overdueOrderIds)
+                            .eq(SysNotification::getTitle, REVIEW_TIMEOUT_TITLE)
+                            .ge(SysNotification::getCreateTime, todayStart));
+            for (SysNotification item : existingList) {
+                sentTodayKeys.add(item.getReceiverUserId() + ":" + item.getBizId());
+            }
+        }
 
         int notifiedCount = 0;
         for (ServiceOrder order : overdueOrders) {
-            List<Long> staffUserIds = serviceOrderMapper.selectCommunityStaffUserIds(order.getCommunityId());
+            List<Long> staffUserIds = communityDispatchers.getOrDefault(order.getCommunityId(), List.of());
             for (Long staffUserId : staffUserIds) {
-                long existingToday = sysNotificationMapper.selectCount(
-                        new LambdaQueryWrapper<SysNotification>()
-                                .eq(SysNotification::getReceiverUserId, staffUserId)
-                                .eq(SysNotification::getBizId, order.getId())
-                                .eq(SysNotification::getTitle, REVIEW_TIMEOUT_TITLE)
-                                .ge(SysNotification::getCreateTime, todayStart));
-                if (existingToday > 0) {
+                String key = staffUserId + ":" + order.getId();
+                if (sentTodayKeys.contains(key)) {
                     continue;
                 }
                 SysNotification notify = new SysNotification();
@@ -108,6 +139,7 @@ public class OrderTimeoutScheduledTask {
                 notify.setBizId(order.getId());
                 notify.setIsRead(0);
                 sysNotificationMapper.insert(notify);
+                sentTodayKeys.add(key);
                 notifiedCount++;
             }
         }
@@ -119,9 +151,8 @@ public class OrderTimeoutScheduledTask {
     }
 
     /**
-     * 任务 2：派单超时回退（同一事务内原子条件更新派单→释放排班→回退订单至 PENDING_DISPATCH）
+     * 任务 2：派单超时回退（每笔订单在独立事务内执行，避免单笔并发异常影响整批）
      */
-    @Transactional(rollbackFor = Exception.class)
     public int dispatchTimeoutScan() {
         long startMs = System.currentTimeMillis();
         LocalDateTime now = LocalDateTime.now();
@@ -133,36 +164,19 @@ public class OrderTimeoutScheduledTask {
                 new LambdaQueryWrapper<OrderDispatch>()
                         .eq(OrderDispatch::getDispatchStatus, "PENDING_ACCEPT")
                         .lt(OrderDispatch::getDispatchedAt, cutoff)
-                        .orderByAsc(OrderDispatch::getId));
+                        .orderByAsc(OrderDispatch::getId)
+                        .last("LIMIT " + SCAN_BATCH_LIMIT));
 
         int revertedCount = 0;
         for (OrderDispatch dispatch : overdueDispatches) {
-            ServiceOrder order = serviceOrderMapper.selectById(dispatch.getOrderId());
-            if (order == null || !OrderStatus.DISPATCHED.name().equals(order.getOrderStatus())) {
-                log.warn("[定时任务] 订单已变更状态（跳过派单超时回退）：dispatchId={}，orderId={}，orderStatus={}",
-                        dispatch.getId(), dispatch.getOrderId(),
-                        order != null ? order.getOrderStatus() : "NULL");
-                continue;
+            try {
+                if (orderTimeoutTxService.revertSingleOverdueDispatch(dispatch, now)) {
+                    revertedCount++;
+                }
+            } catch (Exception ex) {
+                log.warn("[定时任务] 单条派单超时回退失败并已回滚：dispatchId={}，orderId={}，reason={}",
+                        dispatch.getId(), dispatch.getOrderId(), ex.getMessage());
             }
-
-            // 幂等条件更新：仅影响仍处于 PENDING_ACCEPT 的派单，已被并发接单/回退则 affected=0 直接跳过
-            int dispatchUpdated = orderDispatchMapper.markDispatchTimeoutReassigned(dispatch.getId(), now);
-            if (dispatchUpdated == 0) {
-                continue;
-            }
-
-            // 条件更新订单回到待派单队列
-            int orderUpdated = serviceOrderMapper.revertDispatchedOrderToPending(order.getId());
-            if (orderUpdated == 0) {
-                log.warn("[定时任务] 订单状态已并发变化，跳过排班释放：orderId={}", order.getId());
-                continue;
-            }
-
-            // 释放占用的排班名额（booked_orders - 1，FULL 同步恢复 AVAILABLE）
-            if (dispatch.getScheduleId() != null) {
-                staffScheduleMapper.decrementBookedOrdersAtomically(dispatch.getScheduleId());
-            }
-            revertedCount++;
         }
 
         long costMs = System.currentTimeMillis() - startMs;
@@ -172,9 +186,8 @@ public class OrderTimeoutScheduledTask {
     }
 
     /**
-     * 任务 3：过期排班关闭（按本社区范围分批关闭 work_date < 今天 且无占单的 AVAILABLE 排班，单社区每次最多 500 条）
+     * 任务 3：过期排班关闭（按本社区范围分批关闭 work_date < 今天 且无占单的 AVAILABLE 排班）
      */
-    @Transactional(rollbackFor = Exception.class)
     public int expiredScheduleCloseScan() {
         long startMs = System.currentTimeMillis();
         LocalDate today = LocalDate.now();
@@ -185,7 +198,7 @@ public class OrderTimeoutScheduledTask {
 
         int closedCount = 0;
         for (CommunityInfo community : communities) {
-            closedCount += staffScheduleMapper.closeExpiredIdleSchedulesByCommunity(
+            closedCount += orderTimeoutTxService.closeExpiredSchedulesForCommunity(
                     community.getId(), today, EXPIRED_SCHEDULE_BATCH_LIMIT);
         }
 

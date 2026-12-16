@@ -5,6 +5,7 @@ import com.yilin.elderlycare.module.elder.entity.ElderProfile;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.Update;
 
 import java.util.List;
 
@@ -22,9 +23,21 @@ public interface ElderProfileMapper extends BaseMapper<ElderProfile> {
             FROM service_order
             WHERE elder_id = #{elderId}
               AND deleted = 0
-              AND order_status NOT IN ('COMPLETED', 'EVALUATED', 'CANCELLED')
+              AND order_status NOT IN ('COMPLETED', 'EVALUATED', 'CANCELLED', 'REVIEW_REJECTED')
             """)
     long countActiveOrdersByElderId(@Param("elderId") Long elderId);
+
+    /**
+     * 逻辑删除老人档案前清空可空 user_id，防止物理唯一索引 uk_elder_user_id 永久锁死账号重绑
+     */
+    @Update("""
+            UPDATE elder_profile
+            SET user_id = NULL,
+                update_time = NOW()
+            WHERE id = #{id}
+              AND deleted = 0
+            """)
+    int clearUserIdBeforeDelete(@Param("id") Long id);
 
     /**
      * 查询指定前缀下的最大档案编号（包含已逻辑删除记录，避免复用撞库）

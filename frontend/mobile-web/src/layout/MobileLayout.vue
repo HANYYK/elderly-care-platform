@@ -1,16 +1,27 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { showToast } from 'vant';
 import { useMobileAuthStore } from '@/stores/auth';
 
 const route = useRoute();
 const router = useRouter();
 const authStore = useMobileAuthStore();
 
-const pageTitle = computed(() => (route.meta.title as string) || '颐邻云');
-const showBack = computed(() => Boolean(route.meta.showBack));
-const hideTabbar = computed(() => !authStore.isWorker && Boolean(route.meta.hideTabbar));
+const isFamilyPort = computed(() => authStore.isFamilyPort);
+const isFamilyMainTab = computed(
+  () => isFamilyPort.value && ['/home', '/booking', '/orders', '/profile'].includes(route.path),
+);
+
+const pageTitle = computed(() => {
+  const portTitle = isFamilyPort.value
+    ? (route.meta.familyTitle as string | undefined)
+    : (route.meta.elderTitle as string | undefined);
+  return portTitle || (route.meta.title as string) || '颐邻云';
+});
+const showBack = computed(() => Boolean(route.meta.showBack) && !isFamilyMainTab.value);
+const hideTabbar = computed(
+  () => !authStore.isWorker && Boolean(route.meta.hideTabbar) && !isFamilyMainTab.value,
+);
 
 function handleBack() {
   if (window.history.length > 1) {
@@ -18,11 +29,6 @@ function handleBack() {
   } else {
     router.replace(authStore.defaultRoutePath);
   }
-}
-
-function handleToggleText() {
-  const enabled = authStore.toggleLargeText();
-  showToast(enabled ? '已开启长辈大字版' : '已切换为标准字体');
 }
 </script>
 
@@ -41,17 +47,6 @@ function handleToggleText() {
         </button>
         <h1 class="topbar-title">{{ pageTitle }}</h1>
       </div>
-      <button
-        type="button"
-        class="font-toggle-btn touch-target"
-        :class="{ 'is-active': authStore.largeText }"
-        :aria-pressed="authStore.largeText"
-        aria-label="切换长辈大字版"
-        title="切换长辈大字版"
-        @click="handleToggleText"
-      >
-        Aa
-      </button>
     </header>
 
     <main class="mobile-content">
@@ -63,7 +58,7 @@ function handleToggleText() {
       route
       fixed
       safe-area-inset-bottom
-      active-color="#0f766e"
+      active-color="#0f5f59"
       inactive-color="#4b5563"
     >
       <van-tabbar-item replace to="/staff/tasks" icon="todo-list-o">待服务</van-tabbar-item>
@@ -71,11 +66,25 @@ function handleToggleText() {
     </van-tabbar>
 
     <van-tabbar
+      v-else-if="!hideTabbar && isFamilyPort"
+      route
+      fixed
+      safe-area-inset-bottom
+      active-color="#0f5f59"
+      inactive-color="#4b5563"
+    >
+      <van-tabbar-item replace to="/home" icon="friends-o">总览</van-tabbar-item>
+      <van-tabbar-item replace to="/booking" icon="calendar-o">预约</van-tabbar-item>
+      <van-tabbar-item replace to="/orders" icon="notes-o">记录</van-tabbar-item>
+      <van-tabbar-item replace to="/profile" icon="user-o">我的</van-tabbar-item>
+    </van-tabbar>
+
+    <van-tabbar
       v-else-if="!hideTabbar"
       route
       fixed
       safe-area-inset-bottom
-      active-color="#0f766e"
+      active-color="#0f5f59"
       inactive-color="#4b5563"
     >
       <van-tabbar-item replace to="/home" icon="wap-home-o">首页</van-tabbar-item>
@@ -102,20 +111,22 @@ function handleToggleText() {
   position: sticky;
   top: 0;
   z-index: 20;
-  min-block-size: 54px;
-  padding: 0.5rem 1rem;
+  min-block-size: calc(var(--elder-touch-min) + 1rem);
+  padding: 0.5rem 0.75rem 0.5rem 1rem;
   background-color: var(--elder-surface);
   border-bottom: 1px solid var(--elder-border);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.75rem;
+  gap: 0.5rem;
 }
 
 .topbar-left {
   display: flex;
   align-items: center;
-  gap: 0.35rem;
+  gap: 0.25rem;
+  min-inline-size: 0;
+  flex: 1;
 }
 
 .back-btn {
@@ -134,27 +145,11 @@ function handleToggleText() {
   font-size: var(--elder-scale-title);
   font-weight: 700;
   color: var(--elder-text-primary);
-}
-
-.font-toggle-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0 0.65rem;
-  border: 1.5px solid var(--elder-border);
-  border-radius: 10px;
-  background-color: var(--elder-surface);
-  color: var(--elder-text-secondary);
-  font-size: var(--elder-scale-body);
-  font-weight: 700;
-  letter-spacing: 0.02em;
-  cursor: pointer;
-}
-
-.font-toggle-btn.is-active {
-  border-color: var(--elder-brand);
-  background-color: var(--elder-brand-soft);
-  color: var(--elder-brand);
+  line-height: 1.3;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .mobile-content {

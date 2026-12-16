@@ -2,7 +2,7 @@
 import { computed, onMounted, reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { showConfirmDialog, showSuccessToast } from 'vant';
-import { RoleCode, RoleLabelMap, formatDateTime, type CommunityInfo } from '@shared/index';
+import { RoleLabelMap, formatDateTime, type CommunityInfo } from '@shared/index';
 import { changePasswordApi, updateProfileApi } from '@/api/auth';
 import { getUnreadCountApi } from '@/api/notification';
 import { listCommunitiesApi } from '@/api/service';
@@ -10,7 +10,6 @@ import { useMobileAuthStore } from '@/stores/auth';
 
 const PASSWORD_STRENGTH_RE = /^(?=.*[A-Za-z])(?=.*\d)\S{8,32}$/;
 const PHONE_RE = /^1[3-9]\d{9}$/;
-const INITIAL_PASSWORD = 'Yilin@2026';
 
 const router = useRouter();
 const authStore = useMobileAuthStore();
@@ -34,11 +33,7 @@ const passwordForm = reactive({
 });
 
 const user = computed(() => authStore.user);
-const isFamily = computed(
-  () =>
-    Boolean(user.value?.roles?.includes(RoleCode.FAMILY)) ||
-    user.value?.userType === RoleCode.FAMILY,
-);
+const isFamily = computed(() => authStore.isFamilyPort);
 const roleLabel = computed(() => {
   const code = user.value?.roles?.[0] ?? user.value?.userType ?? 'ELDER';
   return RoleLabelMap[code] ?? code;
@@ -75,9 +70,6 @@ function validateNewPassword(val: string): boolean | string {
   if (val === passwordForm.oldPassword) {
     return '新密码不能与原密码相同';
   }
-  if (val === INITIAL_PASSWORD) {
-    return '新密码不能与系统初始口令相同';
-  }
   return true;
 }
 
@@ -98,6 +90,8 @@ async function handleSubmitProfile() {
     await authStore.fetchCurrentUser();
     profilePopupOpen.value = false;
     showSuccessToast('个人资料已更新');
+  } catch {
+    // 统一由拦截器提示
   } finally {
     profileSubmitting.value = false;
   }
@@ -115,6 +109,8 @@ async function handleSubmitPassword() {
     showSuccessToast('密码已修改，请重新登录');
     authStore.clearSession();
     await router.replace('/login');
+  } catch {
+    // 统一由拦截器提示
   } finally {
     passwordSubmitting.value = false;
   }
@@ -141,7 +137,7 @@ async function handleLogout() {
       message: '确定要退出当前账号吗？',
       confirmButtonText: '确定退出',
       cancelButtonText: '取消',
-      confirmButtonColor: '#dc2626',
+      confirmButtonColor: '#b91c1c',
     });
     await authStore.logout();
     showSuccessToast('已安全退出');
@@ -214,12 +210,22 @@ onMounted(loadCommunityDetail);
 
         <van-cell
           v-if="isFamily"
-          title="我绑定的老人"
-          label="申请绑定老人并查看审核进度"
+          title="我的绑定"
+          label="申请绑定家人并查看审核进度"
           icon="friends-o"
           is-link
           clickable
           @click="router.push('/family')"
+        />
+
+        <van-cell
+          v-if="isFamily"
+          title="紧急情况上报（家人）"
+          label="家人跌倒、不适等紧急情况快速通知社区"
+          icon="warning-o"
+          is-link
+          clickable
+          @click="router.push('/emergency')"
         />
 
         <van-cell
@@ -261,6 +267,7 @@ onMounted(loadCommunityDetail);
               v-model="profileForm.realName"
               name="realName"
               label="真实姓名"
+              label-align="top"
               placeholder="请输入真实姓名"
               maxlength="50"
               :rules="[{ validator: validateRealName }]"
@@ -269,6 +276,7 @@ onMounted(loadCommunityDetail);
               v-model="profileForm.phone"
               name="phone"
               label="联系电话"
+              label-align="top"
               type="tel"
               maxlength="11"
               placeholder="请输入11位手机号"
@@ -306,6 +314,7 @@ onMounted(loadCommunityDetail);
               name="oldPassword"
               type="password"
               label="原密码"
+              label-align="top"
               placeholder="请输入当前登录密码"
               :rules="[{ required: true, message: '请输入原密码' }]"
             />
@@ -314,6 +323,7 @@ onMounted(loadCommunityDetail);
               name="newPassword"
               type="password"
               label="新密码"
+              label-align="top"
               placeholder="8-32位字母与数字组合"
               :rules="[
                 { required: true, message: '请输入新密码' },
@@ -325,6 +335,7 @@ onMounted(loadCommunityDetail);
               name="confirmPassword"
               type="password"
               label="确认密码"
+              label-align="top"
               placeholder="请再次输入新密码"
               :rules="[
                 { required: true, message: '请再次输入新密码' },
@@ -407,9 +418,10 @@ onMounted(loadCommunityDetail);
 
 .kv-item {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: flex-start;
-  gap: 0.75rem;
+  gap: 0.25rem 0.75rem;
   font-size: var(--elder-scale-body);
   border-bottom: 1px solid #f1f5f9;
   padding-bottom: 0.55rem;
@@ -426,9 +438,11 @@ onMounted(loadCommunityDetail);
 }
 
 .kv-value {
+  min-width: 0;
   color: var(--elder-text-primary);
   font-weight: 400;
   text-align: right;
+  word-break: break-word;
 }
 
 .menu-card {
@@ -454,7 +468,7 @@ onMounted(loadCommunityDetail);
 
 .menu-card :deep(.van-cell__left-icon) {
   font-size: var(--elder-scale-title);
-  color: var(--elder-brand);
+  color: var(--elder-brand-text);
   margin-right: 0.65rem;
 }
 

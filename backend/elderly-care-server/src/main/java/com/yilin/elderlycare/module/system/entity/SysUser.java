@@ -1,6 +1,7 @@
 package com.yilin.elderlycare.module.system.entity;
 
 import com.baomidou.mybatisplus.annotation.TableName;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.yilin.elderlycare.common.entity.BaseEntity;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
@@ -16,6 +17,7 @@ import java.time.LocalDateTime;
 public class SysUser extends BaseEntity {
 
     private String username;
+    @JsonIgnore
     private String passwordHash;
     private String realName;
     private String phone;
@@ -24,5 +26,6 @@ public class SysUser extends BaseEntity {
     private Long communityId;
     private String userType;
     private Integer status;
+    private Integer tokenVersion;
     private LocalDateTime lastLoginTime;
 }

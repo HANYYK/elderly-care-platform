@@ -90,14 +90,17 @@ class DispatchIntegrationTest {
     @DisplayName("2. recommend-staff按分数降序、matchReasons非空，且技能不匹配人员被严格排除")
     void recommendStaffShouldSortByScoreAndExcludeMismatchSkill() throws Exception {
         String staff01Token = loginAndGetToken("staff01", "Yilin@2026");
+        LocalDate futureDate = LocalDate.now().plusDays(1);
+        jdbcTemplate.update("UPDATE service_order SET appointment_date = ? WHERE id = 4", futureDate);
+        jdbcTemplate.update("UPDATE staff_schedule SET work_date = ? WHERE id = 4", futureDate);
 
-        // 给社区1孙建华(id=2, 评分4.85, 含SKILL_ESCORT)补充 2026-12-09 MORNING 排班
+        // 给社区1孙建华(id=2, 评分4.85, 含SKILL_ESCORT)补充未来日期 MORNING 排班
         mockMvc.perform(post("/api/v1/staff/schedules")
                         .header("Authorization", "Bearer " + staff01Token)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
                                 "staffId", 2L,
-                                "workDate", "2026-12-09",
+                                "workDate", futureDate.toString(),
                                 "shiftSlot", "MORNING",
                                 "maxOrders", 2
                         ))))
@@ -129,7 +132,7 @@ class DispatchIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
                                 "staffId", mismatchStaffId,
-                                "workDate", "2026-12-09",
+                                "workDate", futureDate.toString(),
                                 "shiftSlot", "MORNING",
                                 "maxOrders", 2
                         ))))

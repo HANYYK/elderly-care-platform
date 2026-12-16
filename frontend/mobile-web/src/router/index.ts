@@ -24,55 +24,109 @@ const routes: RouteRecordRaw[] = [
         path: 'home',
         name: 'MobileHome',
         component: () => import('@/views/HomeView.vue'),
-        meta: { title: '颐邻云养老', requiresAuth: true, roles: ELDER_FAMILY_ROLES },
+        meta: {
+          title: '颐邻云养老',
+          elderTitle: '颐邻云养老',
+          familyTitle: '家人总览',
+          requiresAuth: true,
+          roles: ELDER_FAMILY_ROLES,
+        },
       },
       {
         path: 'services',
         name: 'MobileServices',
         component: () => import('@/views/ServicesView.vue'),
-        meta: { title: '服务分类', requiresAuth: true, roles: ELDER_FAMILY_ROLES },
+        meta: {
+          title: '服务分类',
+          elderTitle: '服务分类',
+          familyTitle: '服务项目',
+          requiresAuth: true,
+          roles: ELDER_FAMILY_ROLES,
+        },
       },
       {
         path: 'booking',
         name: 'MobileBooking',
         component: () => import('@/views/BookingView.vue'),
-        meta: { title: '服务预约', requiresAuth: true, showBack: true, hideTabbar: true, roles: ELDER_FAMILY_ROLES },
+        meta: {
+          title: '我要预约',
+          elderTitle: '我要预约',
+          familyTitle: '为家人预约',
+          requiresAuth: true,
+          showBack: true,
+          hideTabbar: true,
+          roles: ELDER_FAMILY_ROLES,
+        },
       },
       {
         path: 'orders',
         name: 'MobileOrders',
         component: () => import('@/views/OrderListView.vue'),
-        meta: { title: '我的订单', requiresAuth: true, roles: ELDER_FAMILY_ROLES },
+        meta: {
+          title: '我的订单',
+          elderTitle: '我的订单',
+          familyTitle: '服务记录',
+          requiresAuth: true,
+          roles: ELDER_FAMILY_ROLES,
+        },
       },
       {
         path: 'orders/:id',
         name: 'MobileOrderDetail',
         component: () => import('@/views/OrderDetailView.vue'),
-        meta: { title: '订单详情', requiresAuth: true, showBack: true, roles: ELDER_FAMILY_ROLES },
+        meta: {
+          title: '订单详情',
+          elderTitle: '订单详情',
+          familyTitle: '服务记录详情',
+          requiresAuth: true,
+          showBack: true,
+          roles: ELDER_FAMILY_ROLES,
+        },
       },
       {
         path: 'profile',
         name: 'MobileProfile',
         component: () => import('@/views/ProfileView.vue'),
-        meta: { title: '个人中心', requiresAuth: true, roles: ELDER_FAMILY_ROLES },
+        meta: { title: '我的', requiresAuth: true, roles: ELDER_FAMILY_ROLES },
       },
       {
         path: 'family',
+        alias: 'family-bind',
         name: 'MobileFamilyBind',
         component: () => import('@/views/FamilyBindView.vue'),
-        meta: { title: '家属绑定', requiresAuth: true, showBack: true, roles: ELDER_FAMILY_ROLES },
+        meta: {
+          title: '家属绑定',
+          elderTitle: '家属绑定',
+          familyTitle: '我的绑定',
+          requiresAuth: true,
+          showBack: true,
+          roles: ELDER_FAMILY_ROLES,
+        },
       },
       {
         path: 'emergency',
         name: 'MobileEmergency',
         component: () => import('@/views/EmergencyView.vue'),
-        meta: { title: '紧急求助上报', requiresAuth: true, showBack: true, hideTabbar: true, roles: ELDER_FAMILY_ROLES },
+        meta: {
+          title: '一键紧急求助上报',
+          elderTitle: '一键紧急求助上报',
+          familyTitle: '紧急情况上报（家人）',
+          requiresAuth: true,
+          showBack: true,
+          hideTabbar: true,
+          roles: ELDER_FAMILY_ROLES,
+        },
       },
       {
         path: 'notifications',
         name: 'MobileNotifications',
         component: () => import('@/views/NotificationView.vue'),
-        meta: { title: '消息通知', requiresAuth: true, showBack: true, roles: ELDER_FAMILY_ROLES },
+        meta: {
+          title: '消息通知',
+          requiresAuth: true,
+          showBack: true,
+          roles: [...ELDER_FAMILY_ROLES, ...WORKER_ROLES],
+        },
       },
       {
         path: 'staff/tasks',
@@ -161,12 +215,27 @@ router.beforeEach(async (to) => {
     if (allowedRoles && allowedRoles.length > 0) {
       const matched = allowedRoles.some((role) => authStore.hasRole(role));
       if (!matched) {
-        return authStore.defaultRoutePath;
+        const target = authStore.defaultRoutePath;
+        if (target !== to.path) {
+          return target;
+        }
+        await authStore.logout();
+        showFailToast('当前账号无权访问该页面，请重新登录');
+        return '/login';
       }
     }
   }
 
   return true;
+});
+
+router.afterEach((to) => {
+  const authStore = useMobileAuthStore();
+  const portTitle = authStore.isFamilyPort
+    ? (to.meta.familyTitle as string | undefined)
+    : (to.meta.elderTitle as string | undefined);
+  const title = portTitle || (to.meta.title as string | undefined);
+  document.title = title ? `${title} · 颐邻云` : '颐邻云 · 居家养老服务';
 });
 
 export default router;

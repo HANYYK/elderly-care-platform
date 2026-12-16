@@ -9,6 +9,7 @@ import StatusDot from '@/components/StatusDot.vue';
 import {
   CareLevelLabelMap,
   CareLevelToneMap,
+  formatTodayYmd,
   LivingStatusLabelMap,
   RoleCode,
   type CommunityInfo,
@@ -125,8 +126,12 @@ function careTone(level: string) {
 }
 
 async function loadCommunities() {
-  const res = await listCommunitiesApi();
-  communityList.value = res.data;
+  try {
+    const res = await listCommunitiesApi();
+    communityList.value = res.data;
+  } catch {
+    // 统一由拦截器提示
+  }
 }
 
 async function fetchElders() {
@@ -142,6 +147,8 @@ async function fetchElders() {
     });
     tableData.value = res.data.records;
     total.value = res.data.total;
+  } catch {
+    // 统一由拦截器提示
   } finally {
     loading.value = false;
   }
@@ -159,14 +166,6 @@ function handleReset() {
   query.status = undefined;
   query.pageNum = 1;
   fetchElders();
-}
-
-function formatTodayYmd(): string {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
-  return `${y}${m}${d}`;
 }
 
 async function handleExportCsv() {
@@ -288,6 +287,8 @@ async function handleSubmit() {
     }
     dialogVisible.value = false;
     await fetchElders();
+  } catch {
+    // 统一由拦截器提示
   } finally {
     submitting.value = false;
   }
@@ -302,6 +303,9 @@ async function handleDelete(row: ElderProfileVO) {
     });
     await deleteElderApi(row.id);
     ElMessage.success('删除档案成功');
+    if (tableData.value.length === 1 && query.pageNum > 1) {
+      query.pageNum -= 1;
+    }
     await fetchElders();
   } catch {
     // 取消或服务端拦截提示

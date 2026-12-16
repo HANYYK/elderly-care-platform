@@ -4,6 +4,8 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.yilin.elderlycare.common.api.ResultCode;
 import com.yilin.elderlycare.common.constant.RoleCode;
 import com.yilin.elderlycare.common.exception.BusinessException;
+import com.yilin.elderlycare.common.security.SchedulerOnly;
+import com.yilin.elderlycare.common.security.SecurityScopeUtils;
 import com.yilin.elderlycare.module.elder.dto.AssessmentSubmitRequest;
 import com.yilin.elderlycare.module.elder.dto.AssessmentVO;
 import com.yilin.elderlycare.module.elder.entity.ElderProfile;
@@ -163,6 +165,7 @@ public class NeedAssessmentService {
     /**
      * 提交社区养老需求辅助评估（仅管理员及本社区工作人员可执行）
      */
+    @SchedulerOnly
     @Transactional(rollbackFor = Exception.class)
     public AssessmentVO submitAssessment(Long elderId, AssessmentSubmitRequest request, LoginUser loginUser) {
         if (!hasRole(loginUser, RoleCode.ADMIN) && !hasRole(loginUser, RoleCode.DISPATCHER)) {
@@ -292,6 +295,6 @@ public class NeedAssessmentService {
     }
 
     private boolean hasRole(LoginUser loginUser, String roleCode) {
-        return loginUser != null && loginUser.getRoles() != null && loginUser.getRoles().contains(roleCode);
+        return SecurityScopeUtils.hasRole(loginUser, roleCode);
     }
 }

@@ -1,0 +1,85 @@
+/*
+ * 颐邻云家属端主题变量覆盖（任务 36）
+ * 挂载于 html[data-port="family"]，确保 teleport 到 body 的 Vant 弹窗与提示同步生效。
+ * 老年端固定大字体系保留在 elder-theme.css，此处仅做家属端标准字号与触控覆盖。
+ */
+:root[data-port='family'] {
+  --elder-scale-small: 0.9375rem;   /* 15px 标准辅助 */
+  --elder-scale-body: 1.0625rem;    /* 17px 标准正文 */
+  --elder-scale-title: 1.25rem;     /* 20px 标准标题 */
+  --elder-scale-hero: 1.5rem;       /* 24px 标准主视觉 */
+  --elder-touch-min: 48px;
+
+  --van-font-size-xs: 0.8125rem;    /* 13px */
+  --van-font-size-sm: 0.9375rem;    /* 15px */
+  --van-font-size-md: 1.0625rem;    /* 17px */
+  --van-font-size-lg: 1.1875rem;    /* 19px */
+  --van-button-default-height: 46px;
+  --van-button-large-height: 54px;
+  --van-button-small-height: 36px;
+  --van-tabbar-height: 60px;
+  --van-nav-bar-height: 50px;
+  --van-tabs-line-height: 44px;
+}
+
+:root[data-port='family'] .van-tabbar-item__icon {
+  font-size: 22px;
+  margin-bottom: 2px;
+}
+
+/*
+ * 任务 35：家属端信息密度与状态色标视觉分叉（追加于任务 36 标准字号之后，不重复定义字号）
+ */
+:root[data-port='family'] {
+  --family-status-active: #0369a1;
+  --family-status-active-soft: #e0f2fe;
+  --family-status-confirm: #b45309;
+  --family-status-confirm-soft: #fef3c7;
+  --family-status-done: #15803d;
+  --family-status-done-soft: #dcfce7;
+  --family-status-urgent: #b91c1c;
+  --family-status-urgent-soft: #fee2e2;
+}
+
+:root[data-port='family'] .mobile-content {
+  padding: 0.75rem;
+}
+
+:root[data-port='family'] .elder-card {
+  padding: 0.85rem 0.95rem;
+  border-radius: 12px;
+}
+
+:root[data-port='family'] .family-elder-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+}
+
+@media (min-width: 420px) {
+  :root[data-port='family'] .family-elder-grid:has(> :nth-child(2)) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* 预约页为家属主 Tab 时保留底部导航，吸底提交栏抬升至 Tabbar 上方避免遮挡 */
+:root[data-port='family'] .booking-page.is-family-booking .sticky-booking-bar {
+  bottom: calc(var(--van-tabbar-height) + env(safe-area-inset-bottom, 0px));
+}
+
+/* 家属端服务记录卡片状态色标左边框 */
+:root[data-port='family'] .order-card.is-status-active {
+  border-left: 4px solid var(--family-status-active);
+}
+
+:root[data-port='family'] .order-card.is-status-confirm {
+  border-left: 4px solid var(--family-status-confirm);
+}
+
+:root[data-port='family'] .order-card.is-status-done {
+  border-left: 4px solid var(--family-status-done);
+}
+
+:root[data-port='family'] .order-card.is-status-urgent {
+  border-left: 4px solid var(--family-status-urgent);
+}

@@ -125,6 +125,8 @@ async function fetchStaffList() {
     });
     tableData.value = res.data.records;
     total.value = res.data.total;
+  } catch {
+    // 统一由拦截器提示
   } finally {
     loading.value = false;
   }
@@ -207,6 +209,8 @@ async function handleSubmit() {
     }
     dialogVisible.value = false;
     await fetchStaffList();
+  } catch {
+    // 统一由拦截器提示
   } finally {
     submitting.value = false;
   }
@@ -263,6 +267,8 @@ async function handleSkillSubmit() {
     ElMessage.success('技能关联配置已保存');
     skillDialogVisible.value = false;
     await fetchStaffList();
+  } catch {
+    // 统一由拦截器提示
   } finally {
     skillSubmitting.value = false;
   }

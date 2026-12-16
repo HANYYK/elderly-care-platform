@@ -5,7 +5,6 @@ import { showConfirmDialog, showFailToast, showSuccessToast } from 'vant';
 import {
   BindStatusLabelMap,
   FamilyRelationTypeLabelMap,
-  RoleCode,
   type FamilyRelationVO,
 } from '@shared/index';
 import {
@@ -18,11 +17,7 @@ import { useMobileAuthStore } from '@/stores/auth';
 const router = useRouter();
 const authStore = useMobileAuthStore();
 
-const isFamily = computed(
-  () =>
-    Boolean(authStore.user?.roles?.includes(RoleCode.FAMILY)) ||
-    authStore.user?.userType === RoleCode.FAMILY,
-);
+const isFamily = computed(() => authStore.isFamilyPort);
 
 const loading = ref(false);
 const submitting = ref(false);
@@ -54,6 +49,8 @@ async function loadMyBindings() {
   try {
     const res = await listMyFamilyBindingsApi();
     bindings.value = res.data;
+  } catch {
+    // 统一由拦截器提示
   } finally {
     loading.value = false;
   }
@@ -76,6 +73,8 @@ async function handleSubmit() {
     form.elderCode = '';
     form.isPrimary = false;
     await loadMyBindings();
+  } catch {
+    // 统一由拦截器提示
   } finally {
     submitting.value = false;
   }
@@ -88,7 +87,7 @@ async function handleUnbind(item: FamilyRelationVO) {
       message: `确定解除与「${item.elderName}」的绑定关系吗？解除后将无法代为预约服务。`,
       confirmButtonText: '确定解除',
       cancelButtonText: '取消',
-      confirmButtonColor: '#dc2626',
+      confirmButtonColor: '#b91c1c',
     });
     await unbindFamilyBindingApi(item.id);
     showSuccessToast('已解除绑定');
@@ -106,7 +105,7 @@ onMounted(loadMyBindings);
     <section v-if="!isFamily" class="elder-card notice-card">
       <p class="notice-text">仅家属账号可提交老人绑定申请与查看绑定关系。</p>
       <van-button type="primary" block round size="large" @click="router.replace('/profile')">
-        返回个人中心
+        返回我的
       </van-button>
     </section>
 
@@ -300,7 +299,7 @@ onMounted(loadMyBindings);
 
 .elder-input {
   width: 100%;
-  min-block-size: 50px;
+  min-block-size: var(--elder-touch-min);
   padding: 0.65rem 0.9rem;
   border: 1.5px solid var(--elder-border);
   border-radius: 10px;
@@ -333,7 +332,7 @@ onMounted(loadMyBindings);
 .relation-btn.active {
   border-color: var(--elder-brand);
   background-color: var(--elder-brand-soft);
-  color: var(--elder-brand);
+  color: var(--elder-brand-text);
 }
 
 .switch-row {
@@ -368,8 +367,10 @@ onMounted(loadMyBindings);
 
 .list-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
+  gap: 0.35rem 0.75rem;
 }
 
 .list-count {
@@ -397,9 +398,10 @@ onMounted(loadMyBindings);
 
 .card-top {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 0.75rem;
+  gap: 0.45rem 0.75rem;
 }
 
 .elder-name-row {
@@ -431,8 +433,9 @@ onMounted(loadMyBindings);
 
 .meta-item {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: 0.75rem;
+  gap: 0.25rem 0.75rem;
   font-size: var(--elder-scale-body);
 }
 
@@ -442,9 +445,11 @@ onMounted(loadMyBindings);
 }
 
 .meta-val {
+  min-width: 0;
   color: var(--elder-text-primary);
   font-weight: 500;
   text-align: right;
+  word-break: break-word;
 }
 
 .card-actions {

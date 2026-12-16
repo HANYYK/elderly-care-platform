@@ -6,6 +6,8 @@ import com.yilin.elderlycare.common.api.PageResult;
 import com.yilin.elderlycare.common.api.ResultCode;
 import com.yilin.elderlycare.common.constant.RoleCode;
 import com.yilin.elderlycare.common.exception.BusinessException;
+import com.yilin.elderlycare.common.security.SchedulerOnly;
+import com.yilin.elderlycare.common.security.SecurityScopeUtils;
 import com.yilin.elderlycare.module.staff.dto.StaffScheduleBatchRequest;
 import com.yilin.elderlycare.module.staff.dto.StaffScheduleBatchResponse;
 import com.yilin.elderlycare.module.staff.dto.StaffScheduleCreateRequest;
@@ -121,10 +123,17 @@ public class StaffScheduleService {
         return new PageResult<>(page.getTotal(), page.getCurrent(), page.getSize(), voList);
     }
 
+    @SchedulerOnly
     @Transactional(rollbackFor = Exception.class)
     public Long createSchedule(StaffScheduleCreateRequest request, LoginUser loginUser) {
         String shiftSlot = validateShiftSlot(request.getShiftSlot());
         ServiceStaff staff = findAndCheckStaffAccess(request.getStaffId(), loginUser);
+        if (request.getWorkDate().isBefore(LocalDate.now())) {
+            throw new BusinessException(ResultCode.BAD_REQUEST, "排班日期不能早于今天");
+        }
+        if (!"ACTIVE".equals(staff.getServiceStatus())) {
+            throw new BusinessException(ResultCode.BAD_REQUEST, "仅在岗（ACTIVE）服务人员可新增排班");
+        }
         int maxOrders = request.getMaxOrders() != null ? request.getMaxOrders() : 2;
 
         StaffSchedule existing = staffScheduleMapper.selectAnyByUniqueKey(
@@ -156,6 +165,7 @@ public class StaffScheduleService {
         return entity.getId();
     }
 
+    @SchedulerOnly
     @Transactional(rollbackFor = Exception.class)
     public void updateSchedule(Long id, StaffScheduleUpdateRequest request, LoginUser loginUser) {
         StaffSchedule existing = findAndCheckScheduleAccess(id, loginUser);
@@ -180,15 +190,20 @@ public class StaffScheduleService {
         }
     }
 
+    @SchedulerOnly
     @Transactional(rollbackFor = Exception.class)
     public void deleteSchedule(Long id, LoginUser loginUser) {
         StaffSchedule existing = findAndCheckScheduleAccess(id, loginUser);
         if (existing.getBookedOrders() != null && existing.getBookedOrders() > 0) {
             throw new BusinessException(ResultCode.CONFLICT, "该班次已被占用，无法删除");
         }
-        staffScheduleMapper.deleteById(id);
+        int deletedRows = staffScheduleMapper.softDeleteIfIdleAtomically(id, existing.getVersion());
+        if (deletedRows == 0) {
+            throw new BusinessException(ResultCode.CONFLICT, "该班次状态已变更或已被占用，请刷新后重试");
+        }
     }
 
+    @SchedulerOnly
     @Transactional(rollbackFor = Exception.class)
     public StaffScheduleBatchResponse batchCreateSchedules(StaffScheduleBatchRequest request, LoginUser loginUser) {
         validateDateRange(request.getDateFrom(), request.getDateTo());
@@ -199,6 +214,9 @@ public class StaffScheduleService {
         ));
         if (uniqueStaffIds.isEmpty() || uniqueSlots.isEmpty()) {
             throw new BusinessException(ResultCode.BAD_REQUEST, "服务人员与班次时段不能为空");
+        }
+        if (uniqueStaffIds.size() > 100) {
+            throw new BusinessException(ResultCode.BAD_REQUEST, "单次批量排班最多选择 100 名服务人员");
         }
 
         List<ServiceStaff> staffList = serviceStaffMapper.selectBatchIds(uniqueStaffIds);
@@ -214,6 +232,15 @@ public class StaffScheduleService {
                 if (!Objects.equals(staff.getCommunityId(), staffCommunityId)) {
                     throw new BusinessException(ResultCode.FORBIDDEN, "无权为其他社区服务人员批量排班");
                 }
+            }
+        }
+        if (request.getDateFrom().isBefore(LocalDate.now())) {
+            throw new BusinessException(ResultCode.BAD_REQUEST, "批量排班开始日期不能早于今天");
+        }
+        for (ServiceStaff staff : staffList) {
+            if (!"ACTIVE".equals(staff.getServiceStatus())) {
+                throw new BusinessException(ResultCode.BAD_REQUEST,
+                        "服务人员「" + staff.getStaffName() + "」当前非在岗状态，无法批量排班");
             }
         }
 
@@ -256,8 +283,12 @@ public class StaffScheduleService {
                     entity.setBookedOrders(0);
                     entity.setScheduleStatus("AVAILABLE");
                     entity.setVersion(0);
-                    staffScheduleMapper.insert(entity);
-                    createdCount++;
+                    try {
+                        staffScheduleMapper.insert(entity);
+                        createdCount++;
+                    } catch (DuplicateKeyException ex) {
+                        skippedCount++;
+                    }
                 }
             }
         }
@@ -330,18 +361,15 @@ public class StaffScheduleService {
     }
 
     private boolean isAdmin(LoginUser loginUser) {
-        return hasRole(loginUser, RoleCode.ADMIN);
+        return SecurityScopeUtils.isAdmin(loginUser);
     }
 
     private boolean hasRole(LoginUser loginUser, String roleCode) {
-        return loginUser != null && loginUser.getRoles() != null && loginUser.getRoles().contains(roleCode);
+        return SecurityScopeUtils.hasRole(loginUser, roleCode);
     }
 
     private Long requireStaffCommunityId(LoginUser loginUser) {
-        if (loginUser == null || loginUser.getCommunityId() == null) {
-            throw new BusinessException(ResultCode.FORBIDDEN, "当前工作人员未绑定所属社区");
-        }
-        return loginUser.getCommunityId();
+        return SecurityScopeUtils.requireDispatcherCommunityId(loginUser);
     }
 
     private StaffScheduleVO toVO(StaffSchedule entity, ServiceStaff staff, Map<Long, String> communityMap) {

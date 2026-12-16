@@ -7,8 +7,10 @@ import {
   type ServiceItemVO,
 } from '@shared/index';
 import { listServiceCategoriesApi, listServiceItemsApi } from '@/api/service';
+import { useMobileAuthStore } from '@/stores/auth';
 
 const router = useRouter();
+const authStore = useMobileAuthStore();
 
 const CATEGORY_ICON_MAP: Record<string, string> = {
   MEAL: 'shop-o',
@@ -187,7 +189,7 @@ onMounted(async () => {
         </div>
         <p class="sheet-desc">{{ activeItem.description }}</p>
         <van-button type="primary" size="large" block round @click="handleBookService">
-          我要预约此服务
+          {{ authStore.isFamilyPort ? '为家人预约此服务' : '我要预约此服务' }}
         </van-button>
       </div>
     </van-popup>
@@ -215,7 +217,7 @@ onMounted(async () => {
 .search-input {
   flex: 1;
   min-inline-size: 0;
-  min-block-size: 48px;
+  min-block-size: var(--elder-touch-min);
   padding: 0.55rem 0.85rem;
   border: 1.5px solid #cbd5e1;
   border-radius: 10px;
@@ -226,9 +228,12 @@ onMounted(async () => {
 
 .search-btn {
   min-inline-size: 76px;
+  min-block-size: var(--elder-touch-min);
   font-size: var(--elder-scale-body);
   font-weight: 600;
   border-radius: 10px;
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .category-chips {
@@ -283,13 +288,15 @@ onMounted(async () => {
 
 .card-top {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: flex-start;
-  gap: 0.5rem;
+  gap: 0.35rem 0.5rem;
 }
 
 .card-title {
   margin: 0;
+  min-width: 0;
   font-size: var(--elder-scale-title);
   font-weight: 700;
   color: var(--elder-text-primary);
@@ -358,8 +365,9 @@ onMounted(async () => {
 
 .info-row {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: 0.75rem;
+  gap: 0.25rem 0.75rem;
   font-size: var(--elder-scale-body);
 }
 

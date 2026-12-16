@@ -4,14 +4,13 @@ import { RoleCode, type LoginRequest, type UserProfile } from '@shared/index';
 import { getMeApi, loginApi, logoutApi } from '@/api/auth';
 import { clearMobileToken, getMobileToken, setMobileToken } from '@/api/http';
 
-const LARGE_TEXT_KEY = 'yilin_mobile_large_text';
+export type MobilePort = 'elder' | 'family';
 
 export const useMobileAuthStore = defineStore('mobileAuth', () => {
   const token = ref<string>(getMobileToken());
   // 角色与用户信息仅保存在内存中，以 /auth/me 返回为准，不写入 localStorage
   const user = ref<UserProfile | null>(null);
   const profileLoaded = ref(false);
-  const largeText = ref<boolean>(localStorage.getItem(LARGE_TEXT_KEY) === '1');
 
   const isAuthenticated = computed(() => Boolean(token.value));
 
@@ -27,41 +26,53 @@ export const useMobileAuthStore = defineStore('mobileAuth', () => {
   const isDispatcher = computed(() => hasRole(RoleCode.DISPATCHER));
   const isPortalManager = computed(() => isAdmin.value || isDispatcher.value);
   const isWorker = computed(() => !isPortalManager.value && hasRole(RoleCode.WORKER));
+  /** 家属端口判定：以 roles 集合含 FAMILY 为准（多角色 ELDER+FAMILY 亦优先按家属视角呈现） */
+  const isFamilyPort = computed(
+    () => !isPortalManager.value && !isWorker.value && hasRole(RoleCode.FAMILY),
+  );
+  const port = computed<MobilePort>(() => (isFamilyPort.value ? 'family' : 'elder'));
+  /** 顶栏吸顶偏移：老年端 72px，家属端 64px，按角色自动分档 */
+  const topbarOffset = computed(() => (isFamilyPort.value ? 64 : 72));
   const isElderOrFamily = computed(
     () => !isPortalManager.value && (hasRole(RoleCode.ELDER) || hasRole(RoleCode.FAMILY)),
   );
   const defaultRoutePath = computed(() => (isWorker.value ? '/staff/tasks' : '/home'));
+
+  /** 将端口标记同步到 html 根节点，使 teleport 到 body 的 Vant 弹窗/Toast 同步切换样式 */
+  function syncDocumentPort(): void {
+    if (typeof document !== 'undefined') {
+      document.documentElement.dataset.port = port.value;
+    }
+  }
+
+  syncDocumentPort();
 
   function clearSession(): void {
     token.value = '';
     user.value = null;
     profileLoaded.value = false;
     clearMobileToken();
-  }
-
-  function setLargeText(enabled: boolean): void {
-    largeText.value = enabled;
-    localStorage.setItem(LARGE_TEXT_KEY, enabled ? '1' : '0');
-  }
-
-  function toggleLargeText(): boolean {
-    const next = !largeText.value;
-    setLargeText(next);
-    return next;
+    syncDocumentPort();
   }
 
   async function login(payload: LoginRequest): Promise<UserProfile> {
     const res = await loginApi(payload);
     token.value = res.data.token;
     setMobileToken(res.data.token);
-    // 登录后强制拉取 /auth/me，确保角色与权限集合完全以服务端实时返回为准
-    return fetchCurrentUser();
+    // 登录后强制拉取 /auth/me，失败时立即回滚已写入的本地登录态
+    try {
+      return await fetchCurrentUser();
+    } catch (err) {
+      clearSession();
+      throw err;
+    }
   }
 
   async function fetchCurrentUser(): Promise<UserProfile> {
     const res = await getMeApi();
     user.value = res.data;
     profileLoaded.value = true;
+    syncDocumentPort();
     return res.data;
   }
 
@@ -79,18 +90,19 @@ export const useMobileAuthStore = defineStore('mobileAuth', () => {
     token,
     user,
     profileLoaded,
-    largeText,
     isAuthenticated,
     isAdmin,
     isDispatcher,
     isPortalManager,
     isWorker,
+    isFamilyPort,
+    port,
+    topbarOffset,
     isElderOrFamily,
     defaultRoutePath,
     hasRole,
+    syncDocumentPort,
     clearSession,
-    setLargeText,
-    toggleLargeText,
     login,
     fetchCurrentUser,
     logout,

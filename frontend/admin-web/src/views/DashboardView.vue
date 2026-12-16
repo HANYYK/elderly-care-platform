@@ -1,7 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
-import * as echarts from 'echarts';
+import * as echarts from 'echarts/core';
+import type { EChartsType } from 'echarts/core';
+import { BarChart, LineChart, PieChart } from 'echarts/charts';
+import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/components';
+import { CanvasRenderer } from 'echarts/renderers';
 import {
   ArrowRight,
   Clock,
@@ -10,11 +14,26 @@ import {
   Refresh,
   Star,
 } from '@element-plus/icons-vue';
-import { formatDateTime, type BusinessDashboard, type CommunityComparisonItem } from '@shared/index';
+import {
+  escapeHtml,
+  formatDateTime,
+  type BusinessDashboard,
+  type CommunityComparisonItem,
+} from '@shared/index';
 import { getBusinessDashboardApi } from '@/api/system';
 import { useAuthStore } from '@/stores/auth';
 import PageContainer from '@/components/PageContainer.vue';
 import StatusDot from '@/components/StatusDot.vue';
+
+echarts.use([
+  BarChart,
+  LineChart,
+  PieChart,
+  GridComponent,
+  LegendComponent,
+  TooltipComponent,
+  CanvasRenderer,
+]);
 
 const router = useRouter();
 const authStore = useAuthStore();
@@ -27,11 +46,13 @@ const categoryChartRef = ref<HTMLDivElement | null>(null);
 const staffChartRef = ref<HTMLDivElement | null>(null);
 const satisfactionChartRef = ref<HTMLDivElement | null>(null);
 
-let trendChart: echarts.ECharts | null = null;
-let categoryChart: echarts.ECharts | null = null;
-let staffChart: echarts.ECharts | null = null;
-let satisfactionChart: echarts.ECharts | null = null;
+let trendChart: EChartsType | null = null;
+let categoryChart: EChartsType | null = null;
+let staffChart: EChartsType | null = null;
+let satisfactionChart: EChartsType | null = null;
 let resizeObserver: ResizeObserver | null = null;
+let resizeRafId: number | null = null;
+let isUnmounted = false;
 
 const hasTrendData = computed(() =>
   Boolean(dashboard.value?.orderTrend.some((item) => item.total > 0 || item.completed > 0))
@@ -77,7 +98,7 @@ const growthRateInfo = computed(() => {
   return { text: '较上月持平 0.0%', cls: 'muted' };
 });
 
-function disposeChart(instance: echarts.ECharts | null): null {
+function disposeChart(instance: EChartsType | null): null {
   instance?.dispose();
   return null;
 }
@@ -107,7 +128,7 @@ function renderTrendChart() {
         const idx = (items[0] as { dataIndex: number }).dataIndex;
         const lines = [`<strong>${fullDates[idx] ?? ''}</strong>`];
         for (const p of items as Array<{ marker: string; seriesName: string; value: number }>) {
-          lines.push(`${p.marker}${p.seriesName}：${p.value} 单`);
+          lines.push(`${p.marker}${escapeHtml(p.seriesName)}：${p.value} 单`);
         }
         return lines.join('<br/>');
       },
@@ -239,7 +260,7 @@ function renderStaffChart() {
           item.avgRating !== null && item.avgRating !== undefined
             ? `${item.avgRating.toFixed(2)} 分`
             : '暂无评分';
-        return `${item.staffName}<br/>在手派单：${item.orderCount} 单<br/>服务评分：${ratingText}`;
+        return `${escapeHtml(item.staffName)}<br/>在手派单：${item.orderCount} 单<br/>服务评分：${ratingText}`;
       },
     },
     grid: { top: 16, right: 44, bottom: 20, left: 16, containLabel: true },
@@ -339,10 +360,17 @@ function renderAllCharts() {
 }
 
 function handleResize() {
-  trendChart?.resize();
-  categoryChart?.resize();
-  staffChart?.resize();
-  satisfactionChart?.resize();
+  if (resizeRafId !== null) {
+    cancelAnimationFrame(resizeRafId);
+  }
+  resizeRafId = requestAnimationFrame(() => {
+    resizeRafId = null;
+    if (isUnmounted) return;
+    trendChart?.resize();
+    categoryChart?.resize();
+    staffChart?.resize();
+    satisfactionChart?.resize();
+  });
 }
 
 function bindResizeObservers() {
@@ -376,12 +404,19 @@ async function loadData() {
   loading.value = true;
   try {
     const res = await getBusinessDashboardApi();
+    if (isUnmounted) return;
     dashboard.value = res.data;
+  } catch {
+    // 统一由 http 拦截器提示
   } finally {
     loading.value = false;
-    await nextTick();
-    renderAllCharts();
-    bindResizeObservers();
+    if (!isUnmounted) {
+      await nextTick();
+      if (!isUnmounted) {
+        renderAllCharts();
+        bindResizeObservers();
+      }
+    }
   }
 }
 
@@ -391,6 +426,11 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  isUnmounted = true;
+  if (resizeRafId !== null) {
+    cancelAnimationFrame(resizeRafId);
+    resizeRafId = null;
+  }
   window.removeEventListener('resize', handleResize);
   resizeObserver?.disconnect();
   resizeObserver = null;

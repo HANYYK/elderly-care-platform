@@ -5,6 +5,8 @@ import com.yilin.elderlycare.common.api.ResultCode;
 import com.yilin.elderlycare.common.constant.OrderStatus;
 import com.yilin.elderlycare.common.constant.RoleCode;
 import com.yilin.elderlycare.common.exception.BusinessException;
+import com.yilin.elderlycare.common.security.SchedulerOnly;
+import com.yilin.elderlycare.common.security.SecurityScopeUtils;
 import com.yilin.elderlycare.module.elder.entity.ElderProfile;
 import com.yilin.elderlycare.module.elder.mapper.ElderProfileMapper;
 import com.yilin.elderlycare.module.order.dto.ConfirmRequest;
@@ -27,8 +29,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
-import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Objects;
@@ -47,6 +47,7 @@ public class EvaluationService {
     private final ElderProfileMapper elderProfileMapper;
     private final SysUserMapper sysUserMapper;
 
+    @SchedulerOnly
     @Transactional(rollbackFor = Exception.class)
     public void confirmOrder(Long orderId, ConfirmRequest request, LoginUser loginUser) {
         ServiceOrder order = serviceOrderMapper.selectById(orderId);
@@ -115,15 +116,6 @@ public class EvaluationService {
             throw new BusinessException(ResultCode.NOT_FOUND, "关联的服务人员档案不存在");
         }
 
-        // 在插入本条评价前统计该服务人员原有评价数量
-        long prevCount = serviceEvaluationMapper.selectCount(
-                new LambdaQueryWrapper<ServiceEvaluation>()
-                        .eq(ServiceEvaluation::getStaffId, staff.getId()));
-        BigDecimal oldAvg = staff.getAvgRating() != null ? staff.getAvgRating() : new BigDecimal("5.00");
-        BigDecimal newAvg = oldAvg.multiply(BigDecimal.valueOf(prevCount))
-                .add(BigDecimal.valueOf(request.getOverallScore()))
-                .divide(BigDecimal.valueOf(prevCount + 1), 2, RoundingMode.HALF_UP);
-
         ServiceEvaluation evaluation = new ServiceEvaluation();
         evaluation.setOrderId(orderId);
         evaluation.setElderId(order.getElderId());
@@ -140,8 +132,8 @@ public class EvaluationService {
             throw new BusinessException(ResultCode.CONFLICT, "该订单已评价");
         }
 
-        staff.setAvgRating(newAvg);
-        serviceStaffMapper.updateById(staff);
+        // 单条原子 SQL 基于全量有效评价重算均分，消除并发覆盖与累计舍入误差
+        serviceStaffMapper.recalculateAvgRating(staff.getId());
 
         order.setOrderStatus(OrderStatus.EVALUATED.name());
         int updated = serviceOrderMapper.updateById(order);
@@ -212,8 +204,7 @@ public class EvaluationService {
         }
         if (hasRole(loginUser, RoleCode.FAMILY)) {
             List<Long> boundElderIds = serviceOrderMapper.selectApprovedElderIdsByFamilyUserId(loginUser.getUserId());
-            return Objects.equals(order.getRequesterUserId(), loginUser.getUserId())
-                    || boundElderIds.contains(order.getElderId());
+            return boundElderIds.contains(order.getElderId());
         }
         return false;
     }
@@ -246,10 +237,10 @@ public class EvaluationService {
     }
 
     private boolean isAdmin(LoginUser loginUser) {
-        return hasRole(loginUser, RoleCode.ADMIN);
+        return SecurityScopeUtils.isAdmin(loginUser);
     }
 
     private boolean hasRole(LoginUser loginUser, String roleCode) {
-        return loginUser != null && loginUser.getRoles() != null && loginUser.getRoles().contains(roleCode);
+        return SecurityScopeUtils.hasRole(loginUser, roleCode);
     }
 }

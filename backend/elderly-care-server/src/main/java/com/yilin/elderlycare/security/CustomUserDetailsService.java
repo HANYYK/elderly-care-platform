@@ -54,6 +54,7 @@ public class CustomUserDetailsService implements UserDetailsService {
                 communityName,
                 user.getUserType(),
                 Integer.valueOf(1).equals(user.getStatus()),
+                user.getTokenVersion() != null ? user.getTokenVersion() : 0,
                 roles,
                 permissions
         );

@@ -51,7 +51,7 @@ public class SystemDashboardController {
     }
 
     @Operation(summary = "获取第一阶段系统看板概览统计")
-    @PreAuthorize("hasAuthority('dashboard:view')")
+    @PreAuthorize("hasRole('ADMIN')")
     @GetMapping("/dashboard/overview")
     public Result<DashboardOverviewVO> overview() {
         return Result.success(systemDashboardService.getOverview());

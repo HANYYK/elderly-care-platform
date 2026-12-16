@@ -1,34 +1,72 @@
+/*
+ * 颐邻云移动端适老化主题（任务 34：默认大字版 + 高对比度）
+ *
+ * 一、字号刻度（老年端固定单一「大字」档，按角色自动分档、无手动切换；家属端标准字号见 family-theme.css）
+ *   辅助 small 17px / 正文 body 20px / 标题 title 24px / 主视觉 hero 28px
+ *   大按钮 60px / 常规按钮 54px / 最小触控区 56px / 底部导航 70px
+ *
+ * 二、配色对比度（WCAG 2.1 AA：正文 ≥ 4.5:1，大字 ≥ 3:1；按相对亮度公式计算）
+ *   文字色               白底 #ffffff   页面底 #f6f8f7
+ *   主文字   #111827      17.7 : 1       16.6 : 1
+ *   次要文字 #1f2937      14.7 : 1       13.8 : 1   （原 #374151 为 10.3 : 1）
+ *   弱化文字 #4b5563       7.6 : 1        7.1 : 1   （原 #6b7280 仅 4.8 : 1，临界）
+ *   品牌文字 #0f5f59       7.5 : 1        7.0 : 1   （< 20px 的品牌色文字统一使用）
+ *   品牌色   #0f766e       5.5 : 1        5.1 : 1   （仅用于 ≥ 20px 大字、图标、边框与底色）
+ *   危险文字 #b91c1c       6.5 : 1        6.1 : 1   （小号红色文字统一使用）
+ *   危险色   #dc2626       4.8 : 1        —         （仅用于图标、边框，不用于小号文字）
+ *   按钮底色             白字对比度
+ *   主按钮   #0f766e       5.5 : 1
+ *   危险按钮 #b91c1c       6.5 : 1
+ *   警示标签 #b45309       5.0 : 1   （原 #d97706 仅 3.2 : 1，白字不达标）
+ */
 :root {
   --van-primary-color: #0f766e;
   --van-success-color: #15803d;
-  --van-warning-color: #d97706;
-  --van-danger-color: #dc2626;
+  --van-warning-color: #b45309;
+  --van-danger-color: #b91c1c;
   --van-background-2: #ffffff;
   --van-dialog-background: #ffffff;
   --van-popup-background: #ffffff;
-  --van-button-default-height: 50px;
-  --van-button-large-height: 54px;
-  --van-tabbar-height: 64px;
-  --van-nav-bar-height: 54px;
-  --van-font-size-sm: 0.9375rem;
-  --van-font-size-md: 1.0625rem;
-  --van-font-size-lg: 1.1875rem;
+  --van-text-color: #111827;
+  --van-text-color-2: #4b5563;
+  --van-text-color-3: #4b5563;
+  --van-button-default-height: 54px;
+  --van-button-large-height: 60px;
+  --van-button-small-height: 44px;
+  --van-tabbar-height: 70px;
+  --van-nav-bar-height: 56px;
+  --van-font-size-xs: 0.9375rem;
+  --van-font-size-sm: 1.0625rem;
+  --van-font-size-md: 1.25rem;
+  --van-font-size-lg: 1.375rem;
+  --van-line-height-sm: 1.5;
+  --van-line-height-md: 1.5;
+  --van-line-height-lg: 1.5;
+  --van-cell-line-height: 1.5;
+  --van-field-label-width: 5.2em;
+  --van-tabs-line-height: 52px;
+  --van-tab-font-size: var(--elder-scale-body);
 
   --elder-bg: #f6f8f7;
   --elder-surface: #ffffff;
   --elder-border: #dce3e0;
   --elder-text-primary: #111827;
-  --elder-text-secondary: #374151;
-  --elder-text-muted: #6b7280;
+  --elder-text-secondary: #1f2937;
+  --elder-text-muted: #4b5563;
   --elder-brand: #0f766e;
+  --elder-brand-text: #0f5f59;
   --elder-brand-soft: #ecfdf5;
   --elder-hero-gradient: linear-gradient(135deg, #0f766e, #115e59);
   --elder-urgent: #dc2626;
+  --elder-urgent-text: #b91c1c;
+  --elder-urgent-strong: #b91c1c;
+  --elder-urgent-gradient: linear-gradient(135deg, #b91c1c 0%, #991b1b 100%);
   --elder-urgent-soft: #fef2f2;
-  --elder-scale-small: 0.9375rem;
-  --elder-scale-body: 1.0625rem;
-  --elder-scale-title: 1.25rem;
-  --elder-scale-hero: 1.5rem;
+  --elder-touch-min: 56px;
+  --elder-scale-small: 1.0625rem;
+  --elder-scale-body: 1.25rem;
+  --elder-scale-title: 1.5rem;
+  --elder-scale-hero: 1.75rem;
 }
 
 *,
@@ -38,7 +76,7 @@
 }
 
 html {
-  scroll-padding-bottom: calc(4.5rem + env(safe-area-inset-bottom, 0px));
+  scroll-padding-bottom: calc(6rem + env(safe-area-inset-bottom, 0px));
 }
 
 body {
@@ -66,23 +104,46 @@ body {
   position: relative;
 }
 
-.mobile-viewport-frame.is-large-text {
-  --elder-scale-small: 1.0625rem;
-  --elder-scale-body: 1.25rem;
-  --elder-scale-title: 1.4375rem;
-  --elder-scale-hero: 1.6875rem;
-  --van-font-size-sm: 1.0625rem;
-  --van-font-size-md: 1.25rem;
-  --van-font-size-lg: 1.375rem;
-  --van-tabbar-height: 70px;
-}
-
-.mobile-viewport-frame.is-large-text .van-tabbar-item {
+/* 底部导航：文字跟随刻度放大，单行不换行 */
+.mobile-viewport-frame .van-tabbar-item {
   font-size: var(--elder-scale-small);
+  line-height: 1.25;
+  white-space: nowrap;
+  padding: 0 2px;
 }
 
-.mobile-viewport-frame.is-large-text .van-tabbar-item__icon {
-  font-size: 24px;
+.mobile-viewport-frame .van-tabbar-item__icon {
+  font-size: 26px;
+  margin-bottom: 4px;
+}
+
+/* 底部弹窗：高度不超过视口，内容可滚动 */
+.mobile-viewport-frame .van-popup--bottom,
+.van-popup--bottom {
+  max-height: 88dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.van-popup--bottom .sheet-title,
+.van-popup--bottom .popup-title {
+  padding-right: 2.2rem;
+}
+
+/* 对话框正文跟随正文刻度，长文本可滚动 */
+.van-dialog__message {
+  font-size: var(--elder-scale-body);
+  line-height: 1.6;
+  max-height: 60dvh;
+}
+
+.van-dialog__header {
+  font-size: var(--elder-scale-title);
+}
+
+/* 表单字段：label 宽度随字号（em）缩放，过长时允许换行而非溢出 */
+.van-field__label {
+  word-break: keep-all;
 }
 
 .elder-card {
@@ -124,10 +185,10 @@ body {
   color: var(--elder-brand);
 }
 
-/* 适老化最小触控尺寸 */
+/* 适老化最小触控尺寸：老年端固定 56px，家属端在 family-theme.css 中覆写为 48px */
 .touch-target {
-  min-block-size: 48px;
-  min-inline-size: 48px;
+  min-block-size: var(--elder-touch-min);
+  min-inline-size: var(--elder-touch-min);
 }
 
 .van-dialog {

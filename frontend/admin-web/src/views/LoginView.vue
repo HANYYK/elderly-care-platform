@@ -3,6 +3,8 @@ import { reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
 import { Lock, User } from '@element-plus/icons-vue';
+import { resolveSafeRedirect } from '@shared/index';
+import { resolveDefaultAdminRoute } from '@/router';
 import { useAuthStore } from '@/stores/auth';
 
 const route = useRoute();
@@ -31,7 +33,10 @@ async function handleSubmit() {
       password: form.password,
     });
     ElMessage.success('登录成功');
-    const redirect = (route.query.redirect as string) || '/dashboard';
+    const redirect = resolveSafeRedirect(
+      route.query.redirect,
+      resolveDefaultAdminRoute(authStore),
+    );
     await router.replace(redirect);
   } catch (err) {
     const msg = err instanceof Error ? err.message : '登录失败，请检查账号和密码';

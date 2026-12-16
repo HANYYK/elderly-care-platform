@@ -10,7 +10,7 @@ const props = withDefaults(
     emptyText?: string;
     stripe?: boolean;
     border?: boolean;
-    rowClassName?: string | ((data: { row: any; rowIndex: number }) => string);
+    rowClassName?: string | ((data: { row: Record<string, unknown>; rowIndex: number }) => string);
     showPagination?: boolean;
   }>(),
   {
@@ -31,10 +31,12 @@ const emit = defineEmits<{
 }>();
 
 function handleCurrentChange(val: number) {
+  if (val === props.pageNum) return;
   emit('update:pageNum', val);
 }
 
 function handleSizeChange(val: number) {
+  if (val === props.pageSize) return;
   emit('update:pageSize', val);
 }
 </script>

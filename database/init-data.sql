@@ -14,6 +14,7 @@ SET FOREIGN_KEY_CHECKS = 0;
 -- -----------------------------------------------------------------------------
 -- 清空旧演示数据（保证脚本可重复执行）
 -- -----------------------------------------------------------------------------
+TRUNCATE TABLE `sys_file_upload`;
 TRUNCATE TABLE `sys_operation_log`;
 TRUNCATE TABLE `sys_notification`;
 TRUNCATE TABLE `emergency_event`;
@@ -311,7 +312,7 @@ VALUES
 INSERT INTO `emergency_event`
 (`id`, `event_no`, `community_id`, `elder_id`, `reporter_user_id`, `event_type`, `severity_level`, `location_text`, `description`, `event_status`, `handler_user_id`, `handled_at`, `handle_result`, `resolved_at`)
 VALUES
-(1, 'EMG202612070001', 1, 3, 2, 'FALL',       'HIGH',   '阳光花园5号楼304室客厅', '老人起身时轻微滑倒求助（已社区值班排查）', 'RESOLVED', 2,    '2026-12-07 15:10:00', '社区工作人员5分钟内上门核查，老人无外伤，已联系家属并加装防滑垫后结案', '2026-12-07 15:40:00'),
+(1, 'EMG202612070001', 1, 3, 4, 'FALL',       'HIGH',   '阳光花园5号楼304室客厅', '老人起身时轻微滑倒求助（已社区值班排查）', 'RESOLVED', 2,    '2026-12-07 15:10:00', '社区工作人员5分钟内上门核查，老人无外伤，已联系家属并加装防滑垫后结案', '2026-12-07 15:40:00'),
 (2, 'EMG202612080001', 1, 1, 4, 'DISCOMFORT', 'MEDIUM', '阳光花园1号楼101室卧室', '老人自述清晨轻微头晕，请求社区人员上门探访协助联系家属', 'REPORTED', NULL, NULL, NULL, NULL);
 
 -- -----------------------------------------------------------------------------
@@ -331,7 +332,7 @@ INSERT INTO `sys_operation_log`
 (`id`, `user_id`, `username`, `module`, `action`, `request_method`, `request_uri`, `client_ip`, `cost_ms`, `success`, `error_message`)
 VALUES
 (1, 1, 'admin',   'auth',  '管理员登录系统',           'POST', '/api/v1/auth/login',            '127.0.0.1', 38, 1, NULL),
-(2, 2, 'staff01', 'order', '审核通过订单 ORD202612080002', 'POST', '/api/v1/orders/3/review',       '127.0.0.1', 26, 1, NULL),
+(2, 2, 'staff01', 'order', '审核通过订单 ORD202612080002', 'PUT',  '/api/v1/orders/3/review',       '127.0.0.1', 26, 1, NULL),
 (3, 2, 'staff01', 'order', '辅助派单订单 ORD202612080002', 'POST', '/api/v1/orders/3/dispatch',     '127.0.0.1', 42, 1, NULL);
 
 SET FOREIGN_KEY_CHECKS = 1;

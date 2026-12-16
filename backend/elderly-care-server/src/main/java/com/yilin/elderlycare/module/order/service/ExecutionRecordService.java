@@ -5,6 +5,7 @@ import com.yilin.elderlycare.common.api.ResultCode;
 import com.yilin.elderlycare.common.constant.OrderStatus;
 import com.yilin.elderlycare.common.constant.RoleCode;
 import com.yilin.elderlycare.common.exception.BusinessException;
+import com.yilin.elderlycare.common.security.SecurityScopeUtils;
 import com.yilin.elderlycare.module.elder.entity.ElderProfile;
 import com.yilin.elderlycare.module.elder.entity.FamilyRelation;
 import com.yilin.elderlycare.module.elder.mapper.ElderProfileMapper;
@@ -83,12 +84,12 @@ public class ExecutionRecordService {
         if (order == null) {
             throw new BusinessException(ResultCode.NOT_FOUND, "服务订单不存在");
         }
+        OrderDispatch acceptedDispatch = findLatestAcceptedOrAssignedDispatch(orderId);
+        checkExecutorPermission(order, acceptedDispatch != null ? acceptedDispatch.getStaffId() : null, loginUser);
+
         if (!OrderStatus.ACCEPTED.name().equals(order.getOrderStatus())) {
             throw new BusinessException(ResultCode.CONFLICT, "订单未接单，无法出发");
         }
-
-        OrderDispatch acceptedDispatch = findAcceptedDispatch(orderId);
-        checkExecutorPermission(order, acceptedDispatch.getStaffId(), loginUser);
 
         BigDecimal lng = request != null ? request.getLng() : null;
         BigDecimal lat = request != null ? request.getLat() : null;
@@ -119,6 +120,9 @@ public class ExecutionRecordService {
             throw new BusinessException(ResultCode.NOT_FOUND, "服务订单不存在");
         }
 
+        OrderDispatch acceptedDispatch = findLatestAcceptedOrAssignedDispatch(orderId);
+        checkExecutorPermission(order, acceptedDispatch != null ? acceptedDispatch.getStaffId() : null, loginUser);
+
         ServiceExecutionRecord existingRecord = executionRecordMapper.selectOne(
                 new LambdaQueryWrapper<ServiceExecutionRecord>()
                         .eq(ServiceExecutionRecord::getOrderId, orderId)
@@ -131,14 +135,12 @@ public class ExecutionRecordService {
             throw new BusinessException(ResultCode.CONFLICT, "订单未接单，不能签到");
         }
 
-        OrderDispatch acceptedDispatch = findAcceptedDispatch(orderId);
-        checkExecutorPermission(order, acceptedDispatch.getStaffId(), loginUser);
-
         // 校验服务签到凭证：照片必填，经纬度可选但须在合法范围内（不做地理围栏比对）
         if (request == null || !StringUtils.hasText(request.getCheckInPhotoKey())) {
             throw new BusinessException(ResultCode.BAD_REQUEST, "请上传签到照片");
         }
-        String normalizedPhotoKey = fileStorageService.requireExistingFileKey(request.getCheckInPhotoKey());
+        String normalizedPhotoKey = fileStorageService.requireExistingFileKey(
+                request.getCheckInPhotoKey(), loginUser.getUserId());
         validateCoordinates(request.getLng(), request.getLat());
 
         LocalDateTime now = LocalDateTime.now();
@@ -157,8 +159,8 @@ public class ExecutionRecordService {
             throw new BusinessException(ResultCode.CONFLICT, "该订单已签到");
         }
 
-        // 同步回填 sys_file_upload.biz_id，持久化文件与订单归属绑定
-        fileStorageService.bindFileToOrder(normalizedPhotoKey, orderId);
+        // 同步原子回填 sys_file_upload.biz_id，持久化文件与订单单次归属绑定
+        fileStorageService.bindFileToOrder(normalizedPhotoKey, orderId, loginUser.getUserId());
 
         order.setOrderStatus(OrderStatus.IN_SERVICE.name());
         int updated = serviceOrderMapper.updateById(order);
@@ -180,22 +182,27 @@ public class ExecutionRecordService {
         if (order == null) {
             throw new BusinessException(ResultCode.NOT_FOUND, "服务订单不存在");
         }
-        if (!OrderStatus.IN_SERVICE.name().equals(order.getOrderStatus())) {
-            throw new BusinessException(ResultCode.CONFLICT, "当前订单未处于服务执行中，不能提交完工");
-        }
 
         ServiceExecutionRecord record = executionRecordMapper.selectOne(
                 new LambdaQueryWrapper<ServiceExecutionRecord>()
                         .eq(ServiceExecutionRecord::getOrderId, orderId)
                         .last("LIMIT 1"));
+        Long assignedStaffId = record != null ? record.getStaffId() : null;
+        if (assignedStaffId == null) {
+            OrderDispatch latestDispatch = findLatestAcceptedOrAssignedDispatch(orderId);
+            assignedStaffId = latestDispatch != null ? latestDispatch.getStaffId() : null;
+        }
+        checkExecutorPermission(order, assignedStaffId, loginUser);
+
+        if (!OrderStatus.IN_SERVICE.name().equals(order.getOrderStatus())) {
+            throw new BusinessException(ResultCode.CONFLICT, "当前订单未处于服务执行中，不能提交完工");
+        }
         if (record == null) {
             throw new BusinessException(ResultCode.CONFLICT, "该订单尚未完成上门签到");
         }
         if (!"IN_PROGRESS".equals(record.getExecStatus())) {
             throw new BusinessException(ResultCode.CONFLICT, "该订单已提交完工，请勿重复提交");
         }
-
-        checkExecutorPermission(order, record.getStaffId(), loginUser);
 
         record.setCheckOutTime(LocalDateTime.now());
         record.setServiceSummary(request.getServiceSummary().trim());
@@ -226,17 +233,21 @@ public class ExecutionRecordService {
         return record != null ? toVO(record) : null;
     }
 
-    private OrderDispatch findAcceptedDispatch(Long orderId) {
+    private OrderDispatch findLatestAcceptedOrAssignedDispatch(Long orderId) {
         OrderDispatch acceptedDispatch = orderDispatchMapper.selectOne(
                 new LambdaQueryWrapper<OrderDispatch>()
                         .eq(OrderDispatch::getOrderId, orderId)
                         .eq(OrderDispatch::getDispatchStatus, "ACCEPTED")
                         .orderByDesc(OrderDispatch::getId)
                         .last("LIMIT 1"));
-        if (acceptedDispatch == null) {
-            throw new BusinessException(ResultCode.CONFLICT, "未找到已确认接单的派单记录");
+        if (acceptedDispatch != null) {
+            return acceptedDispatch;
         }
-        return acceptedDispatch;
+        return orderDispatchMapper.selectOne(
+                new LambdaQueryWrapper<OrderDispatch>()
+                        .eq(OrderDispatch::getOrderId, orderId)
+                        .orderByDesc(OrderDispatch::getId)
+                        .last("LIMIT 1"));
     }
 
     private DepartResultVO buildDepartResult(ServiceOrder order) {
@@ -307,7 +318,18 @@ public class ExecutionRecordService {
                 new LambdaQueryWrapper<ServiceStaff>()
                         .eq(ServiceStaff::getUserId, loginUser.getUserId())
                         .last("LIMIT 1"));
-        if (operatorStaff == null || !Objects.equals(operatorStaff.getId(), assignedStaffId)) {
+        if (operatorStaff == null) {
+            throw new BusinessException(ResultCode.FORBIDDEN, "当前服务人员未绑定档案，无权执行订单");
+        }
+        if (assignedStaffId == null) {
+            // 同社区已绑档服务人员访问尚未派单的订单，交由后续状态校验返回 409
+            if (OrderStatus.PENDING_REVIEW.name().equals(order.getOrderStatus())
+                    || OrderStatus.PENDING_DISPATCH.name().equals(order.getOrderStatus())) {
+                return;
+            }
+            throw new BusinessException(ResultCode.FORBIDDEN, "只有该订单被派单的服务人员可执行签到或完工提交");
+        }
+        if (!Objects.equals(operatorStaff.getId(), assignedStaffId)) {
             throw new BusinessException(ResultCode.FORBIDDEN, "只有该订单被派单的服务人员可执行签到或完工提交");
         }
     }
@@ -359,9 +381,7 @@ public class ExecutionRecordService {
         }
         if (hasRole(loginUser, RoleCode.FAMILY)) {
             List<Long> boundElderIds = serviceOrderMapper.selectApprovedElderIdsByFamilyUserId(loginUser.getUserId());
-            boolean allowed = Objects.equals(order.getRequesterUserId(), loginUser.getUserId())
-                    || boundElderIds.contains(order.getElderId());
-            if (!allowed) {
+            if (!boundElderIds.contains(order.getElderId())) {
                 throw new BusinessException(ResultCode.FORBIDDEN, "无权查看未绑定老人的执行记录");
             }
             return;
@@ -420,10 +440,10 @@ public class ExecutionRecordService {
     }
 
     private boolean isAdmin(LoginUser loginUser) {
-        return hasRole(loginUser, RoleCode.ADMIN);
+        return SecurityScopeUtils.isAdmin(loginUser);
     }
 
     private boolean hasRole(LoginUser loginUser, String roleCode) {
-        return loginUser != null && loginUser.getRoles() != null && loginUser.getRoles().contains(roleCode);
+        return SecurityScopeUtils.hasRole(loginUser, roleCode);
     }
 }

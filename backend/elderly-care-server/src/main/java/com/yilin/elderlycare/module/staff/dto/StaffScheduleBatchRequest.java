@@ -4,6 +4,7 @@ import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import lombok.Data;
 
 import java.time.LocalDate;
@@ -16,6 +17,7 @@ import java.util.List;
 public class StaffScheduleBatchRequest {
 
     @NotEmpty(message = "请至少选择一名服务人员")
+    @Size(max = 100, message = "单次批量排班最多选择 100 名服务人员")
     private List<Long> staffIds;
 
     @NotNull(message = "开始日期不能为空")

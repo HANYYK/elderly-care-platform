@@ -5,6 +5,7 @@ import com.yilin.elderlycare.common.api.ResultCode;
 import com.yilin.elderlycare.common.constant.OrderStatus;
 import com.yilin.elderlycare.common.constant.RoleCode;
 import com.yilin.elderlycare.common.exception.BusinessException;
+import com.yilin.elderlycare.common.security.SchedulerOnly;
 import com.yilin.elderlycare.module.order.dto.RecommendStaffVO;
 import com.yilin.elderlycare.module.order.entity.ServiceOrder;
 import com.yilin.elderlycare.module.order.mapper.ServiceOrderMapper;
@@ -66,6 +67,7 @@ public class StaffRecommendService {
     private final StaffScheduleMapper staffScheduleMapper;
     private final CommunityInfoMapper communityInfoMapper;
 
+    @SchedulerOnly
     public List<RecommendStaffVO> recommendTopStaff(Long orderId, LoginUser loginUser) {
         ServiceOrder order = serviceOrderMapper.selectById(orderId);
         if (order == null) {
@@ -82,11 +84,66 @@ public class StaffRecommendService {
     }
 
     public BigDecimal findScoreForStaff(ServiceOrder order, Long staffId) {
-        return computeCandidates(order).stream()
-                .filter(c -> Objects.equals(c.getStaffId(), staffId))
-                .map(RecommendStaffVO::getRecommendScore)
-                .findFirst()
-                .orElse(BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP));
+        if (order == null || staffId == null) {
+            return BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+        }
+        ServiceStaff staff = serviceStaffMapper.selectById(staffId);
+        if (staff == null
+                || !"ACTIVE".equals(staff.getServiceStatus())
+                || !Objects.equals(staff.getCommunityId(), order.getCommunityId())) {
+            return BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+        }
+        ServiceItem item = serviceItemMapper.selectById(order.getServiceItemId());
+        if (item == null) {
+            return BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+        }
+        if (StringUtils.hasText(item.getRequiredSkillCode())) {
+            ServiceSkill requiredSkill = serviceSkillMapper.selectOne(
+                    new LambdaQueryWrapper<ServiceSkill>()
+                            .eq(ServiceSkill::getSkillCode, item.getRequiredSkillCode().trim())
+                            .eq(ServiceSkill::getStatus, 1)
+                            .last("LIMIT 1"));
+            if (requiredSkill == null) {
+                return BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+            }
+            long relCount = staffSkillRelMapper.selectCount(
+                    new LambdaQueryWrapper<StaffSkillRel>()
+                            .eq(StaffSkillRel::getStaffId, staffId)
+                            .eq(StaffSkillRel::getSkillId, requiredSkill.getId()));
+            if (relCount <= 0) {
+                return BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+            }
+        }
+        StaffSchedule slotSched = staffScheduleMapper.selectOne(
+                new LambdaQueryWrapper<StaffSchedule>()
+                        .eq(StaffSchedule::getStaffId, staffId)
+                        .eq(StaffSchedule::getWorkDate, order.getAppointmentDate())
+                        .eq(StaffSchedule::getShiftSlot, order.getAppointmentSlot())
+                        .eq(StaffSchedule::getScheduleStatus, "AVAILABLE")
+                        .apply("booked_orders < max_orders")
+                        .last("LIMIT 1"));
+        if (slotSched == null) {
+            return BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+        }
+        int todayCount = 0;
+        for (StaffSchedule sched : staffScheduleMapper.selectList(
+                new LambdaQueryWrapper<StaffSchedule>()
+                        .eq(StaffSchedule::getStaffId, staffId)
+                        .eq(StaffSchedule::getWorkDate, order.getAppointmentDate()))) {
+            todayCount += sched.getBookedOrders() != null ? sched.getBookedOrders() : 0;
+        }
+        BigDecimal avgRating = staff.getAvgRating() != null ? staff.getAvgRating() : new BigDecimal("5.00");
+        BigDecimal qualityScore = avgRating.divide(FIVE, 6, RoundingMode.HALF_UP)
+                .multiply(TEN)
+                .setScale(2, RoundingMode.HALF_UP);
+        BigDecimal loadScore = todayCount == 0 ? new BigDecimal("5.00")
+                : (todayCount == 1 ? new BigDecimal("3.00") : new BigDecimal("1.00"));
+        return WEIGHT_SKILL
+                .add(WEIGHT_COMMUNITY)
+                .add(WEIGHT_SCHEDULE)
+                .add(qualityScore)
+                .add(loadScore)
+                .setScale(2, RoundingMode.HALF_UP);
     }
 
     public List<RecommendStaffVO> computeCandidates(ServiceOrder order) {

@@ -91,6 +91,11 @@ public class ServiceSkillService {
             }
         }
 
+        if (Integer.valueOf(0).equals(request.getStatus())
+                && serviceSkillMapper.countServiceItemRefsBySkillCode(existing.getSkillCode()) > 0) {
+            throw new BusinessException(ResultCode.CONFLICT, "该技能已被服务项目引用，无法停用");
+        }
+
         existing.setSkillName(request.getSkillName().trim());
         existing.setDescription(StringUtils.hasText(request.getDescription()) ? request.getDescription().trim() : null);
         existing.setStatus(request.getStatus());

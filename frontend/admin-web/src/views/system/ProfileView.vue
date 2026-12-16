@@ -9,7 +9,6 @@ import PageContainer from '@/components/PageContainer.vue';
 
 const PASSWORD_STRENGTH_RE = /^(?=.*[A-Za-z])(?=.*\d)\S{8,32}$/;
 const PHONE_RE = /^1[3-9]\d{9}$/;
-const INITIAL_PASSWORD = 'Yilin@2026';
 
 const router = useRouter();
 const authStore = useAuthStore();
@@ -82,10 +81,6 @@ const passwordRules: FormRules = {
         }
         if (value === passwordForm.oldPassword) {
           callback(new Error('新密码不能与原密码相同'));
-          return;
-        }
-        if (value === INITIAL_PASSWORD) {
-          callback(new Error('新密码不能与系统初始口令相同'));
           return;
         }
         callback();

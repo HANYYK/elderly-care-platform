@@ -1,6 +1,5 @@
 import type {
   ConfirmOrderRequest,
-  DispatchRejectRequest,
   DispatchRequest,
   DispatchResultVO,
   EvaluationVO,
@@ -11,7 +10,6 @@ import type {
   PageResult,
   RecommendStaffVO,
   ReviewRequest,
-  SubmitExecutionRequest,
 } from '@shared/index';
 import { http } from './http';
 
@@ -35,24 +33,8 @@ export function dispatchOrderApi(id: number, data: DispatchRequest) {
   return http.post<DispatchResultVO>(`/orders/${id}/dispatch`, data);
 }
 
-export function acceptDispatchApi(id: number) {
-  return http.post<void>(`/orders/${id}/dispatch/accept`);
-}
-
-export function rejectDispatchApi(id: number, data: DispatchRejectRequest) {
-  return http.post<void>(`/orders/${id}/dispatch/reject`, data);
-}
-
 export function getOrderExecutionApi(orderId: number) {
   return http.get<ExecutionRecordVO | null>(`/orders/${orderId}/execution`);
-}
-
-export function checkInOrderApi(orderId: number, remark?: string) {
-  return http.post<ExecutionRecordVO>(`/orders/${orderId}/execution/check-in`, remark ? { remark } : {});
-}
-
-export function submitOrderExecutionApi(orderId: number, data: SubmitExecutionRequest) {
-  return http.post<ExecutionRecordVO>(`/orders/${orderId}/execution/submit`, data);
 }
 
 export function confirmOrderApi(id: number, data?: ConfirmOrderRequest) {

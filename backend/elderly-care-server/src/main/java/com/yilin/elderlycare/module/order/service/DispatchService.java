@@ -5,6 +5,8 @@ import com.yilin.elderlycare.common.api.ResultCode;
 import com.yilin.elderlycare.common.constant.OrderStatus;
 import com.yilin.elderlycare.common.constant.RoleCode;
 import com.yilin.elderlycare.common.exception.BusinessException;
+import com.yilin.elderlycare.common.security.SchedulerOnly;
+import com.yilin.elderlycare.common.security.SecurityScopeUtils;
 import com.yilin.elderlycare.common.security.StaffIdentityGuard;
 import com.yilin.elderlycare.module.order.dto.DispatchRejectRequest;
 import com.yilin.elderlycare.module.order.dto.DispatchRequest;
@@ -50,6 +52,7 @@ public class DispatchService {
     private final StaffRecommendService staffRecommendService;
     private final StaffIdentityGuard staffIdentityGuard;
 
+    @SchedulerOnly
     @Transactional(rollbackFor = Exception.class)
     public DispatchResultVO dispatchOrder(Long orderId, DispatchRequest request, LoginUser loginUser) {
         staffIdentityGuard.assertSchedulerOnly(loginUser);
@@ -128,12 +131,14 @@ public class DispatchService {
         }
         checkWorkerCommunityScope(order, loginUser, "无权操作其他社区派单");
 
-        if (!OrderStatus.DISPATCHED.name().equals(order.getOrderStatus())) {
+        OrderDispatch dispatch = findLatestDispatchForAuth(orderId);
+        checkWorkerIdentityIfBound(dispatch, loginUser);
+
+        if (!OrderStatus.DISPATCHED.name().equals(order.getOrderStatus())
+                || dispatch == null
+                || !"PENDING_ACCEPT".equals(dispatch.getDispatchStatus())) {
             throw new BusinessException(ResultCode.CONFLICT, "当前订单状态不允许接单");
         }
-
-        OrderDispatch dispatch = findPendingAcceptDispatch(orderId);
-        checkWorkerIdentityIfBound(dispatch, loginUser);
 
         dispatch.setDispatchStatus("ACCEPTED");
         dispatch.setRespondedAt(LocalDateTime.now());
@@ -154,12 +159,14 @@ public class DispatchService {
         }
         checkWorkerCommunityScope(order, loginUser, "无权操作其他社区派单");
 
-        if (!OrderStatus.DISPATCHED.name().equals(order.getOrderStatus())) {
+        OrderDispatch dispatch = findLatestDispatchForAuth(orderId);
+        checkWorkerIdentityIfBound(dispatch, loginUser);
+
+        if (!OrderStatus.DISPATCHED.name().equals(order.getOrderStatus())
+                || dispatch == null
+                || !"PENDING_ACCEPT".equals(dispatch.getDispatchStatus())) {
             throw new BusinessException(ResultCode.CONFLICT, "当前订单状态不允许拒单");
         }
-
-        OrderDispatch dispatch = findPendingAcceptDispatch(orderId);
-        checkWorkerIdentityIfBound(dispatch, loginUser);
 
         dispatch.setDispatchStatus("REJECTED");
         dispatch.setRespondedAt(LocalDateTime.now());
@@ -179,17 +186,21 @@ public class DispatchService {
         }
     }
 
-    private OrderDispatch findPendingAcceptDispatch(Long orderId) {
-        OrderDispatch dispatch = orderDispatchMapper.selectOne(
+    private OrderDispatch findLatestDispatchForAuth(Long orderId) {
+        OrderDispatch pending = orderDispatchMapper.selectOne(
                 new LambdaQueryWrapper<OrderDispatch>()
                         .eq(OrderDispatch::getOrderId, orderId)
                         .eq(OrderDispatch::getDispatchStatus, "PENDING_ACCEPT")
                         .orderByDesc(OrderDispatch::getId)
                         .last("LIMIT 1"));
-        if (dispatch == null) {
-            throw new BusinessException(ResultCode.CONFLICT, "未找到待响应的派单记录");
+        if (pending != null) {
+            return pending;
         }
-        return dispatch;
+        return orderDispatchMapper.selectOne(
+                new LambdaQueryWrapper<OrderDispatch>()
+                        .eq(OrderDispatch::getOrderId, orderId)
+                        .orderByDesc(OrderDispatch::getId)
+                        .last("LIMIT 1"));
     }
 
     private void checkWorkerIdentityIfBound(OrderDispatch dispatch, LoginUser loginUser) {
@@ -201,7 +212,7 @@ public class DispatchService {
                 new LambdaQueryWrapper<ServiceStaff>()
                         .eq(ServiceStaff::getUserId, loginUser.getUserId())
                         .last("LIMIT 1"));
-        if (operatorStaff == null || !Objects.equals(operatorStaff.getId(), dispatch.getStaffId())) {
+        if (operatorStaff == null || (dispatch != null && !Objects.equals(operatorStaff.getId(), dispatch.getStaffId()))) {
             throw new BusinessException(ResultCode.FORBIDDEN, "无权响应指派给其他服务人员的派单");
         }
     }

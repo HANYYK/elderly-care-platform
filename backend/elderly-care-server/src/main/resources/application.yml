@@ -1,5 +1,6 @@
 server:
   port: ${SERVER_PORT:8080}
+  forward-headers-strategy: none
 
 spring:
   application:
@@ -65,3 +66,7 @@ app:
   security:
     # 是否隔离上门服务人员与社区社工的调度/建档写权限（默认开启，置 false 可快速回退）
     segregate-worker-permissions: ${APP_SECURITY_SEGREGATE_WORKER_PERMISSIONS:true}
+    login-rate-limit:
+      enabled: ${APP_LOGIN_RATE_LIMIT_ENABLED:true}
+      max-attempts: 5
+      lock-minutes: 15

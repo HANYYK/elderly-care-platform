@@ -81,4 +81,16 @@ public interface ServiceItemMapper extends BaseMapper<ServiceItem> {
               AND order_status IN ('PENDING_REVIEW', 'PENDING_DISPATCH')
             """)
     long countPendingOrdersByItemId(@Param("itemId") Long itemId);
+
+    /**
+     * 统计服务项目当前关联的未终结订单数（删除前校验）
+     */
+    @Select("""
+            SELECT COUNT(*)
+            FROM service_order
+            WHERE service_item_id = #{itemId}
+              AND deleted = 0
+              AND order_status NOT IN ('COMPLETED', 'EVALUATED', 'CANCELLED', 'REVIEW_REJECTED')
+            """)
+    long countActiveOrdersByItemId(@Param("itemId") Long itemId);
 }

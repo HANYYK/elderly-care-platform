@@ -37,8 +37,8 @@ public class AuthController {
     @Operation(summary = "用户登录")
     @OperationLog(module = "认证模块", action = "用户登录")
     @PostMapping("/login")
-    public Result<LoginResponse> login(@Valid @RequestBody LoginRequest request) {
-        return Result.success("登录成功", authService.login(request));
+    public Result<LoginResponse> login(@Valid @RequestBody LoginRequest request, HttpServletRequest httpRequest) {
+        return Result.success("登录成功", authService.login(request, httpRequest.getRemoteAddr()));
     }
 
     @Operation(summary = "用户退出")

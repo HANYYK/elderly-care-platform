@@ -103,6 +103,36 @@ public interface StaffScheduleMapper extends BaseMapper<StaffSchedule> {
     int decrementBookedOrdersAtomically(@Param("scheduleId") Long scheduleId);
 
     /**
+     * 原子条件软删除空闲排班（防止与并发派单占单产生 TOCTOU 竞态）
+     */
+    @Update("""
+            UPDATE staff_schedule
+            SET deleted = 1,
+                version = version + 1,
+                update_time = NOW()
+            WHERE id = #{id}
+              AND deleted = 0
+              AND booked_orders = 0
+              AND version = #{version}
+            """)
+    int softDeleteIfIdleAtomically(@Param("id") Long id, @Param("version") Integer version);
+
+    /**
+     * 跨社区调岗时同步更新人员未过期排班的所属社区ID
+     */
+    @Update("""
+            UPDATE staff_schedule
+            SET community_id = #{communityId},
+                update_time = NOW()
+            WHERE staff_id = #{staffId}
+              AND work_date >= #{today}
+              AND deleted = 0
+            """)
+    int updateFutureSchedulesCommunity(@Param("staffId") Long staffId,
+                                       @Param("communityId") Long communityId,
+                                       @Param("today") LocalDate today);
+
+    /**
      * 按社区分批关闭过期且无占单的空闲排班（单次上限 limit 条，默认 500）
      */
     @Update("""

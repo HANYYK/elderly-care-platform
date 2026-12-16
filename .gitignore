@@ -38,3 +38,8 @@ output/
 template.doc
 template.txt
 *.tmp
+
+# 毕业设计任务书文档（不上传至远程仓库）
+/*.doc
+/*.docx
+/任务书_*.md

@@ -10,6 +10,9 @@ import {
   type RoleVO,
 } from '@shared/index';
 import { assignRolePermissionsApi, listPermissionsApi, listRolesApi } from '@/api/system';
+import { useAuthStore } from '@/stores/auth';
+
+const authStore = useAuthStore();
 
 interface PermTreeNode extends PermissionVO {
   children: PermTreeNode[];
@@ -244,9 +247,14 @@ async function savePermissions() {
   saving.value = true;
   try {
     await assignRolePermissionsApi(activeRole.value.id, checkedKeys);
+    if (authStore.roles.includes(activeRole.value.roleCode)) {
+      await authStore.fetchCurrentUser();
+    }
     ElMessage.success(`已更新「${activeRole.value.roleName}」权限配置`);
     drawerVisible.value = false;
     await loadData();
+  } catch {
+    // 统一由 http 拦截器提示
   } finally {
     saving.value = false;
   }

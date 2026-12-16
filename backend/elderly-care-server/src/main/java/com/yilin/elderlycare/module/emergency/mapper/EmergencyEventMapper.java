@@ -8,6 +8,7 @@ import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.Update;
 
 import java.time.LocalDateTime;
 
@@ -84,4 +85,39 @@ public interface EmergencyEventMapper extends BaseMapper<EmergencyEvent> {
                                                       @Param("title") String title,
                                                       @Param("content") String content,
                                                       @Param("bizId") Long bizId);
+
+    /**
+     * 原子条件受理紧急事件（仅 REPORTED 状态可流转至 PROCESSING，防止并发受理覆盖）
+     */
+    @Update("""
+            UPDATE emergency_event
+            SET event_status = 'PROCESSING',
+                handler_user_id = #{handlerUserId},
+                handled_at = #{handledAt},
+                update_time = NOW()
+            WHERE id = #{id}
+              AND event_status = 'REPORTED'
+              AND deleted = 0
+            """)
+    int handleEmergencyAtomically(@Param("id") Long id,
+                                  @Param("handlerUserId") Long handlerUserId,
+                                  @Param("handledAt") LocalDateTime handledAt);
+
+    /**
+     * 原子条件结案紧急事件（仅 PROCESSING 状态可结案，防止并发结案覆盖）
+     */
+    @Update("""
+            UPDATE emergency_event
+            SET event_status = #{resultStatus},
+                handle_result = #{handleResult},
+                resolved_at = #{resolvedAt},
+                update_time = NOW()
+            WHERE id = #{id}
+              AND event_status = 'PROCESSING'
+              AND deleted = 0
+            """)
+    int resolveEmergencyAtomically(@Param("id") Long id,
+                                   @Param("resultStatus") String resultStatus,
+                                   @Param("handleResult") String handleResult,
+                                   @Param("resolvedAt") LocalDateTime resolvedAt);
 }

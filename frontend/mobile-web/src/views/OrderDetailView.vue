@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { showConfirmDialog, showFailToast, showImagePreview, showSuccessToast } from 'vant';
 import {
@@ -12,6 +12,7 @@ import {
   type OrderDetailVO,
 } from '@shared/index';
 import { fetchAuthorizedFileBlobUrl } from '@/api/file';
+import { useMobileAuthStore } from '@/stores/auth';
 import {
   cancelOrderApi,
   confirmOrderApi,
@@ -23,6 +24,8 @@ import {
 
 const route = useRoute();
 const router = useRouter();
+const authStore = useMobileAuthStore();
+const isFamilyPort = computed(() => authStore.isFamilyPort);
 
 const SCORE_TEXT_MAP: Record<number, string> = {
   5: '非常满意',
@@ -54,7 +57,13 @@ const evalForm = reactive({
   commentText: '',
 });
 
-const orderId = computed(() => Number(route.params.id));
+const orderId = computed(() => {
+  const num = Number(route.params.id);
+  return Number.isFinite(num) && num > 0 ? num : 0;
+});
+
+let photoFetchSeq = 0;
+let isUnmounted = false;
 
 const canCancel = computed(() => {
   const st = detail.value?.orderStatus;
@@ -128,8 +137,14 @@ function previewCheckInPhoto() {
   }
 }
 
+function openCancelDialog() {
+  cancelReason.value = '';
+  cancelDialogOpen.value = true;
+}
+
 async function fetchDetail() {
   if (!orderId.value) return;
+  const seq = ++photoFetchSeq;
   loading.value = true;
   try {
     const [detailRes, execRes, evalRes] = await Promise.all([
@@ -137,6 +152,7 @@ async function fetchDetail() {
       getOrderExecutionApi(orderId.value),
       getOrderEvaluationApi(orderId.value),
     ]);
+    if (isUnmounted || seq !== photoFetchSeq) return;
     detail.value = detailRes.data;
     execution.value = execRes.data;
     evaluation.value = evalRes.data;
@@ -144,11 +160,18 @@ async function fetchDetail() {
     const photoRef = execRes.data?.checkInPhotoUrl || execRes.data?.checkInPhotoKey;
     if (photoRef) {
       try {
-        checkInPhotoBlobUrl.value = await fetchAuthorizedFileBlobUrl(photoRef);
+        const objUrl = await fetchAuthorizedFileBlobUrl(photoRef);
+        if (isUnmounted || seq !== photoFetchSeq) {
+          URL.revokeObjectURL(objUrl);
+        } else {
+          checkInPhotoBlobUrl.value = objUrl;
+        }
       } catch {
         checkInPhotoBlobUrl.value = '';
       }
     }
+  } catch {
+    // 统一由拦截器提示
   } finally {
     loading.value = false;
   }
@@ -172,6 +195,8 @@ async function handleConfirmOrder() {
     await confirmOrderApi(detail.value.id);
     showSuccessToast('已确认服务完成');
     await fetchDetail();
+  } catch {
+    // 统一由拦截器提示
   } finally {
     confirmSubmitting.value = false;
   }
@@ -189,6 +214,8 @@ async function handleSubmitEvaluation() {
     });
     showSuccessToast('感谢评价，您的反馈对我们非常重要');
     await fetchDetail();
+  } catch {
+    // 统一由拦截器提示
   } finally {
     evalSubmitting.value = false;
   }
@@ -206,13 +233,23 @@ async function submitCancel() {
     showSuccessToast('订单已取消');
     cancelDialogOpen.value = false;
     await fetchDetail();
+  } catch {
+    // 统一由拦截器提示
   } finally {
     cancelSubmitting.value = false;
   }
 }
 
+watch(orderId, () => {
+  fetchDetail();
+});
+
 onMounted(fetchDetail);
-onBeforeUnmount(revokeCheckInPhoto);
+onBeforeUnmount(() => {
+  isUnmounted = true;
+  photoFetchSeq++;
+  revokeCheckInPhoto();
+});
 </script>
 
 <template>
@@ -354,7 +391,7 @@ onBeforeUnmount(revokeCheckInPhoto);
             :loading="confirmSubmitting"
             @click="handleConfirmOrder"
           >
-            确认完成
+            {{ isFamilyPort ? `为 ${detail.elderName} 确认完成` : '确认完成' }}
           </van-button>
         </section>
 
@@ -419,7 +456,7 @@ onBeforeUnmount(revokeCheckInPhoto);
             :loading="evalSubmitting"
             @click="handleSubmitEvaluation"
           >
-            提交评价
+            {{ isFamilyPort ? '代为提交评价' : '提交评价' }}
           </van-button>
         </section>
 
@@ -465,12 +502,12 @@ onBeforeUnmount(revokeCheckInPhoto);
             size="large"
             block
             round
-            @click="cancelDialogOpen = true"
+            @click="openCancelDialog"
           >
             取消此预约订单
           </van-button>
           <van-button plain type="primary" size="large" block round @click="router.push('/orders')">
-            返回我的订单
+            {{ isFamilyPort ? '返回服务记录' : '返回我的订单' }}
           </van-button>
         </div>
       </template>
@@ -546,8 +583,10 @@ onBeforeUnmount(revokeCheckInPhoto);
 
 .kv-row {
   display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
   justify-content: space-between;
-  gap: 0.75rem;
+  gap: 0.25rem 0.75rem;
   font-size: var(--elder-scale-body);
 }
 
@@ -567,8 +606,10 @@ onBeforeUnmount(revokeCheckInPhoto);
 }
 
 .kv-val {
+  min-width: 0;
   color: var(--elder-text-primary);
   text-align: right;
+  word-break: break-word;
 }
 
 .kv-val-left {
@@ -584,12 +625,12 @@ onBeforeUnmount(revokeCheckInPhoto);
 
 .kv-val.price {
   font-weight: 800;
-  color: var(--elder-brand);
+  color: var(--elder-brand-text);
 }
 
 .kv-val.danger,
 .kv-val-left.danger {
-  color: var(--elder-urgent);
+  color: var(--elder-urgent-text);
 }
 
 .bottom-actions {
@@ -778,9 +819,10 @@ onBeforeUnmount(revokeCheckInPhoto);
 
 .progress-head {
   display: flex;
-  align-items: center;
+  flex-wrap: wrap;
+  align-items: baseline;
   justify-content: space-between;
-  gap: 0.5rem;
+  gap: 0.25rem 0.5rem;
 }
 
 .progress-label {
@@ -795,7 +837,7 @@ onBeforeUnmount(revokeCheckInPhoto);
 .progress-extra {
   font-size: var(--elder-scale-small);
   font-weight: 600;
-  color: #0f766e;
+  color: var(--elder-brand-text);
   background: #f0fdfa;
   border: 1px solid #99f6e4;
   border-radius: 999px;

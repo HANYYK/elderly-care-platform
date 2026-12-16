@@ -2,6 +2,7 @@
 import { onMounted, reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { showConfirmDialog, showFailToast, showSuccessToast, type UploaderFileListItem } from 'vant';
+import { useMobileAuthStore } from '@/stores/auth';
 import {
   OrderStatus,
   OrderStatusLabelMap,
@@ -20,9 +21,11 @@ import {
 type StaffTaskTab = 'DISPATCHED' | 'IN_SERVICE' | 'PENDING_CONFIRM';
 
 const router = useRouter();
+const authStore = useMobileAuthStore();
 
 const activeTab = ref<StaffTaskTab>('DISPATCHED');
 const loading = ref(false);
+const acceptingOrderId = ref<number | null>(null);
 const taskList = ref<OrderVO[]>([]);
 
 // 拒单弹窗状态
@@ -81,6 +84,8 @@ async function fetchTasks() {
       });
       taskList.value = res.data.records;
     }
+  } catch {
+    // 统一由拦截器提示
   } finally {
     loading.value = false;
   }
@@ -99,6 +104,7 @@ function goDetail(orderId: number) {
 }
 
 async function handleAccept(order: OrderVO) {
+  if (acceptingOrderId.value === order.id) return;
   try {
     await showConfirmDialog({
       title: '确认接单',
@@ -109,10 +115,21 @@ async function handleAccept(order: OrderVO) {
   } catch {
     return;
   }
-  await acceptDispatchApi(order.id);
-  showSuccessToast('接单成功，请按约定时间上门签到');
-  activeTab.value = 'IN_SERVICE';
-  await fetchTasks();
+  acceptingOrderId.value = order.id;
+  try {
+    await acceptDispatchApi(order.id);
+    showSuccessToast('接单成功，请按约定时间上门签到');
+    activeTab.value = 'IN_SERVICE';
+    await fetchTasks();
+  } catch {
+    // 统一由拦截器提示
+  } finally {
+    acceptingOrderId.value = null;
+  }
+}
+
+function handlePhotoOversize() {
+  showFailToast('签到照片大小不能超过 5MB');
 }
 
 function openRejectPopup(order: OrderVO) {
@@ -134,6 +151,8 @@ async function confirmReject() {
     showSuccessToast('已拒单并退回社区重新派单');
     rejectPopupVisible.value = false;
     await fetchTasks();
+  } catch {
+    // 统一由拦截器提示
   } finally {
     rejectSubmitting.value = false;
   }
@@ -208,6 +227,8 @@ async function confirmCheckIn() {
     showSuccessToast('上门签到成功，已进入服务中');
     checkInPopupVisible.value = false;
     await fetchTasks();
+  } catch {
+    // 统一由拦截器提示
   } finally {
     checkInSubmitting.value = false;
   }
@@ -238,6 +259,8 @@ async function confirmSubmitExecution() {
     submitPopupVisible.value = false;
     activeTab.value = 'PENDING_CONFIRM';
     await fetchTasks();
+  } catch {
+    // 统一由拦截器提示
   } finally {
     submitSubmitting.value = false;
   }
@@ -251,9 +274,9 @@ onMounted(fetchTasks);
     <van-tabs
       v-model:active="activeTab"
       sticky
-      offset-top="54"
+      :offset-top="authStore.topbarOffset"
       color="#0f766e"
-      title-active-color="#0f766e"
+      title-active-color="#0f5f59"
       class="tasks-tabs"
       @change="fetchTasks"
     >
@@ -311,7 +334,13 @@ onMounted(fetchTasks);
           </div>
 
           <div class="card-actions">
-            <van-button plain round class="task-btn" @click="goDetail(item.id)">
+            <van-button
+              plain
+              round
+              class="task-btn"
+              :class="{ 'is-wide': item.orderStatus === OrderStatus.DISPATCHED }"
+              @click="goDetail(item.id)"
+            >
               查看详情
             </van-button>
 
@@ -319,7 +348,13 @@ onMounted(fetchTasks);
               <van-button plain type="danger" round class="task-btn" @click="openRejectPopup(item)">
                 拒单
               </van-button>
-              <van-button type="primary" round class="task-btn" @click="handleAccept(item)">
+              <van-button
+                type="primary"
+                round
+                class="task-btn"
+                :loading="acceptingOrderId === item.id"
+                @click="handleAccept(item)"
+              >
                 接单
               </van-button>
             </template>
@@ -390,9 +425,11 @@ onMounted(fetchTasks);
           <van-uploader
             v-model="uploaderFiles"
             :max-count="1"
+            :max-size="5 * 1024 * 1024"
             capture="environment"
             accept="image/jpeg,image/png,image/webp"
             :after-read="handlePhotoAfterRead"
+            @oversize="handlePhotoOversize"
             @delete="handlePhotoRemove"
           />
         </div>
@@ -405,7 +442,7 @@ onMounted(fetchTasks);
           <span v-else class="geo-text warn">
             未获取定位（仍可直接拍照完成签到）
           </span>
-          <van-button plain size="mini" round @click="requestCheckInLocation">重新定位</van-button>
+          <van-button plain size="small" round @click="requestCheckInLocation">重新定位</van-button>
         </div>
 
         <div class="sheet-actions">
@@ -549,18 +586,24 @@ onMounted(fetchTasks);
   font-weight: 700;
 }
 
+/* 操作区：两列等分；待接单时「查看详情」独占一行，拒单/接单并排，避免三按钮挤一行溢出 */
 .card-actions {
   display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.55rem;
   padding-top: 0.65rem;
   border-top: 1px dashed #e2e8f0;
 }
 
+.card-actions > .task-btn:only-child,
+.card-actions > .task-btn.is-wide {
+  grid-column: 1 / -1;
+}
+
 .task-btn {
   font-size: var(--elder-scale-body);
   font-weight: 600;
+  white-space: nowrap;
 }
 
 .sheet-wrap {

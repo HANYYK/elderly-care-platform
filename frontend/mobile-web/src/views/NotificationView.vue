@@ -27,6 +27,8 @@ async function loadData() {
     ]);
     unreadCount.value = Number(countRes.data ?? 0);
     list.value = listRes.data.records;
+  } catch {
+    // 统一由拦截器提示
   } finally {
     loading.value = false;
   }
@@ -39,17 +41,25 @@ async function handleSwitchFilter(onlyUnread: boolean) {
 
 async function handleReadItem(item: NotificationVO) {
   if (item.isRead === 1) return;
-  await markNotificationReadApi(item.id);
-  item.isRead = 1;
-  unreadCount.value = Math.max(0, unreadCount.value - 1);
-  showSuccessToast('已标记为已读');
+  try {
+    await markNotificationReadApi(item.id);
+    item.isRead = 1;
+    unreadCount.value = Math.max(0, unreadCount.value - 1);
+    showSuccessToast('已标记为已读');
+  } catch {
+    // 统一由拦截器提示
+  }
 }
 
 async function handleMarkAllRead() {
   if (unreadCount.value <= 0) return;
-  const res = await markAllNotificationsReadApi();
-  showSuccessToast(res.data > 0 ? `已将 ${res.data} 条消息标为已读` : '暂无未读消息');
-  await loadData();
+  try {
+    const res = await markAllNotificationsReadApi();
+    showSuccessToast(res.data > 0 ? `已将 ${res.data} 条消息标为已读` : '暂无未读消息');
+    await loadData();
+  } catch {
+    // 统一由拦截器提示
+  }
 }
 
 function tagType(type: string): 'danger' | 'warning' | 'primary' | 'default' {
@@ -167,9 +177,10 @@ onMounted(loadData);
 
 .toolbar-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 0.5rem;
+  gap: 0.35rem 0.5rem;
 }
 
 .toolbar-label {
@@ -182,7 +193,7 @@ onMounted(loadData);
   border: none;
   background: transparent;
   padding: 0 0.35rem;
-  color: var(--elder-brand);
+  color: var(--elder-brand-text);
   font-size: var(--elder-scale-small);
   font-weight: 600;
   cursor: pointer;
@@ -200,7 +211,8 @@ onMounted(loadData);
 }
 
 .filter-btn {
-  min-height: 48px;
+  min-height: var(--elder-touch-min);
+  padding: 0.45rem 0.35rem;
   border-radius: 12px;
   border: 2px solid #cbd5e1;
   background: #ffffff;
@@ -213,7 +225,7 @@ onMounted(loadData);
 .filter-btn.active {
   border-color: #0f766e;
   background-color: #f0fdfa;
-  color: #0f766e;
+  color: var(--elder-brand-text);
 }
 
 .empty-box {
@@ -249,11 +261,11 @@ onMounted(loadData);
 .msg-status {
   font-size: var(--elder-scale-small);
   font-weight: 600;
-  color: #64748b;
+  color: var(--elder-text-muted);
 }
 
 .msg-status.status-unread {
-  color: #dc2626;
+  color: var(--elder-urgent-text);
 }
 
 .msg-title {
@@ -272,14 +284,15 @@ onMounted(loadData);
 
 .msg-foot {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 0.75rem;
+  gap: 0.45rem 0.75rem;
   margin-top: 0.2rem;
 }
 
 .msg-time {
   font-size: var(--elder-scale-small);
-  color: #64748b;
+  color: var(--elder-text-muted);
 }
 </style>

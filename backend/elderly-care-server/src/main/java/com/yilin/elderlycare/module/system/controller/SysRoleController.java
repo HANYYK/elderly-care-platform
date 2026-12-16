@@ -7,11 +7,13 @@ import com.yilin.elderlycare.module.system.dto.RolePermissionRequest;
 import com.yilin.elderlycare.module.system.dto.RoleUpdateRequest;
 import com.yilin.elderlycare.module.system.dto.RoleVO;
 import com.yilin.elderlycare.module.system.service.SysRoleService;
+import com.yilin.elderlycare.security.LoginUser;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -64,8 +66,9 @@ public class SysRoleController {
     @PreAuthorize("hasAuthority('system:role:assign')")
     @PutMapping("/{id}/permissions")
     public Result<Void> assignPermissions(@PathVariable Long id,
-                                          @Valid @RequestBody RolePermissionRequest request) {
-        sysRoleService.assignPermissions(id, request.getPermissionIds());
+                                          @Valid @RequestBody RolePermissionRequest request,
+                                          @AuthenticationPrincipal LoginUser loginUser) {
+        sysRoleService.assignPermissions(id, request.getPermissionIds(), loginUser);
         return Result.success("权限分配成功", null);
     }
 

@@ -11,15 +11,17 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.regex.Pattern;
 
 /**
- * 运营数据流式 CSV 导出工具类（UTF-8 BOM + RFC-4180 转义 + 手机号后四位脱敏）
+ * 运营数据流式 CSV 导出工具类（UTF-8 BOM + RFC-4180 转义 + 公式注入防护 + 手机号后四位脱敏）
  */
 public final class CsvExportUtils {
 
     private static final byte[] UTF8_BOM = new byte[]{(byte) 0xEF, (byte) 0xBB, (byte) 0xBF};
     private static final DateTimeFormatter FILE_DATE_FMT = DateTimeFormatter.BASIC_ISO_DATE;
     private static final DateTimeFormatter DATETIME_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+    private static final Pattern PURE_NUMBER_PATTERN = Pattern.compile("^[+-]?\\d+(\\.\\d+)?$");
 
     private CsvExportUtils() {
     }
@@ -42,10 +44,20 @@ public final class CsvExportUtils {
     }
 
     /**
-     * 按 RFC-4180 标准转义单个单元格：所有字段均使用双引号包裹，内部双引号转义为两个双引号
+     * 按 RFC-4180 标准转义单个单元格，并对潜在 Excel 公式注入前缀前置单引号
      */
     public static String escapeCell(Object value) {
         String text = value == null ? "" : String.valueOf(value);
+        if (!text.isEmpty()) {
+            char rawFirst = text.charAt(0);
+            String stripped = text.stripLeading();
+            char leadFirst = stripped.isEmpty() ? '\0' : stripped.charAt(0);
+            boolean formulaTrigger = rawFirst == '\t' || rawFirst == '\r'
+                    || leadFirst == '=' || leadFirst == '+' || leadFirst == '-' || leadFirst == '@';
+            if (formulaTrigger && !PURE_NUMBER_PATTERN.matcher(stripped).matches()) {
+                text = "'" + text;
+            }
+        }
         return "\"" + text.replace("\"", "\"\"") + "\"";
     }
 

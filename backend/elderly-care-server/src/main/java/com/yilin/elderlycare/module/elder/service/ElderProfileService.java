@@ -6,7 +6,8 @@ import com.yilin.elderlycare.common.api.PageResult;
 import com.yilin.elderlycare.common.api.ResultCode;
 import com.yilin.elderlycare.common.constant.RoleCode;
 import com.yilin.elderlycare.common.exception.BusinessException;
-import com.yilin.elderlycare.common.security.StaffIdentityGuard;
+import com.yilin.elderlycare.common.security.SchedulerOnly;
+import com.yilin.elderlycare.common.security.SecurityScopeUtils;
 import com.yilin.elderlycare.common.util.CsvExportUtils;
 import com.yilin.elderlycare.module.elder.dto.ElderProfileCreateRequest;
 import com.yilin.elderlycare.module.elder.dto.ElderProfileQueryRequest;
@@ -15,7 +16,9 @@ import com.yilin.elderlycare.module.elder.dto.ElderProfileVO;
 import com.yilin.elderlycare.module.elder.entity.ElderProfile;
 import com.yilin.elderlycare.module.elder.mapper.ElderProfileMapper;
 import com.yilin.elderlycare.module.system.entity.CommunityInfo;
+import com.yilin.elderlycare.module.system.entity.SysUser;
 import com.yilin.elderlycare.module.system.mapper.CommunityInfoMapper;
+import com.yilin.elderlycare.module.system.mapper.SysUserMapper;
 import com.yilin.elderlycare.security.LoginUser;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
@@ -51,10 +54,12 @@ public class ElderProfileService {
     private static final Pattern RAW_ID_15 = Pattern.compile("^\\d{15}$");
 
     private static final int EXPORT_BATCH_SIZE = 200;
+    private static final long MAX_EXPORT_ROWS = 50_000L;
+    private static final int MAX_CODE_RETRIES = 3;
 
     private final ElderProfileMapper elderProfileMapper;
     private final CommunityInfoMapper communityInfoMapper;
-    private final StaffIdentityGuard staffIdentityGuard;
+    private final SysUserMapper sysUserMapper;
 
     public PageResult<ElderProfileVO> pageElders(ElderProfileQueryRequest query, LoginUser loginUser) {
         long safePageNum = Math.max(1L, query.getPageNum());
@@ -100,15 +105,25 @@ public class ElderProfileService {
         ));
 
         if (wrapper != null) {
-            long pageNum = 1L;
-            while (true) {
-                Page<ElderProfile> page = elderProfileMapper.selectPage(
-                        new Page<>(pageNum, EXPORT_BATCH_SIZE, false), wrapper);
-                List<ElderProfile> records = page.getRecords();
+            Long lastId = null;
+            long exportedCount = 0L;
+            while (exportedCount < MAX_EXPORT_ROWS) {
+                LambdaQueryWrapper<ElderProfile> batchWrapper = buildElderQueryWrapper(query, loginUser);
+                if (batchWrapper == null) {
+                    break;
+                }
+                if (lastId != null) {
+                    batchWrapper.lt(ElderProfile::getId, lastId);
+                }
+                batchWrapper.last("LIMIT " + EXPORT_BATCH_SIZE);
+                List<ElderProfile> records = elderProfileMapper.selectList(batchWrapper);
                 if (records.isEmpty()) {
                     break;
                 }
                 for (ElderProfile entity : records) {
+                    if (exportedCount >= MAX_EXPORT_ROWS) {
+                        break;
+                    }
                     CsvExportUtils.writeRow(writer, Arrays.asList(
                             entity.getElderCode(),
                             entity.getName(),
@@ -124,12 +139,13 @@ public class ElderProfileService {
                             formatElderStatus(entity.getStatus()),
                             CsvExportUtils.formatDateTime(entity.getCreateTime())
                     ));
+                    exportedCount++;
                 }
                 writer.flush();
                 if (records.size() < EXPORT_BATCH_SIZE) {
                     break;
                 }
-                pageNum++;
+                lastId = records.get(records.size() - 1).getId();
             }
         }
         writer.flush();
@@ -184,26 +200,25 @@ public class ElderProfileService {
         return toVO(entity, loadCommunityNameMap());
     }
 
+    @SchedulerOnly
     @Transactional(rollbackFor = Exception.class)
     public Long createElder(ElderProfileCreateRequest request, LoginUser loginUser) {
-        staffIdentityGuard.assertSchedulerOnly(loginUser);
         Long targetCommunityId = resolveCreateCommunityId(request.getCommunityId(), loginUser);
+        validateUserBinding(request.getUserId(), targetCommunityId);
         validateEnumAndIdCard(request.getLivingStatus(), request.getCareLevel(), request.getIdCardMasked());
 
-        String elderCode;
-        if (StringUtils.hasText(request.getElderCode())) {
+        boolean manualCode = StringUtils.hasText(request.getElderCode());
+        String elderCode = null;
+        if (manualCode) {
             elderCode = request.getElderCode().trim();
             if (elderProfileMapper.countAllByElderCode(elderCode) > 0) {
                 throw new BusinessException(ResultCode.CONFLICT, "档案编号已存在");
             }
-        } else {
-            elderCode = generateElderCode(targetCommunityId);
         }
 
         ElderProfile entity = new ElderProfile();
         entity.setUserId(request.getUserId());
         entity.setCommunityId(targetCommunityId);
-        entity.setElderCode(elderCode);
         entity.setName(request.getName().trim());
         entity.setGender(request.getGender());
         entity.setBirthDate(request.getBirthDate());
@@ -217,17 +232,25 @@ public class ElderProfileService {
         entity.setEmergencyContactPhone(trimOrNull(request.getEmergencyContactPhone()));
         entity.setStatus(request.getStatus() != null ? request.getStatus() : 1);
 
-        try {
-            elderProfileMapper.insert(entity);
-        } catch (DuplicateKeyException ex) {
-            throw translateDuplicateException(ex);
+        int maxTries = manualCode ? 1 : MAX_CODE_RETRIES;
+        for (int attempt = 1; attempt <= maxTries; attempt++) {
+            entity.setElderCode(manualCode ? elderCode : generateElderCode(targetCommunityId));
+            try {
+                elderProfileMapper.insert(entity);
+                return entity.getId();
+            } catch (DuplicateKeyException ex) {
+                String msg = ex.getMessage();
+                if ((msg != null && msg.contains("uk_elder_user_id")) || attempt == maxTries) {
+                    throw translateDuplicateException(ex);
+                }
+            }
         }
-        return entity.getId();
+        throw new BusinessException(ResultCode.CONFLICT, "老人档案创建失败，请重试");
     }
 
+    @SchedulerOnly
     @Transactional(rollbackFor = Exception.class)
     public void updateElder(Long id, ElderProfileUpdateRequest request, LoginUser loginUser) {
-        staffIdentityGuard.assertSchedulerOnly(loginUser);
         ElderProfile existing = findAndCheckCommunityAccess(id, loginUser);
         validateEnumAndIdCard(request.getLivingStatus(), request.getCareLevel(), request.getIdCardMasked());
 
@@ -239,6 +262,7 @@ public class ElderProfileService {
             validateCommunityExists(request.getCommunityId());
             nextCommunityId = request.getCommunityId();
         }
+        validateUserBinding(request.getUserId(), nextCommunityId);
 
         existing.setUserId(request.getUserId());
         existing.setCommunityId(nextCommunityId);
@@ -264,6 +288,7 @@ public class ElderProfileService {
         }
     }
 
+    @SchedulerOnly
     @Transactional(rollbackFor = Exception.class)
     public void deleteElder(Long id, LoginUser loginUser) {
         findAndCheckCommunityAccess(id, loginUser);
@@ -271,6 +296,7 @@ public class ElderProfileService {
         if (activeOrders > 0) {
             throw new BusinessException(ResultCode.CONFLICT, "该老人存在进行中的服务订单，无法删除档案");
         }
+        elderProfileMapper.clearUserIdBeforeDelete(id);
         elderProfileMapper.deleteById(id);
     }
 
@@ -317,6 +343,23 @@ public class ElderProfileService {
         return staffCommunityId;
     }
 
+    private void validateUserBinding(Long userId, Long targetCommunityId) {
+        if (userId == null) {
+            return;
+        }
+        SysUser user = sysUserMapper.selectById(userId);
+        if (user == null) {
+            throw new BusinessException(ResultCode.BAD_REQUEST, "关联登录账号不存在");
+        }
+        if (!Objects.equals(user.getCommunityId(), targetCommunityId)) {
+            throw new BusinessException(ResultCode.BAD_REQUEST, "关联登录账号所属社区与老人档案不一致");
+        }
+        List<String> roles = sysUserMapper.selectRoleCodesByUserId(userId);
+        if (!roles.contains(RoleCode.ELDER)) {
+            throw new BusinessException(ResultCode.BAD_REQUEST, "老人档案仅允许关联 ELDER 角色账号");
+        }
+    }
+
     private void validateCommunityExists(Long communityId) {
         if (communityInfoMapper.selectById(communityId) == null) {
             throw new BusinessException(ResultCode.BAD_REQUEST, "所选社区不存在");
@@ -361,22 +404,19 @@ public class ElderProfileService {
     }
 
     private boolean isAdmin(LoginUser loginUser) {
-        return hasRole(loginUser, RoleCode.ADMIN);
+        return SecurityScopeUtils.isAdmin(loginUser);
     }
 
     private boolean isDispatcher(LoginUser loginUser) {
-        return hasRole(loginUser, RoleCode.DISPATCHER);
+        return SecurityScopeUtils.isDispatcher(loginUser);
     }
 
     private boolean hasRole(LoginUser loginUser, String roleCode) {
-        return loginUser != null && loginUser.getRoles() != null && loginUser.getRoles().contains(roleCode);
+        return SecurityScopeUtils.hasRole(loginUser, roleCode);
     }
 
     private Long requireStaffCommunityId(LoginUser loginUser) {
-        if (loginUser == null || loginUser.getCommunityId() == null) {
-            throw new BusinessException(ResultCode.FORBIDDEN, "当前工作人员未绑定所属社区");
-        }
-        return loginUser.getCommunityId();
+        return SecurityScopeUtils.requireDispatcherCommunityId(loginUser);
     }
 
     private Map<Long, String> loadCommunityNameMap() {

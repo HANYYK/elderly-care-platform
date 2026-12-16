@@ -2,6 +2,7 @@
 import { reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { showDialog, showFailToast, showSuccessToast } from 'vant';
+import { resolveSafeRedirect } from '@shared/index';
 import { useMobileAuthStore } from '@/stores/auth';
 
 const route = useRoute();
@@ -47,12 +48,13 @@ async function handleSubmit() {
       return;
     }
     showSuccessToast('登录成功');
-    const redirect = (route.query.redirect as string) || '';
     if (authStore.isWorker) {
-      await router.replace(redirect.startsWith('/staff') ? redirect : '/staff/tasks');
+      await router.replace(
+        resolveSafeRedirect(route.query.redirect, '/staff/tasks', { allowPrefix: '/staff' }),
+      );
     } else {
       await router.replace(
-        redirect && !redirect.startsWith('/staff') && redirect !== '/login' ? redirect : '/home',
+        resolveSafeRedirect(route.query.redirect, '/home', { disallowPrefix: '/staff' }),
       );
     }
   } catch (err) {
@@ -286,7 +288,7 @@ async function handleSubmit() {
 
 .field-input {
   width: 100%;
-  min-block-size: 50px;
+  min-block-size: var(--elder-touch-min);
   padding: 0.65rem 0.9rem;
   border: 1.5px solid #cbd5e1;
   border-radius: 10px;
@@ -302,7 +304,7 @@ async function handleSubmit() {
 }
 
 .password-input {
-  padding-right: 3.2rem;
+  padding-right: calc(var(--elder-touch-min) + 0.5rem);
 }
 
 .toggle-pwd-icon {
@@ -337,7 +339,7 @@ async function handleSubmit() {
   gap: 0.35rem;
   border: none;
   background: transparent;
-  color: var(--elder-brand);
+  color: var(--elder-brand-text);
   font-size: var(--elder-scale-small);
   font-weight: 600;
   cursor: pointer;

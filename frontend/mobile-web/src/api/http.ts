@@ -17,6 +17,7 @@ export function clearMobileToken(): void {
 }
 
 let unauthorizedHandler: (() => void) | null = null;
+let handlingUnauthorized = false;
 
 export function registerMobileUnauthorizedHandler(handler: () => void): void {
   unauthorizedHandler = handler;
@@ -30,8 +31,8 @@ const service = axios.create({
 service.interceptors.request.use(
   (config) => {
     const token = getMobileToken();
-    if (token) {
-      config.headers = config.headers ?? {};
+    config.headers = config.headers ?? {};
+    if (token && !config.headers.Authorization) {
       config.headers.Authorization = `Bearer ${token}`;
     }
     return config;
@@ -41,6 +42,9 @@ service.interceptors.request.use(
 
 service.interceptors.response.use(
   (response) => {
+    if (response.config.responseType === 'blob') {
+      return response.data as never;
+    }
     const res = response.data as Result<unknown>;
     if (res && typeof res.code === 'number' && res.code !== 200) {
       showFailToast(res.message || '操作未成功');
@@ -48,17 +52,40 @@ service.interceptors.response.use(
     }
     return res as never;
   },
-  (error) => {
+  async (error) => {
     const status = error.response?.status as number | undefined;
-    const message =
+    const reqUrl = (error.config?.url as string | undefined) ?? '';
+    let message =
       (error.response?.data as { message?: string } | undefined)?.message ||
       error.message ||
       '网络开小差了，请稍后再试';
 
+    if (error.response?.data instanceof Blob) {
+      try {
+        const text = await error.response.data.text();
+        const parsed = JSON.parse(text) as { message?: string };
+        if (parsed?.message) {
+          message = parsed.message;
+        }
+      } catch {
+        // 无法解析 JSON 时保留默认错误提示
+      }
+    }
+
+    if (status === 401 && reqUrl.includes('/auth/login')) {
+      return Promise.reject(new Error(message));
+    }
+
     if (status === 401) {
-      clearMobileToken();
-      unauthorizedHandler?.();
-      showFailToast('登录已过期，请重新登录');
+      if (!handlingUnauthorized) {
+        handlingUnauthorized = true;
+        clearMobileToken();
+        unauthorizedHandler?.();
+        showFailToast('登录已过期，请重新登录');
+        window.setTimeout(() => {
+          handlingUnauthorized = false;
+        }, 1200);
+      }
     } else if (status === 403) {
       showFailToast('当前账号暂无权限查看');
     } else {

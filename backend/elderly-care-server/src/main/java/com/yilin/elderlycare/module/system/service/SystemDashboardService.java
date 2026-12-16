@@ -5,7 +5,6 @@ import com.yilin.elderlycare.module.system.dto.DashboardOverviewVO;
 import com.yilin.elderlycare.module.system.entity.SysOperationLog;
 import com.yilin.elderlycare.module.system.entity.SysRole;
 import com.yilin.elderlycare.module.system.entity.SysUser;
-import com.yilin.elderlycare.module.system.entity.SysUserRole;
 import com.yilin.elderlycare.module.system.mapper.CommunityInfoMapper;
 import com.yilin.elderlycare.module.system.mapper.SysOperationLogMapper;
 import com.yilin.elderlycare.module.system.mapper.SysPermissionMapper;
@@ -15,10 +14,9 @@ import com.yilin.elderlycare.module.system.mapper.SysUserRoleMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
-import java.util.stream.Collectors;
 
 /**
  * 第一阶段系统看板聚合服务（全部数据来自真实数据库统计）
@@ -42,17 +40,16 @@ public class SystemDashboardService {
         long totalCommunities = communityInfoMapper.selectCount(null);
         long totalPermissions = sysPermissionMapper.selectCount(null);
 
-        Set<Long> validUserIds = sysUserMapper.selectList(
-                        new LambdaQueryWrapper<SysUser>().select(SysUser::getId))
-                .stream()
-                .map(SysUser::getId)
-                .collect(Collectors.toSet());
-
         List<SysRole> roles = sysRoleMapper.selectList(
                 new LambdaQueryWrapper<SysRole>().orderByAsc(SysRole::getId));
-        Map<Long, Long> roleCountMap = sysUserRoleMapper.selectList(null).stream()
-                .filter(ur -> validUserIds.contains(ur.getUserId()))
-                .collect(Collectors.groupingBy(SysUserRole::getRoleId, Collectors.counting()));
+        Map<Long, Long> roleCountMap = new HashMap<>();
+        for (Map<String, Object> row : sysUserRoleMapper.countUsersByRole()) {
+            Object roleIdObj = row.get("roleId");
+            Object countObj = row.get("userCount");
+            if (roleIdObj instanceof Number rId && countObj instanceof Number cnt) {
+                roleCountMap.put(rId.longValue(), cnt.longValue());
+            }
+        }
 
         List<DashboardOverviewVO.RoleDistributionItem> roleDistribution = roles.stream()
                 .map(role -> DashboardOverviewVO.RoleDistributionItem.builder()
