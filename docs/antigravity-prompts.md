@@ -1965,6 +1965,86 @@ FAMILY：改为「家人总览」视图（新建同文件内的 family 分支或
 
 ---
 
+## 任务 38：上门服务人员工作台补全（排班 / 消息 / 历史 / 服务须知）
+
+```text
+【先粘贴任务 0 的全部约束】
+
+【背景】
+WORKER（上门服务人员）移动端目前只有 3 个页面（我的待服务、任务详情、我的），底部导航 2 项（待服务 / 我的）。
+后端已经给了 WORKER 权限：`staff:schedule:list`、`notification:view`、`order:view`、`order:execute`，
+其中排班查询与订单查询都已在 Service 层按登录身份收口（WORKER 只看到本人排班 / 本人被派订单，忽略前端传入的 staffId），**但前端没有入口**。
+本任务只改 `frontend/mobile-web`，**不改后端、不改权限码、不改数据范围**。
+
+【先验证一件事（决定历史 tab 是否可行）】
+1. 用 worker01 登录，调 `GET /api/v1/orders?orderStatus=COMPLETED&pageNum=1&pageSize=10`
+2. 若返回本人已完成的订单 → 历史数据可直接用现有查询，前端加 tab 即可
+3. 若返回为空，检查完工后 `order_dispatch.dispatch_status` 是否仍为 `ACCEPTED`；若已被改成其他值，**停下来如实报告**，不要改后端去绕过
+（本次不要求改后端；如果验证失败，历史 tab 先不做，其余照做并在报告里写明）
+
+【一、底部导航扩为 4 项（仅 WORKER 视角）】
+`layout/MobileLayout.vue` 的 WORKER tabbar 现为「待服务 / 我的」，改为：
+- 待服务 `/staff/tasks`（icon: todo-list-o）
+- 排班 `/staff/schedule`（icon: calendar-o）
+- 消息 `/staff/messages`（icon: chat-o，带未读红点）
+- 我的 `/staff/profile`（icon: user-o）
+ELDER / FAMILY / DISPATCHER 的导航不受影响。
+
+【二、新页面：我的排班（/staff/schedule）】
+- 调 `GET /api/v1/staff/schedules`（**不要传 staffId/communityId**，后端会强制按本人过滤）
+- 顶部分段：今天 / 本周
+- 按日期倒序分组卡片：日期（含星期）、班次（上午/下午/晚间按接口字段展示）、时段、状态
+- 状态标签：可接单（AVAILABLE）、已满/已占（FULL）、停班（OFF）
+- 卡片上如有可用名额，显示「已约 X / 最多 Y」（用接口返回字段；取不到就不显示）
+- 空态：「暂无排班安排」
+- 只读，不提供任何修改操作
+
+【三、新页面：消息（/staff/messages）】
+- 复用 ELDER/FAMILY 的 `NotificationView`（可直接新页面包装或抽公共组件，不要复制两份代码）
+- 数据走现有 `GET /api/v1/notifications`、`/unread-count`、`/read`、`/read-all`
+- 顶部未读条 + 全部已读按钮；点单条标记已读
+- `MobileLayout` 的「消息」tab 上显示未读数红点（复用 unread-count）
+- 进入该页后自动或其他操作后刷新未读数（按现有 NotificationView 的做法）
+
+【四、待服务页加「已完成」历史（/staff/tasks）】
+现有 tabs：待接单（DISPATCHED）/ 服务中（IN_SERVICE）/ 待确认（PENDING_CONFIRM）
+新增第 4 个 tab：**已完成**（按下文验证结果，传 `orderStatus=COMPLETED`，若能同时看已评价则标注或合并，用一个 tab 展示即可）
+- 历史卡片：与现有卡片一致，但把操作区替换为「查看详情」与（若可评）评分/评价信息
+- 已完成订单点进详情只读，不显示接单/出发/签到/完工按钮
+- 空态：「还没有完成的服务」
+
+【五、我的页加「服务须知」（/staff/notice）】
+在 `StaffProfileView` 加一行入口「服务须知」→ 新页面 `StaffNoticeView.vue`（静态内容，无接口）：
+分 4 段（大字、卡片）：
+1. 上门服务礼仪：准时、着装、进门问候、离开道别
+2. 签到与凭证：到达后拍照签到、如实填写执行记录
+3. 现场异常处置：老人不在家 / 身体不适 / 拒绝服务 / 地址错误 四类各自该怎么办（先联系社区调度员，再按需上报）
+4. 应急与边界：遇到生命危险立即拨打 120，**系统不替代急救**；随后告知社区
+文案要简短、肯定、无歧义，适合一线人员快速看；**不要编造补贴、考核、处罚等政策条款**
+
+【不要做】
+- 不改后端任何文件、不改权限码、不新增接口
+- 不在前端传 staffId / userId 去查别人数据
+- 不改 ELDER/FAMILY/DISPATCHER 的页面与导航
+- 不给排班页加"改班/请假"等编辑功能（后端没有）
+- 不引入新依赖
+
+【验收（worker01 登录逐条走）】
+1. `npm run typecheck` 与 `npm run build` 通过
+2. 底部 4 项：待服务 / 排班 / 消息 / 我的；ELDER、FAMILY、DISPATCHER 的导航未受影响
+3. 排班页只显示本人的班（换 worker02 登录看到的是另一人的）；今天/本周切换正常
+4. 消息页能看到本人通知；顶部红点未读数与接口一致；点「全部已读」后红点消失
+5. 待服务页出现「已完成」tab；有历史单时显示卡片，点进详情无操作按钮
+6. 我的 → 服务须知：4 段内容可读、大字不溢出、返回正常
+7. 360px 宽度下排班卡片与须知页无溢出
+8. 新功能不影响现有「接单/出发/签到/完工」链路（走一单完整流程确认）
+
+【交付报告】
+验证结果（历史 tab 是否可行及依据）、新增/改动文件、4 个 tab 的截图或文字描述、worker01/worker02 各自排班是否隔离的验证结果。
+```
+
+---
+
 ## 执行顺序与验收节奏
 
 | 顺序 | 任务 | 产出验收 | 建议 |
