@@ -1884,6 +1884,87 @@ FAMILY：改为「家人总览」视图（新建同文件内的 family 分支或
 
 ---
 
+## 任务 37：管理端双视角区分（ADMIN 平台治理 / DISPATCHER 社区运营）
+
+```text
+【先粘贴任务 0 的全部约束】
+
+**先读 `docs/pc-port-differentiation.md`**：审查结论、六维度定位、两套信息架构、逐文件调整清单、文案对照表。本提示词是执行版；冲突时以本文为准。
+
+【只改 frontend/admin-web；不改后端、不改权限码、不改 Data Scope、不改移动端】
+- 角色判断：`authStore.user.roles.includes(RoleCode.ADMIN)`；一个账号同时有 ADMIN 与 DISPATCHER 时按 ADMIN 视角
+- 不删旧路由 `/dashboard`（ADMIN 仍可访问它作为"全社区监管"看板）
+- 不弱化 DISPATCHER 对"本社区业务"的任何现有能力（只是重命名与重分组）
+- 不改 `theme.css` 的全局主色；视觉分叉用作用域变量覆盖
+- 不引入新依赖
+
+【步骤 1：角色标记与顶栏身份徽标】
+1. `layout/MainLayout.vue` 根元素加 `:data-role="isAdmin ? 'admin' : 'dispatcher'"`
+2. 顶栏身份区（`user-role` + `community-pill` 一带）改为**身份徽标**：
+   - ADMIN：`🛡 平台管理员 · 全平台`
+   - DISPATCHER：`📍 社区调度员 · {communityName}`
+   - 字号 ≥13px 加粗（目前 12px 弱化色，几乎看不见）
+3. 顶栏副标题（brand-sub）：ADMIN 显示「平台管理后台」，DISPATCHER 显示「社区调度工作台」
+
+【步骤 2：落地页与路由（核心）】
+1. 新增 `views/PlatformOverviewView.vue`（路由 `/platform`，`meta: { title: '平台总览', permission: 'dashboard:view', requiresAuth: true }`）
+   - 数据用现有 `GET /dashboard/overview`（不要新接口）：用户数 / 角色数 / 社区数 / 角色分布 / 最近操作日志
+   - 加三个快捷入口：用户管理、角色权限、操作日志
+2. 根重定向（`/` 的 redirect 以及登录成功后的 `defaultRoute`）按角色：
+   - ADMIN → `/platform`
+   - DISPATCHER → `/dashboard`
+   - 不要写死 `/dashboard`；改在路由守卫或登录跳转处按角色计算
+3. `/dashboard` 保留：DISPATCHER 看到「社区工作台」（`/dashboard/business`）；ADMIN 访问 `/dashboard` 时按「全社区监管」渲染（含 communityComparison，沿用现有逻辑）
+4. DISPATCHER 直接访问 `/platform` → 重定向回 `/dashboard`（前端路由 guard 判断，不依赖后端 403）
+
+【步骤 3：DashboardView 按角色分叉 + 文案】
+- `tasks`/标题等文案按角色：
+  · ADMIN：页面标题「平台运行概况」；保留"社区对比"板块
+  · DISPATCHER：页面标题「本社区今日运营」；**不渲染社区对比**（原本靠后端不返回字段来隐藏，改为显式 `isAdmin` 判断 + 字段判断双重）
+- 顶部增加"今日待办"区（DISPATCHER）：待审核 / 待派单 / 待确认 / 待受理应急 四个数字入口，点进对应列表（用现有 list 接口的 total 或看板已有字段；取不到就不显示，不造接口）
+- ADMIN 的 `/platform` 与 `/dashboard` 都不显示"今日待办"
+
+【步骤 4：侧栏分组与菜单顺序】
+在 `MainLayout.vue` 菜单构建处，按 `data-role` 给分组标题换名（路由 meta 的 group 不变，仅在展示层映射）：
+- ADMIN：
+  · 原「养老业务」→ 「社区监管」
+  · 原「系统管理」→ 「平台治理」
+  · menu 顺序：平台治理组（平台总览 `/platform` 置于最前，其次 用户管理/角色权限/操作日志）、社区监管组（运营概览 `/dashboard` 为首，其余 老人档案 … 应急事件）
+- DISPATCHER：
+  · 原「养老业务」→ 「本社区业务」
+  · 不显示「系统管理」（按现状权限过滤即可，确认不会出现空分组头）
+  · 最上方加「工作台」分组：社区工作台 `/dashboard`（用现有 dashboard 路由，仅改展示名为"社区工作台"）
+- 分组头若过滤后为空 → 不渲染
+
+【步骤 5：视觉分叉（作用域覆盖，不重做主题）】
+新增 `src/styles/role-theme.css`（在 `main.ts` 引入，放在 theme.css 之后）：
+- `[data-role="admin"]`：侧栏深色（背景 `#0f1e3a` 系，文字浅色）、顶部一条深蓝识别条、选中项高亮为深蓝；顶栏品牌色不变
+- `[data-role="dispatcher"]`：保持现有青绿主题，不做覆盖
+- 只覆盖变量/局部选择器，**不要**在全局改 `--el-color-primary`；确保文字对比度仍达 AA（深色侧栏文字 ≥ 4.5:1）
+- 侧栏深色后，折叠态（64px）与展开态（220px）都要正确
+
+【步骤 6：登录页与错误页文案】
+- `LoginView.vue` 登录表单下方加一行说明：「管理员与社区调度员使用同一入口，登录后按账号自动进入对应工作台」
+- 403/无权限提示：ADMIN 访问业务页正常；DISPATCHER 访问 `/system/*` 或 `/platform` 时提示「该功能仅平台管理员可用」；「该数据属于其他社区」保持
+- 危险操作（禁用账号、删除角色、删除用户）确认文案加「该操作影响全平台」，与 DISPATCHER 的业务确认区分（仅文案，行为不变）
+
+【验收：两个账号分别走，逐条记录】
+1. `npm run typecheck` 与 `npm run build` 通过
+2. admin 登录：落地 `/platform`（平台总览，显示社区/用户/角色数与最近日志与 3 个快捷入口）；侧栏为「平台治理 / 社区监管」；顶栏徽标「🛡 平台管理员 · 全平台」；`/dashboard` 可见社区对比
+3. staff01（DISPATCHER）登录：落地 `/dashboard`（社区工作台，标题「本社区今日运营」）；侧栏为「工作台 / 本社区业务」，**无系统管理**；顶栏徽标「📍 社区调度员 · 阳光社区」；**无社区对比板块**
+4. staff01 直接输入 `/platform` 与 `/system/users` → 被拦截并提示文案（不白屏、不停留在空页）
+5. staff01 的侧栏/页面仍为青绿主色；admin 为深蓝侧栏（分叉生效）；admin 的移动端不受影响
+6. admin 退出、staff01 登录后 `data-role` 与徽标正确切换（不残留）
+7. 折叠侧栏（64px）两角色均不破；桌面 1280px、1440px 无布局溢出
+8. DISPATCHER 的"今日待办"数字与对应列表 total 一致（抽查一个）
+9. 18 个管理端页面在 admin 视角下均能正常打开（未被新分组/主题弄坏）
+
+【交付报告】
+新增/改动文件清单、落地页与分组映射表、深色侧栏对比度检查、两账号走查结果、`/platform` 与 `/dashboard` 的权限守卫位置说明。
+```
+
+---
+
 ## 执行顺序与验收节奏
 
 | 顺序 | 任务 | 产出验收 | 建议 |
