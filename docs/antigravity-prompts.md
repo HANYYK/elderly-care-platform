@@ -1714,8 +1714,7 @@ ALTER TABLE service_order
 
 要求：
 - 修改 `--elder-scale-*` 与 `--van-font-size-*` 的默认值即可，**不要在 39 个页面里逐个改 font-size**
-- 保留切换能力，但语义反过来：默认大字，按钮文案改为「超大字体 / 恢复默认」，切到超大时再放大 15%
-- authStore 中无历史偏好时默认视为大字；已有 localStorage 记录则尊重记录
+- **不保留字号选择**：固定单一「大字」档（下方目标值即最终值），不设「标准 / 超大」切换按钮，也不保存任何字号档位（localStorage 不存字号）；任务 36 负责清理已有的切换代码，若未先执行则本任务直接按此实现、不要新增切换
 
 【目标 2：提高对比度】
 按 WCAG 2.1 AA 校验（正文 ≥ 4.5:1，大字 ≥ 3:1）：
@@ -1746,7 +1745,7 @@ ALTER TABLE service_order
 2. 用 elder01 登录，界面默认即为大字（正文 20px、标题 24px、大按钮 60px）
 3. 底部导航四项、首页服务宫格、订单卡片状态标签、预约页按钮组、表单 label 均无溢出、无换行错位
 4. 任一弹窗（预约确认、评价提交）高度不超过视口且内容可滚动
-5. 切到「超大字体」再切回「恢复默认」，两档均正常，刷新后保持上次选择
+5. 页面无任何字号切换入口（顶栏无按钮、无选择器）；清空 localStorage 后重新登录仍为固定大字
 6. Chrome DevTools 的 Lighthouse Accessibility 跑一次，无障碍得分不低于改版前
 7. 抽查 3 个页面正文，用取色工具确认对比度 ≥ 4.5:1
 
@@ -1804,7 +1803,7 @@ FAMILY：改为「家人总览」视图（新建同文件内的 family 分支或
 
 【步骤 5：视觉分叉（用作用域覆盖，不重做主题）】
 在 `src/styles/` 新增 `family-theme.css`，只写 `[data-port="family"]` 作用域内的覆盖：
-- FAMILY 下正文 16px、标题 20px、卡片间距略收、信息更密（多列/双列老人卡）
+- FAMILY 同样使用固定大字档（**不降字号**，与老年端同档）；差异只做信息密度与状态色标（多列/双列老人卡）
 - 引入状态色标变量（进行中/待确认/已完成/紧急），在订单与总览卡片使用
 - **禁止**在 `elder-theme.css` 的全局规则上调小任何字号；ELDER 仍走现有大字体系
 - 不改管理端任何 CSS
@@ -1824,6 +1823,47 @@ FAMILY：改为「家人总览」视图（新建同文件内的 family 分支或
 
 【交付报告】
 新增/改动文件清单、两套导航与页面分支的实现方式（是否新增 FamilyHomeView）、文案替换对照结果、未绑定空态处理、360px 走查结果。
+```
+
+---
+
+## 任务 36：移除字号切换，移动端固定单一「大字」档
+
+```text
+【先粘贴任务 0 的全部约束】
+
+背景：任务 34 落地了「默认大字」，但保留了「超大字体 / 恢复默认」切换（`fontLevel: 'default' | 'xlarge'`、`FONT_LEVEL_KEY`、顶栏 `font-toggle-btn`）。本次要求：**老年端（整个 mobile-web）统一固定大字，不再提供任何字号选择**。
+
+【删除清单，逐项确认引用已清】
+1. `src/stores/auth.ts`：
+   - 删除 `FontLevel` 类型、`FONT_LEVEL_KEY` / `LEGACY_LARGE_TEXT_KEY` 常量、`readFontLevel` 函数
+   - 删除 `fontLevel` ref、`isExtraLargeText` computed、`setFontLevel`、`toggleExtraLargeText`
+   - `topbarOffset` 固定为 72（不再随档位变化）
+   - store 返回对象中同步移除这些导出
+2. `src/layout/MobileLayout.vue`：
+   - 删除顶栏 `font-toggle-btn` 按钮（模板、`@click` 处理、`.font-toggle-btn` 相关样式）
+   - 删除对 `isExtraLargeText` / `toggleExtraLargeText` 的引用
+3. `src/App.vue`：删除根节点 `:class` 里的 `is-xlarge-text` 动态类及其 `authStore.isExtraLargeText` 依赖
+4. `src/styles/elder-theme.css`：若存在 `.is-xlarge-text` 覆盖块则删除；**保留默认大字刻度**（任务 34 的目标值：body 20 / title 24 / hero 28 / small 17 / 按钮 60 / 触控 56）
+5. 清理残留：全局 grep `largeText|ExtraLarge|xlarge|FONT_LEVEL|font-toggle|fontLevel|超大字体|恢复默认` 结果应为 0（仅允许"固定大字，无切换"这类说明性注释）
+
+【不要做】
+- 不改字号刻度、按钮尺寸、卡片布局（当前默认大字就是最终形态）
+- 不删 `--elder-scale-*` 变量
+- 不动管理端与后端
+- 不新增依赖
+- 不因删按钮调整顶栏其他元素的大小或顺序
+
+【验收】
+1. `npm run typecheck` 与 `npm run build` 通过
+2. 移动端顶栏没有「超大字体 / 恢复默认」按钮
+3. 登录后为固定大字（正文 20px、标题 24px、大按钮 60px）
+4. 清空 localStorage 重新登录仍是大字；手动写入 `FONT_LEVEL_KEY=default` 也不影响（已不再读取）
+5. grep 无 `isExtraLargeText / toggleExtraLargeText / fontLevel / font-toggle-btn` 引用
+6. 360px 宽度下顶栏（返回 / 标题 / 右侧）对齐正常，无因删除按钮导致错位
+
+【交付报告】
+删除的符号与文件、grep 清零结果、360px 顶栏检查结果、两档（default/xlarge）收敛为一档后的默认值确认（20/24/28/17/60/56 是否生效）。
 ```
 
 ---
