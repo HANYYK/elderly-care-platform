@@ -1773,7 +1773,7 @@ ALTER TABLE service_order
 【步骤 1：布局层给根元素加端口标记】
 `layout/MobileLayout.vue`：
 - 计算 `port`：`FAMILY` → `'family'`，其余（ELDER）→ `'elder'`
-- 根元素 `div.mobile-layout` 增加 `:data-port="port"`
+- 端口标记用 **`document.documentElement.dataset.port`**（html 根，由任务 36 设置）；本任务直接读取/沿用，不要只写在局部 div（Vant popup 会 teleport 到 body，局部变量覆盖不到）
 - 底部导航按 port 渲染两套（**ELDER 保持现状不变**）：
   · ELDER：首页 `/home`、服务 `/services`、订单 `/orders`、我的 `/profile`
   · FAMILY：总览 `/home`、预约 `/booking`、记录 `/orders`、我的 `/profile`
@@ -1803,7 +1803,7 @@ FAMILY：改为「家人总览」视图（新建同文件内的 family 分支或
 
 【步骤 5：视觉分叉（用作用域覆盖，不重做主题）】
 在 `src/styles/` 新增 `family-theme.css`，只写 `[data-port="family"]` 作用域内的覆盖：
-- FAMILY 同样使用固定大字档（**不降字号**，与老年端同档）；差异只做信息密度与状态色标（多列/双列老人卡）
+- FAMILY 使用**标准字号**（body 17 / title 20 / hero 24 / small 15 / 按钮 54 / 触控 48，变量覆盖见任务 36），与老年端大字形成区分；同时保留信息密度与状态色标差异（多列/双列老人卡）
 - 引入状态色标变量（进行中/待确认/已完成/紧急），在订单与总览卡片使用
 - **禁止**在 `elder-theme.css` 的全局规则上调小任何字号；ELDER 仍走现有大字体系
 - 不改管理端任何 CSS
@@ -1827,43 +1827,59 @@ FAMILY：改为「家人总览」视图（新建同文件内的 family 分支或
 
 ---
 
-## 任务 36：移除字号切换，移动端固定单一「大字」档
+## 任务 36：移除字号切换；ELDER 固定大字、FAMILY 标准字号（html 级 data-port 分档）
 
 ```text
 【先粘贴任务 0 的全部约束】
 
-背景：任务 34 落地了「默认大字」，但保留了「超大字体 / 恢复默认」切换（`fontLevel: 'default' | 'xlarge'`、`FONT_LEVEL_KEY`、顶栏 `font-toggle-btn`）。本次要求：**老年端（整个 mobile-web）统一固定大字，不再提供任何字号选择**。
+现状：任务 34 把整个 mobile-web 改为默认大字（body 20px）并保留「超大字体 / 恢复默认」切换（`fontLevel: 'default' | 'xlarge'`、`FONT_LEVEL_KEY`、顶栏 `font-toggle-btn`、`App.vue` 的 `is-xlarge-text`）。
+本次要求：**删除所有字号切换；ELDER 固定大字；FAMILY 用标准字号**——两档按角色自动分，不给用户任何选择。
 
-【删除清单，逐项确认引用已清】
-1. `src/stores/auth.ts`：
-   - 删除 `FontLevel` 类型、`FONT_LEVEL_KEY` / `LEGACY_LARGE_TEXT_KEY` 常量、`readFontLevel` 函数
-   - 删除 `fontLevel` ref、`isExtraLargeText` computed、`setFontLevel`、`toggleExtraLargeText`
-   - `topbarOffset` 固定为 72（不再随档位变化）
-   - store 返回对象中同步移除这些导出
-2. `src/layout/MobileLayout.vue`：
-   - 删除顶栏 `font-toggle-btn` 按钮（模板、`@click` 处理、`.font-toggle-btn` 相关样式）
-   - 删除对 `isExtraLargeText` / `toggleExtraLargeText` 的引用
-3. `src/App.vue`：删除根节点 `:class` 里的 `is-xlarge-text` 动态类及其 `authStore.isExtraLargeText` 依赖
-4. `src/styles/elder-theme.css`：若存在 `.is-xlarge-text` 覆盖块则删除；**保留默认大字刻度**（任务 34 的目标值：body 20 / title 24 / hero 28 / small 17 / 按钮 60 / 触控 56）
-5. 清理残留：全局 grep `largeText|ExtraLarge|xlarge|FONT_LEVEL|font-toggle|fontLevel|超大字体|恢复默认` 结果应为 0（仅允许"固定大字，无切换"这类说明性注释）
+【步骤 1：html 级端口标记（必须放 documentElement，不能只用局部 div）】
+- `src/stores/auth.ts`：新增 computed `port`（`FAMILY` → `'family'`，其余 `'elder'`，判断走 `roles.includes(RoleCode.FAMILY)`）
+- 在 `fetchCurrentUser` 成功、`clearSession`、初始化处同步 `document.documentElement.dataset.port = port.value`（退出时置 `'elder'` 或移除）
+- 必须写在 html 上：Vant 的 popup / toast / dialog 会 teleport 到 body，写在 `.mobile-layout` 的 `data-port` 覆盖不到它们
+
+【步骤 2：FAMILY 标准字号（只覆盖变量，不改任何页面）】
+新建 `src/styles/family-theme.css`，在 `main.ts` 引入（放在 `elder-theme.css` 之后）：
+:root[data-port="family"] {
+  --elder-scale-small: 0.9375rem;   /* 15px 标准档 */
+  --elder-scale-body: 1.0625rem;    /* 17px */
+  --elder-scale-title: 1.25rem;     /* 20px */
+  --elder-scale-hero: 1.5rem;       /* 24px */
+  --van-font-size-sm: 0.9375rem;
+  --van-font-size-md: 1.0625rem;
+  --van-font-size-lg: 1.1875rem;
+  --van-button-large-height: 54px;
+  /* 触控变量按 elder-theme.css 实际变量名覆盖为 48px */
+}
+- 替标准档一：body 17 / title 20 / hero 24 / small 15 / 按钮 54 / 触控 48
+- 写之前先 grep `elder-theme.css` 里所有数值化 `--elder-*` 变量，除字号外的触控/间距类一并按标准档覆盖
+- **不要改 `elder-theme.css` 的默认值**（ELDER 仍走大字档：body 20 / title 24 / hero 28 / small 17 / 按钮 60 / 触控 56）
+
+【步骤 3：删除字号切换代码（清理任务 34 遗留）】
+1. `stores/auth.ts`：删 `FontLevel`、`FONT_LEVEL_KEY`、`LEGACY_LARGE_TEXT_KEY`、`readFontLevel`、`fontLevel`、`isExtraLargeText`、`setFontLevel`、`toggleExtraLargeText`；`topbarOffset` 固定 72；加入步骤 1 的 `port`
+2. `layout/MobileLayout.vue`：删顶栏 `font-toggle-btn`（模板、@click、样式）及对 `isExtraLargeText` / `toggleExtraLargeText` 的引用
+3. `App.vue`：删 `is-xlarge-text` 动态类及依赖
+4. `elder-theme.css`：若有 `.is-xlarge-text` 覆盖块，删除
+5. 全局 grep `largeText|ExtraLarge|xlarge|FONT_LEVEL|fontLevel|font-toggle|超大字体|恢复默认` → 0（说明性注释"按角色自动分档、无切换"不算）
 
 【不要做】
-- 不改字号刻度、按钮尺寸、卡片布局（当前默认大字就是最终形态）
-- 不删 `--elder-scale-*` 变量
-- 不动管理端与后端
-- 不新增依赖
-- 不因删按钮调整顶栏其他元素的大小或顺序
+- 不改 ELDER 的默认大字刻度与布局/按钮/卡片
+- 不改管理端、后端
+- 不加依赖
+- **不要用 localStorage 存字号档位**（档位由角色决定，不是用户偏好）
 
 【验收】
 1. `npm run typecheck` 与 `npm run build` 通过
-2. 移动端顶栏没有「超大字体 / 恢复默认」按钮
-3. 登录后为固定大字（正文 20px、标题 24px、大按钮 60px）
-4. 清空 localStorage 重新登录仍是大字；手动写入 `FONT_LEVEL_KEY=default` 也不影响（已不再读取）
-5. grep 无 `isExtraLargeText / toggleExtraLargeText / fontLevel / font-toggle-btn` 引用
-6. 360px 宽度下顶栏（返回 / 标题 / 右侧）对齐正常，无因删除按钮导致错位
+2. elder01 登录：无字号按钮；正文 20px；弹窗（如预约确认）文字也是大字
+3. family01 登录：无字号按钮；正文 17px；弹窗/toast 也是标准字号（验证 teleport 到 body 后仍生效）
+4. 退出 family01 后用 elder01 登录，字号自动切回大字（不残留 family 覆盖）
+5. 全局 grep 无切换残留；localStorage 无 `FONT_LEVEL` 键
+6. 360px 下两端口均无溢出；ELDER 按钮 ≥56px / FAMILY 按钮 54px
 
-【交付报告】
-删除的符号与文件、grep 清零结果、360px 顶栏检查结果、两档（default/xlarge）收敛为一档后的默认值确认（20/24/28/17/60/56 是否生效）。
+【文档】
+- docs/mobile-port-differentiation.md 视觉行已写明 FAMILY 标准字号；若实现与文档冲突，以文档为准
 ```
 
 ---
