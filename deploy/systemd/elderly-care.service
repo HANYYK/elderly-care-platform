@@ -1,0 +1,17 @@
+[Unit]
+Description=YiLin Cloud Elderly Care Backend Service
+After=network.target mysql.service
+Wants=mysql.service
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/elderly-care/backend
+EnvironmentFile=/opt/elderly-care/backend/.env
+ExecStart=/usr/bin/java -Xms192m -Xmx384m -XX:+UseG1GC -Djava.security.egd=file:/dev/./urandom -jar /opt/elderly-care/backend/elderly-care-server.jar
+Restart=always
+RestartSec=5
+StandardOutput=append:/opt/elderly-care/logs/backend.log
+StandardError=append:/opt/elderly-care/logs/backend.log
+
+[Install]
+WantedBy=multi-user.target
