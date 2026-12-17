@@ -1,11 +1,11 @@
 # 颐邻云 —— 分阶段开发规划与实现状态
 
-> 说明：以下各阶段状态严格依据仓库当前代码、测试与文档实物核对（截至 2026-12-09），已完成项与未实现项均如实标注，绝不夸大。
+> 说明：以下各阶段状态严格依据仓库当前代码、测试与文档实物核对（2026-12-09 初版，2026-12-17 更新：补充区域管理员多社区体系与线上部署结果），已完成项与未实现项均如实标注，绝不夸大。
 
 ## 第一阶段：系统调研、数据库设计与基础地基 — **已完成**
-- [x] 技术选型落地与模块化单体目录骨架（8 个业务模块包、19 个 Controller、86 个 REST 接口）
+- [x] 技术选型落地与模块化单体目录骨架（8 个业务模块包、19 个 Controller、90 个 REST 接口）
 - [x] 需求、架构、数据库 ER 图、业务流程、API 与测试设计文档
-- [x] MySQL 8 全量 21 张基线业务表 `database/schema.sql` 与虚拟演示数据 `database/init-data.sql`
+- [x] MySQL 8 全量 23 张业务表 `database/schema.sql`（21 张基线 + `sys_file_upload` + `sys_user_community`）与虚拟演示数据 `database/init-data.sql`
 - [x] Spring Boot 3 后端地基：统一响应、全局异常（含 405 与 Multipart 400）、AOP 操作日志、JWT + RBAC、Knife4j/OpenAPI、用户/角色/权限/系统概览看板接口
 - [x] 管理端 (`admin-web`) 与移动用户端 (`mobile-web`) 基础框架、动态权限路由与适老化大字模式
 - [x] 认证鉴权直连 MySQL 8 集成测试 (`AuthAndRbacIntegrationTest`) 与双前端构建验证
@@ -42,7 +42,8 @@
 - [x] 订单超时自动处理（Spring 原生 `@Scheduled`）：审核超时 24h 同日幂等提醒、派单超时 2h 条件回退与排班释放、过期空闲排班按社区关闭及 `ScheduledTaskIntegrationTest`
 
 ## 当前明确未实现项（非核心交付或待人工环节）
-- [ ] **未实现**：Docker / Docker Compose / Nginx 容器化部署编排（仓库当前无 `deploy/` 目录与 `Dockerfile`）
+- [x] **已上线部署（2026-12-17 核对）**：系统已部署至 `truse.cn`（主站 + admin/staff/elder/family/worker 子域），采用 Nginx + Certbot HTTPS + systemd 托管后端 + 本机 MySQL 8；当前服务器配置（systemd unit、SSL 站点配置）尚未纳入仓库，后续需补齐部署脚本与配置版本化
+- [ ] **未实现**：Docker / Docker Compose 容器化编排（仓库暂无 `Dockerfile` 与 compose 文件）
 - [ ] **未实现**：CI / CD 自动化构建流水线（仓库当前无 `.github/workflows/` 配置）
 - [ ] **未实现**：独立 `/api/v1/analytics/**` 多维报表导出接口（当前仅实现 `/elders/export` 与 `/orders/export` 台账 CSV 导出）
 - [ ] **未实现（待人工完成）**：真实老年人群体实地可用性测试与 SUS 问卷实测数据回收

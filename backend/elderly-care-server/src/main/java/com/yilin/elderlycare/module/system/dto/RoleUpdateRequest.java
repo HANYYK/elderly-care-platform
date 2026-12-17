@@ -18,7 +18,7 @@ public class RoleUpdateRequest {
     private String roleName;
 
     @NotBlank(message = "数据范围不能为空")
-    @Pattern(regexp = "^(ALL|COMMUNITY|SELF|FAMILY_ELDER)$", message = "数据范围仅支持 ALL/COMMUNITY/SELF/FAMILY_ELDER")
+    @Pattern(regexp = "^(ALL|COMMUNITY|COMMUNITY_SET|SELF|FAMILY_ELDER)$", message = "数据范围仅支持 ALL/COMMUNITY/COMMUNITY_SET/SELF/FAMILY_ELDER")
     private String dataScope;
 
     @Size(max = 255, message = "角色描述不能超过255个字符")

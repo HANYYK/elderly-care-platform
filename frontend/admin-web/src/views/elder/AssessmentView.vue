@@ -341,7 +341,7 @@ onMounted(() => {
               type="info"
               :closable="false"
               show-icon
-              title="当前账号仅具备评估记录查看权限，提交新评估需由社区调度员或系统管理员操作。"
+              title="当前账号仅具备评估记录查看权限，提交新评估需由社区调度员或区域管理员操作。"
             />
           </el-form>
         </el-card>

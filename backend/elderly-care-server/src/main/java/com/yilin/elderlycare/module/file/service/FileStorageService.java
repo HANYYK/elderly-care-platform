@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.yilin.elderlycare.common.api.ResultCode;
 import com.yilin.elderlycare.common.constant.RoleCode;
 import com.yilin.elderlycare.common.exception.BusinessException;
+import com.yilin.elderlycare.common.security.SecurityScopeUtils;
 import com.yilin.elderlycare.module.file.config.FileStorageProperties;
 import com.yilin.elderlycare.module.file.dto.FileUploadResponse;
 import com.yilin.elderlycare.module.file.entity.SysFileUpload;
@@ -235,10 +236,6 @@ public class FileStorageService {
     }
 
     private void checkFileReadPermission(String fileKey, LoginUser loginUser) {
-        if (hasRole(loginUser, RoleCode.ADMIN)) {
-            return;
-        }
-
         // 优先通过 sys_file_upload 元数据（uk_file_upload_key O(1)）直接定位绑定订单
         SysFileUpload uploadRecord = sysFileUploadMapper.selectOne(
                 new LambdaQueryWrapper<SysFileUpload>()
@@ -274,6 +271,11 @@ public class FileStorageService {
 
         if (order == null) {
             throw new BusinessException(ResultCode.FORBIDDEN, "无权查看该服务凭证照片");
+        }
+
+        if (hasRole(loginUser, RoleCode.AREA_ADMIN)) {
+            SecurityScopeUtils.assertCommunityAllowed(loginUser, order.getCommunityId());
+            return;
         }
 
         if (hasRole(loginUser, RoleCode.DISPATCHER)) {

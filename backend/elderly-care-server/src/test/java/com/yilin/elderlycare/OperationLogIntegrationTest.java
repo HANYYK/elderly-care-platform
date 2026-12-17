@@ -126,7 +126,7 @@ class OperationLogIntegrationTest {
         assertTrue(todayData.path("total").asLong() > 0, "当天筛选应命中本次登录日志");
         JsonNode firstToday = todayData.path("records").get(0);
         assertEquals("admin", firstToday.path("username").asText());
-        assertEquals("平台管理员", firstToday.path("realName").asText());
+        assertEquals("区域管理员", firstToday.path("realName").asText());
 
         // 非法 success 筛选值返回 400
         mockMvc.perform(get("/api/v1/system/logs")

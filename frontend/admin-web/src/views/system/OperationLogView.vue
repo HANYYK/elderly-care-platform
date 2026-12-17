@@ -90,7 +90,7 @@ onMounted(fetchLogs);
 </script>
 
 <template>
-  <PageContainer title="操作日志" description="记录平台管理员与调度员的核心接口操作、响应耗时与执行结果">
+  <PageContainer title="操作日志" description="记录区域管理员与调度员的核心接口操作、响应耗时与执行结果">
     <FilterCard>
       <el-select
         v-model="query.module"

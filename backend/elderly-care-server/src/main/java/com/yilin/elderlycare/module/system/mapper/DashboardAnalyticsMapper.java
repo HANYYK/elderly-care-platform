@@ -26,12 +26,20 @@ public interface DashboardAnalyticsMapper {
             WHERE deleted = 0
               AND create_time &gt;= #{monthStart}
               AND create_time &lt; #{nextMonthStart}
-            <if test="communityId != null">
-              AND community_id = #{communityId}
-            </if>
+            <choose>
+              <when test="communityIds != null and !communityIds.isEmpty()">
+                AND community_id IN
+                <foreach item="cid" collection="communityIds" open="(" separator="," close=")">
+                  #{cid}
+                </foreach>
+              </when>
+              <otherwise>
+                AND 1 = 0
+              </otherwise>
+            </choose>
             </script>
             """)
-    MonthOrderStatsRow selectMonthOrderStats(@Param("communityId") Long communityId,
+    MonthOrderStatsRow selectMonthOrderStats(@Param("communityIds") List<Long> communityIds,
                                              @Param("monthStart") LocalDateTime monthStart,
                                              @Param("nextMonthStart") LocalDateTime nextMonthStart);
 
@@ -45,12 +53,20 @@ public interface DashboardAnalyticsMapper {
             WHERE deleted = 0
               AND create_time &gt;= #{startTime}
               AND create_time &lt; #{endTime}
-            <if test="communityId != null">
-              AND community_id = #{communityId}
-            </if>
+            <choose>
+              <when test="communityIds != null and !communityIds.isEmpty()">
+                AND community_id IN
+                <foreach item="cid" collection="communityIds" open="(" separator="," close=")">
+                  #{cid}
+                </foreach>
+              </when>
+              <otherwise>
+                AND 1 = 0
+              </otherwise>
+            </choose>
             </script>
             """)
-    long countOrdersInRange(@Param("communityId") Long communityId,
+    long countOrdersInRange(@Param("communityIds") List<Long> communityIds,
                             @Param("startTime") LocalDateTime startTime,
                             @Param("endTime") LocalDateTime endTime);
 
@@ -66,12 +82,20 @@ public interface DashboardAnalyticsMapper {
                   'PENDING_REVIEW', 'PENDING_DISPATCH', 'DISPATCHED',
                   'ACCEPTED', 'IN_SERVICE', 'PENDING_CONFIRM'
               )
-            <if test="communityId != null">
-              AND community_id = #{communityId}
-            </if>
+            <choose>
+              <when test="communityIds != null and !communityIds.isEmpty()">
+                AND community_id IN
+                <foreach item="cid" collection="communityIds" open="(" separator="," close=")">
+                  #{cid}
+                </foreach>
+              </when>
+              <otherwise>
+                AND 1 = 0
+              </otherwise>
+            </choose>
             </script>
             """)
-    long countPendingOrders(@Param("communityId") Long communityId);
+    long countPendingOrders(@Param("communityIds") List<Long> communityIds);
 
     /**
      * 计算本月评价平均总体满意度（无评价记录时 SQL AVG 返回 NULL）
@@ -84,12 +108,20 @@ public interface DashboardAnalyticsMapper {
             WHERE e.deleted = 0
               AND e.create_time &gt;= #{monthStart}
               AND e.create_time &lt; #{nextMonthStart}
-            <if test="communityId != null">
-              AND o.community_id = #{communityId}
-            </if>
+            <choose>
+              <when test="communityIds != null and !communityIds.isEmpty()">
+                AND o.community_id IN
+                <foreach item="cid" collection="communityIds" open="(" separator="," close=")">
+                  #{cid}
+                </foreach>
+              </when>
+              <otherwise>
+                AND 1 = 0
+              </otherwise>
+            </choose>
             </script>
             """)
-    BigDecimal selectMonthAvgSatisfaction(@Param("communityId") Long communityId,
+    BigDecimal selectMonthAvgSatisfaction(@Param("communityIds") List<Long> communityIds,
                                           @Param("monthStart") LocalDateTime monthStart,
                                           @Param("nextMonthStart") LocalDateTime nextMonthStart);
 
@@ -105,14 +137,22 @@ public interface DashboardAnalyticsMapper {
             WHERE deleted = 0
               AND create_time &gt;= #{startTime}
               AND create_time &lt; #{endTime}
-            <if test="communityId != null">
-              AND community_id = #{communityId}
-            </if>
+            <choose>
+              <when test="communityIds != null and !communityIds.isEmpty()">
+                AND community_id IN
+                <foreach item="cid" collection="communityIds" open="(" separator="," close=")">
+                  #{cid}
+                </foreach>
+              </when>
+              <otherwise>
+                AND 1 = 0
+              </otherwise>
+            </choose>
             GROUP BY DATE_FORMAT(create_time, '%Y-%m-%d')
             ORDER BY statDate ASC
             </script>
             """)
-    List<DailyTrendRow> selectDailyOrderTrend(@Param("communityId") Long communityId,
+    List<DailyTrendRow> selectDailyOrderTrend(@Param("communityIds") List<Long> communityIds,
                                               @Param("startTime") LocalDateTime startTime,
                                               @Param("endTime") LocalDateTime endTime);
 
@@ -126,14 +166,22 @@ public interface DashboardAnalyticsMapper {
             FROM service_order o
             INNER JOIN service_item i ON o.service_item_id = i.id
             WHERE o.deleted = 0
-            <if test="communityId != null">
-              AND o.community_id = #{communityId}
-            </if>
+            <choose>
+              <when test="communityIds != null and !communityIds.isEmpty()">
+                AND o.community_id IN
+                <foreach item="cid" collection="communityIds" open="(" separator="," close=")">
+                  #{cid}
+                </foreach>
+              </when>
+              <otherwise>
+                AND 1 = 0
+              </otherwise>
+            </choose>
             GROUP BY i.category
             ORDER BY cnt DESC, i.category ASC
             </script>
             """)
-    List<CategoryCountRow> selectCategoryDistribution(@Param("communityId") Long communityId);
+    List<CategoryCountRow> selectCategoryDistribution(@Param("communityIds") List<Long> communityIds);
 
     /**
      * 统计服务人员在手负荷 Top N（派单状态为 PENDING_ACCEPT/ACCEPTED）
@@ -150,15 +198,23 @@ public interface DashboardAnalyticsMapper {
             WHERE d.deleted = 0
               AND d.dispatch_status IN ('PENDING_ACCEPT', 'ACCEPTED')
               AND o.order_status IN ('DISPATCHED', 'ACCEPTED', 'IN_SERVICE', 'PENDING_CONFIRM')
-            <if test="communityId != null">
-              AND o.community_id = #{communityId}
-            </if>
+            <choose>
+              <when test="communityIds != null and !communityIds.isEmpty()">
+                AND o.community_id IN
+                <foreach item="cid" collection="communityIds" open="(" separator="," close=")">
+                  #{cid}
+                </foreach>
+              </when>
+              <otherwise>
+                AND 1 = 0
+              </otherwise>
+            </choose>
             GROUP BY d.staff_id, s.staff_name, s.avg_rating
             ORDER BY orderCount DESC, s.avg_rating DESC, d.staff_id ASC
             LIMIT #{limit}
             </script>
             """)
-    List<StaffLoadRow> selectStaffLoadTop(@Param("communityId") Long communityId,
+    List<StaffLoadRow> selectStaffLoadTop(@Param("communityIds") List<Long> communityIds,
                                           @Param("limit") int limit);
 
     /**
@@ -171,19 +227,28 @@ public interface DashboardAnalyticsMapper {
             FROM service_evaluation e
             INNER JOIN service_order o ON e.order_id = o.id AND o.deleted = 0
             WHERE e.deleted = 0
-            <if test="communityId != null">
-              AND o.community_id = #{communityId}
-            </if>
+            <choose>
+              <when test="communityIds != null and !communityIds.isEmpty()">
+                AND o.community_id IN
+                <foreach item="cid" collection="communityIds" open="(" separator="," close=")">
+                  #{cid}
+                </foreach>
+              </when>
+              <otherwise>
+                AND 1 = 0
+              </otherwise>
+            </choose>
             GROUP BY e.overall_score
             ORDER BY e.overall_score ASC
             </script>
             """)
-    List<ScoreCountRow> selectSatisfactionDistribution(@Param("communityId") Long communityId);
+    List<ScoreCountRow> selectSatisfactionDistribution(@Param("communityIds") List<Long> communityIds);
 
     /**
-     * 按社区对比统计订单总数、完成数与平均满意度（仅 ADMIN 调用；独立子查询避免多表直连行数膨胀）
+     * 按绑定社区对比统计订单总数、完成数与平均满意度（仅 AREA_ADMIN 调用；独立子查询避免多表直连行数膨胀）
      */
     @Select("""
+            <script>
             SELECT c.id AS communityId,
                    c.community_name AS communityName,
                    COALESCE(os.order_count, 0) AS orderCount,
@@ -207,9 +272,21 @@ public interface DashboardAnalyticsMapper {
                 GROUP BY o.community_id
             ) es ON es.community_id = c.id
             WHERE c.deleted = 0
+            <choose>
+              <when test="communityIds != null and !communityIds.isEmpty()">
+                AND c.id IN
+                <foreach item="cid" collection="communityIds" open="(" separator="," close=")">
+                  #{cid}
+                </foreach>
+              </when>
+              <otherwise>
+                AND 1 = 0
+              </otherwise>
+            </choose>
             ORDER BY orderCount DESC, c.id ASC
+            </script>
             """)
-    List<CommunityCompareRow> selectCommunityComparison();
+    List<CommunityCompareRow> selectCommunityComparison(@Param("communityIds") List<Long> communityIds);
 
     /**
      * 查询最新 N 条指定状态的待办订单预览（按创建时间倒序）
@@ -226,14 +303,22 @@ public interface DashboardAnalyticsMapper {
             LEFT JOIN service_item i ON o.service_item_id = i.id
             WHERE o.deleted = 0
               AND o.order_status = #{orderStatus}
-            <if test="communityId != null">
-              AND o.community_id = #{communityId}
-            </if>
+            <choose>
+              <when test="communityIds != null and !communityIds.isEmpty()">
+                AND o.community_id IN
+                <foreach item="cid" collection="communityIds" open="(" separator="," close=")">
+                  #{cid}
+                </foreach>
+              </when>
+              <otherwise>
+                AND 1 = 0
+              </otherwise>
+            </choose>
             ORDER BY o.create_time DESC, o.id DESC
             LIMIT #{limit}
             </script>
             """)
-    List<PendingPreviewRow> selectPendingPreview(@Param("communityId") Long communityId,
+    List<PendingPreviewRow> selectPendingPreview(@Param("communityIds") List<Long> communityIds,
                                                  @Param("orderStatus") String orderStatus,
                                                  @Param("limit") int limit);
 

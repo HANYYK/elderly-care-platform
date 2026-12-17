@@ -180,7 +180,8 @@ public class EvaluationService {
     }
 
     private void checkViewPermission(ServiceOrder order, LoginUser loginUser) {
-        if (isAdmin(loginUser)) {
+        if (isAreaAdmin(loginUser)) {
+            SecurityScopeUtils.assertCommunityAllowed(loginUser, order.getCommunityId());
             return;
         }
         if (hasRole(loginUser, RoleCode.DISPATCHER)) {
@@ -236,8 +237,8 @@ public class EvaluationService {
         return vo;
     }
 
-    private boolean isAdmin(LoginUser loginUser) {
-        return SecurityScopeUtils.isAdmin(loginUser);
+    private boolean isAreaAdmin(LoginUser loginUser) {
+        return SecurityScopeUtils.isAreaAdmin(loginUser);
     }
 
     private boolean hasRole(LoginUser loginUser, String roleCode) {

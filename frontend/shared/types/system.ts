@@ -64,7 +64,7 @@ export interface SatisfactionDistributionItem {
   count: number;
 }
 
-/** 社区运营对比项（仅 ADMIN 返回） */
+/** 社区运营对比项（仅 AREA_ADMIN 返回） */
 export interface CommunityComparisonItem {
   communityId: number;
   communityName: string;
@@ -181,6 +181,18 @@ export interface CommunityInfo {
   contactPhone: string;
   status: number;
   remark: string | null;
+}
+
+/** 区域管理员新建社区请求体 */
+export interface CommunityCreateRequest {
+  communityName: string;
+  province?: string;
+  city?: string;
+  district?: string;
+  address?: string;
+  contactName?: string;
+  contactPhone?: string;
+  remark?: string;
 }
 
 /** 站内通知查询参数 */

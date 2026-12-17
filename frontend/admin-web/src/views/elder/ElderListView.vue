@@ -28,7 +28,7 @@ import { listCommunitiesApi } from '@/api/system';
 import { useAuthStore } from '@/stores/auth';
 
 const authStore = useAuthStore();
-const isAdmin = computed(() => authStore.roles.includes(RoleCode.ADMIN));
+const isAreaAdmin = computed(() => authStore.roles.includes(RoleCode.AREA_ADMIN));
 
 const loading = ref(false);
 const exporting = ref(false);
@@ -70,7 +70,7 @@ const form = reactive({
 const dialogTitle = computed(() => (editingId.value ? '编辑老人档案' : '新增老人档案'));
 
 const formRules = computed<FormRules>(() => ({
-  communityId: isAdmin.value
+  communityId: isAreaAdmin.value
     ? [{ required: true, message: '请选择所属社区', trigger: 'change' }]
     : [],
   name: [{ required: true, message: '请输入老人姓名', trigger: 'blur' }],
@@ -201,7 +201,7 @@ function openCreate() {
   editingId.value = null;
   Object.assign(form, {
     elderCode: '',
-    communityId: isAdmin.value
+    communityId: isAreaAdmin.value
       ? (communityList.value[0]?.id ?? null)
       : (authStore.user?.communityId ?? null),
     name: '',
@@ -250,7 +250,7 @@ async function handleSubmit() {
   try {
     if (editingId.value) {
       const payload: ElderProfileUpdateRequest = {
-        communityId: isAdmin.value ? form.communityId : undefined,
+        communityId: isAreaAdmin.value ? form.communityId : undefined,
         name: form.name.trim(),
         gender: form.gender,
         birthDate: form.birthDate || null,
@@ -268,7 +268,7 @@ async function handleSubmit() {
       ElMessage.success('更新老人档案成功');
     } else {
       const payload: ElderProfileCreateRequest = {
-        communityId: isAdmin.value ? form.communityId : undefined,
+        communityId: isAreaAdmin.value ? form.communityId : undefined,
         name: form.name.trim(),
         gender: form.gender,
         birthDate: form.birthDate || null,
@@ -470,7 +470,7 @@ onMounted(async () => {
           <el-col :span="editingId ? 12 : 24">
             <el-form-item label="所属社区" prop="communityId">
               <el-select
-                v-if="isAdmin"
+                v-if="isAreaAdmin"
                 v-model="form.communityId"
                 placeholder="请选择所属社区"
                 style="width: 100%"

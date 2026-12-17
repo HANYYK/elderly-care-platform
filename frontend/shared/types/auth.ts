@@ -12,6 +12,7 @@ export interface UserProfile {
   phone: string | null;
   communityId: number | null;
   communityName: string;
+  boundCommunityIds?: number[];
   userType: string;
   lastLoginTime?: string | null;
   roles: string[];
@@ -37,4 +38,27 @@ export interface LoginResponse {
   tokenType: string;
   expiresIn: number;
   user: UserProfile;
+}
+
+/** 算术人机验证码 */
+export interface CaptchaResponse {
+  captchaId: string;
+  question: string;
+}
+
+/** 区域管理员自助注册请求 */
+export interface RegisterAreaAdminRequest {
+  username: string;
+  password: string;
+  realName: string;
+  phone?: string;
+  communityName: string;
+  captchaId: string;
+  captchaAnswer: string;
+}
+
+/** 区域管理员自助注册响应 */
+export interface RegisterAreaAdminResponse {
+  userId: number;
+  communityId: number;
 }

@@ -1,0 +1,86 @@
+/* 管理端双视角（ADMIN / DISPATCHER）作用域视觉覆盖，不改动 theme.css 全局主色 */
+
+/* 顶栏角色身份徽标 */
+.role-identity-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.role-identity-badge.is-admin {
+  background-color: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1e40af;
+}
+
+.role-identity-badge.is-dispatcher {
+  background-color: #f0fdfa;
+  border: 1px solid #99f6e4;
+  color: #0f766e;
+}
+
+/* ADMIN 平台治理视角：顶部深蓝识别条 + 深色侧栏（文字对比度均 >= 4.5:1 AA） */
+.admin-shell[data-role='admin'] .admin-header {
+  border-top: 3px solid #1d4ed8;
+}
+
+.admin-shell[data-role='admin'] .admin-sidebar {
+  background-color: #0f1e3a;
+  border-right-color: #1e3358;
+}
+
+.admin-shell[data-role='admin'] .admin-sidebar .brand-bar {
+  border-bottom-color: rgba(255, 255, 255, 0.12);
+}
+
+.admin-shell[data-role='admin'] .admin-sidebar .brand-name {
+  color: #f8fafc;
+}
+
+.admin-shell[data-role='admin'] .admin-sidebar .brand-sub {
+  color: #cbd5e1;
+}
+
+.admin-shell[data-role='admin'] .admin-sidebar .sidebar-nav {
+  scrollbar-color: rgba(148, 163, 184, 0.35) transparent;
+}
+
+.admin-shell[data-role='admin'] .admin-sidebar .nav-group-title {
+  color: #94a3b8;
+}
+
+.admin-shell[data-role='admin'] .admin-sidebar .nav-item {
+  color: #cbd5e1;
+}
+
+.admin-shell[data-role='admin'] .admin-sidebar .nav-item:hover {
+  background-color: rgba(59, 130, 246, 0.18);
+  color: #ffffff;
+}
+
+.admin-shell[data-role='admin'] .admin-sidebar .nav-item[aria-current='page'] {
+  background-color: #1e3a8a;
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.admin-shell[data-role='admin'] .admin-sidebar .nav-item[aria-current='page']::before {
+  background-color: #60a5fa;
+}
+
+.admin-shell.is-collapsed[data-role='admin'] .admin-sidebar .nav-group + .nav-group {
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  padding-top: 8px;
+}
+
+.admin-shell.is-collapsed[data-role='dispatcher'] .admin-sidebar .nav-group + .nav-group {
+  border-top: 1px solid var(--yilin-border);
+  padding-top: 8px;
+}

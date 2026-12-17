@@ -8,6 +8,7 @@ import App from './App.vue';
 import router from './router';
 import { registerPermissionDirective } from './directives/permission';
 import './styles/theme.css';
+import './styles/role-theme.css';
 
 const app = createApp(App);
 

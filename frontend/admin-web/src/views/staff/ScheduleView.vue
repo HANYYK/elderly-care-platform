@@ -25,7 +25,7 @@ import { listCommunitiesApi } from '@/api/system';
 import { useAuthStore } from '@/stores/auth';
 
 const authStore = useAuthStore();
-const isAdmin = computed(() => authStore.roles.includes(RoleCode.ADMIN));
+const isAreaAdmin = computed(() => authStore.roles.includes(RoleCode.AREA_ADMIN));
 const canWrite = computed(() => authStore.hasPermission('staff:schedule:write'));
 
 const SHIFT_SLOTS: { code: ShiftSlot; title: string; timeRange: string }[] = [
@@ -169,7 +169,7 @@ async function fetchSchedules() {
       workDateFrom: days[0].date,
       workDateTo: days[6].date,
       scheduleStatus: query.scheduleStatus || undefined,
-      communityId: isAdmin.value ? query.communityId : undefined,
+      communityId: isAreaAdmin.value ? query.communityId : undefined,
     });
     scheduleList.value = res.data.records;
   } catch {
@@ -372,7 +372,7 @@ onMounted(async () => {
         </el-select>
 
         <el-select
-          v-if="isAdmin"
+          v-if="isAreaAdmin"
           v-model="query.communityId"
           placeholder="所属社区"
           clearable
@@ -464,7 +464,7 @@ onMounted(async () => {
                     </div>
                     <div class="pill-sub">
                       <span>{{ ScheduleStatusLabelMap[item.scheduleStatus] || item.scheduleStatus }}</span>
-                      <span v-if="isAdmin" class="pill-comm">{{ item.communityName.replace('颐邻·', '') }}</span>
+                      <span v-if="isAreaAdmin" class="pill-comm">{{ item.communityName.replace('颐邻·', '') }}</span>
                     </div>
                   </button>
                 </div>

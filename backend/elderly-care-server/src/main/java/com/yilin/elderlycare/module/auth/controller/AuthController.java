@@ -2,12 +2,16 @@ package com.yilin.elderlycare.module.auth.controller;
 
 import com.yilin.elderlycare.common.api.Result;
 import com.yilin.elderlycare.common.aspect.OperationLog;
+import com.yilin.elderlycare.module.auth.dto.CaptchaResponse;
 import com.yilin.elderlycare.module.auth.dto.ChangePasswordRequest;
 import com.yilin.elderlycare.module.auth.dto.LoginRequest;
 import com.yilin.elderlycare.module.auth.dto.LoginResponse;
+import com.yilin.elderlycare.module.auth.dto.RegisterAreaAdminRequest;
+import com.yilin.elderlycare.module.auth.dto.RegisterAreaAdminResponse;
 import com.yilin.elderlycare.module.auth.dto.UpdateProfileRequest;
 import com.yilin.elderlycare.module.auth.dto.UserProfileResponse;
 import com.yilin.elderlycare.module.auth.service.AuthService;
+import com.yilin.elderlycare.module.auth.service.CaptchaService;
 import com.yilin.elderlycare.security.JwtAuthenticationFilter;
 import com.yilin.elderlycare.security.LoginUser;
 import io.swagger.v3.oas.annotations.Operation;
@@ -33,6 +37,22 @@ import org.springframework.web.bind.annotation.RestController;
 public class AuthController {
 
     private final AuthService authService;
+    private final CaptchaService captchaService;
+
+    @Operation(summary = "获取算术人机验证码")
+    @GetMapping("/captcha")
+    public Result<CaptchaResponse> captcha() {
+        return Result.success(captchaService.generate());
+    }
+
+    @Operation(summary = "区域管理员自助注册（同时新建并绑定首个社区）")
+    @OperationLog(module = "认证模块", action = "区域管理员自助注册")
+    @PostMapping("/register-area-admin")
+    public Result<RegisterAreaAdminResponse> registerAreaAdmin(@Valid @RequestBody RegisterAreaAdminRequest request,
+                                                               HttpServletRequest httpRequest) {
+        return Result.success("注册成功，请登录",
+                authService.registerAreaAdmin(request, httpRequest.getRemoteAddr()));
+    }
 
     @Operation(summary = "用户登录")
     @OperationLog(module = "认证模块", action = "用户登录")

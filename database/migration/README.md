@@ -16,3 +16,6 @@
 | `V4` | `V4__add_sys_file_upload_table.sql` | 已应用 | 新增第 22 张表 `sys_file_upload`，将文件上传元数据、相对存储路径及上传者用户归属持久化落库，替代单机内存映射 |
 | `V5` | `V5__add_order_departure_columns.sql` | 已应用 | 为 `service_order` 新增 `depart_time`、`depart_lng`、`depart_lat` 三个出发工作节点留痕字段（位置字段均允许为空，不改动 `service_execution_record`） |
 | `V6` | `V6__split_staff_role_and_permissions.sql` | 已应用 | 将 `STAFF` 拆分为 `DISPATCHER`（社区调度员）与 `WORKER`（上门服务人员），迁移测试账号归属并按角色边界矩阵收口 `ADMIN` / `DISPATCHER` / `WORKER` 权限 |
+| `V7` | `V7__security_and_performance_hardening.sql` | 已应用 | 安全加固、幂等结构补齐（`token_version`）与 6 组核心复合索引优化 |
+| `V8` | `V8__area_admin_and_user_community.sql` | 已应用 | 取消平台超管 `ADMIN`，原地升级为 `AREA_ADMIN`（区域管理员）；新增 `sys_user_community` 用户-社区绑定表；初始化 `admin` 绑定全量现有社区；裁剪 `system:role:create/update/assign/delete` 与 `system:permission:view` 权限 |
+| `V9` | `V9__dispatcher_user_manage_permissions.sql` | 已应用 | 为 `DISPATCHER`（社区调度员）授予 `system:user:list/create/update/delete` 权限，支持本社区成员账号管理 |

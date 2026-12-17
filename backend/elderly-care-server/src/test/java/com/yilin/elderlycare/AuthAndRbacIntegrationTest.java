@@ -2,6 +2,8 @@ package com.yilin.elderlycare;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.yilin.elderlycare.common.exception.BusinessException;
+import com.yilin.elderlycare.module.system.service.SysRoleService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -18,6 +20,7 @@ import java.util.Map;
 import static org.hamcrest.Matchers.greaterThanOrEqualTo;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.notNullValue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -38,6 +41,9 @@ class AuthAndRbacIntegrationTest {
 
     @Autowired
     private ObjectMapper objectMapper;
+
+    @Autowired
+    private SysRoleService sysRoleService;
 
     @Test
     @DisplayName("1. 健康检查接口应验证真实 MySQL 连通性与基础社区数据")
@@ -82,7 +88,7 @@ class AuthAndRbacIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(200))
                 .andExpect(jsonPath("$.data.username").value("admin"))
-                .andExpect(jsonPath("$.data.roles", hasItem("ADMIN")))
+                .andExpect(jsonPath("$.data.roles", hasItem("AREA_ADMIN")))
                 .andExpect(jsonPath("$.data.permissions", hasItem("system:user:list")));
 
         // 2.6 登出吊销 Token 后再次访问 /me 应返回 401
@@ -117,7 +123,7 @@ class AuthAndRbacIntegrationTest {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value(403));
 
-        // 社区调度员(DISPATCHER)无权访问系统级概览看板（含审计日志）与用户管理，但可访问业务运营看板
+        // 社区调度员(DISPATCHER)无权访问区域概览看板（含审计日志），但可访问业务运营看板及本社区成员列表
         mockMvc.perform(get("/api/v1/dashboard/overview")
                         .header("Authorization", "Bearer " + staffToken))
                 .andExpect(status().isForbidden())
@@ -128,10 +134,23 @@ class AuthAndRbacIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(200));
 
-        mockMvc.perform(get("/api/v1/system/users")
+        MvcResult staffUsersRes = mockMvc.perform(get("/api/v1/system/users")
+                        .param("pageNum", "1")
+                        .param("pageSize", "100")
                         .header("Authorization", "Bearer " + staffToken))
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.code").value(403));
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200))
+                .andReturn();
+        JsonNode staffUserRecords = objectMapper.readTree(staffUsersRes.getResponse().getContentAsString())
+                .path("data").path("records");
+        for (JsonNode rec : staffUserRecords) {
+            org.junit.jupiter.api.Assertions.assertEquals(1L, rec.path("communityId").asLong(),
+                    "DISPATCHER 用户列表仅允许包含本社区用户");
+            String ut = rec.path("userType").asText();
+            org.junit.jupiter.api.Assertions.assertTrue(
+                    "WORKER".equals(ut) || "ELDER".equals(ut) || "FAMILY".equals(ut),
+                    "DISPATCHER 用户列表仅允许包含 WORKER/ELDER/FAMILY");
+        }
 
         // 上门服务人员(WORKER)无权访问管理端看板、用户管理与老人档案
         mockMvc.perform(get("/api/v1/dashboard/overview")
@@ -266,52 +285,48 @@ class AuthAndRbacIntegrationTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value(400));
 
-        // 4.7 新增自定义角色
+        // 4.7 AREA_ADMIN 已裁剪角色体系变更写权限（create/update/assign/delete），相关接口返回 403
         Map<String, Object> createRoleReq = Map.of(
                 "roleCode", "AUDITOR_TEMP",
                 "roleName", "临时审计角色",
                 "dataScope", "COMMUNITY",
                 "description", "集成测试自定义角色"
         );
-        MvcResult createRoleRes = mockMvc.perform(post("/api/v1/system/roles")
+        mockMvc.perform(post("/api/v1/system/roles")
                         .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(createRoleReq)))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data", notNullValue()))
-                .andReturn();
-        long newRoleId = objectMapper.readTree(createRoleRes.getResponse().getContentAsString()).path("data").asLong();
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(403));
 
-        // 4.8 为自定义角色分配权限
-        mockMvc.perform(put("/api/v1/system/roles/" + newRoleId + "/permissions")
+        // 4.8 AREA_ADMIN 调用角色权限分配接口返回 403
+        mockMvc.perform(put("/api/v1/system/roles/2/permissions")
                         .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("permissionIds", List.of(100L, 112L)))))
-                .andExpect(status().isOk());
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(403));
 
-        // 4.9 修改自定义角色
+        // 4.9 AREA_ADMIN 调用修改角色接口返回 403
         Map<String, Object> updateRoleReq = Map.of(
                 "roleName", "临时审计角色已更新",
-                "dataScope", "ALL",
+                "dataScope", "COMMUNITY_SET",
                 "description", "集成测试更新描述",
                 "status", 1
         );
-        mockMvc.perform(put("/api/v1/system/roles/" + newRoleId)
+        mockMvc.perform(put("/api/v1/system/roles/2")
                         .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(updateRoleReq)))
-                .andExpect(status().isOk());
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(403));
 
-        // 4.10 删除自定义角色
-        mockMvc.perform(delete("/api/v1/system/roles/" + newRoleId)
-                        .header("Authorization", "Bearer " + adminToken))
-                .andExpect(status().isOk());
-
-        // 4.11 校验内置角色不可删除
+        // 4.10 AREA_ADMIN 调用删除角色接口返回 403，且服务层仍保护内置角色不可删除
         mockMvc.perform(delete("/api/v1/system/roles/1")
                         .header("Authorization", "Bearer " + adminToken))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value(400));
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(403));
+        assertThrows(BusinessException.class, () -> sysRoleService.deleteRole(1L));
     }
 
     @Test
@@ -363,13 +378,14 @@ class AuthAndRbacIntegrationTest {
     void adminRoleShouldRejectLockoutPermissionChange() throws Exception {
         String adminToken = loginAndGetToken("admin", "Yilin@2026");
 
-        // 尝试清空内置 ADMIN 角色权限应被拦截
+        // 尝试清空内置 AREA_ADMIN 角色权限：接口返回 403 且服务层防锁死拦截
         mockMvc.perform(put("/api/v1/system/roles/1/permissions")
                         .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("permissionIds", List.of()))))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value(400));
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(403));
+        assertThrows(BusinessException.class, () -> sysRoleService.assignPermissions(1L, List.of(), null));
 
         // 异常分页参数（pageNum=0, pageSize=999）应被安全裁剪并正常返回 200
         mockMvc.perform(get("/api/v1/system/users")

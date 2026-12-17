@@ -11,10 +11,41 @@ const routes: RouteRecordRaw[] = [
     meta: { title: '登录管理后台', requiresAuth: false },
   },
   {
+    path: '/register',
+    name: 'Register',
+    component: () => import('@/views/RegisterView.vue'),
+    meta: { title: '注册区域管理员', requiresAuth: false },
+  },
+  {
     path: '/',
     component: () => import('@/layout/MainLayout.vue'),
     meta: { requiresAuth: true },
     children: [
+      {
+        path: 'platform',
+        name: 'PlatformOverview',
+        component: () => import('@/views/PlatformOverviewView.vue'),
+        meta: {
+          title: '区域概览',
+          permission: 'dashboard:view',
+          icon: 'Monitor',
+          group: '系统管理',
+          adminOnly: true,
+          requiresAuth: true,
+        },
+      },
+      {
+        path: 'communities',
+        name: 'MyCommunities',
+        component: () => import('@/views/community/MyCommunitiesView.vue'),
+        meta: {
+          title: '我的社区',
+          icon: 'OfficeBuilding',
+          group: '系统管理',
+          adminOnly: true,
+          requiresAuth: true,
+        },
+      },
       {
         path: 'dashboard',
         name: 'Dashboard',
@@ -147,7 +178,7 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/views/system/RoleManageView.vue'),
         meta: {
           title: '角色权限',
-          permission: 'system:role:list',
+          permission: 'system:role:assign',
           icon: 'Key',
           group: '系统管理',
           requiresAuth: true,
@@ -192,10 +223,15 @@ const routes: RouteRecordRaw[] = [
 ];
 
 export function resolveDefaultAdminRoute(authStore: ReturnType<typeof useAuthStore>): string {
+  // 按账号角色决定默认落地页：AREA_ADMIN 进入区域总览，DISPATCHER 进入社区工作台
+  if (authStore.hasPermission('dashboard:view')) {
+    return authStore.isAreaAdmin ? '/platform' : '/dashboard';
+  }
   const rootRoute = routes.find((r) => r.path === '/');
   const children = rootRoute?.children ?? [];
   for (const child of children) {
     if (child.meta?.hidden) continue;
+    if (child.meta?.adminOnly && !authStore.isAreaAdmin) continue;
     const perm = child.meta?.permission as string | undefined;
     if (!perm || authStore.hasPermission(perm)) {
       return child.path.startsWith('/') ? child.path : `/${child.path}`;
@@ -205,7 +241,7 @@ export function resolveDefaultAdminRoute(authStore: ReturnType<typeof useAuthSto
 }
 
 const router = createRouter({
-  history: createWebHistory(),
+  history: createWebHistory(import.meta.env.BASE_URL),
   routes,
 });
 
@@ -220,10 +256,26 @@ registerUnauthorizedHandler(() => {
   }
 });
 
+function updateDocumentTitle(toPath: string, rawTitle: string | undefined, authStore: ReturnType<typeof useAuthStore>) {
+  const brandSuffix =
+    authStore.isAuthenticated && authStore.profileLoaded
+      ? authStore.isAreaAdmin
+        ? '颐邻云 · 区域管理后台'
+        : '颐邻云 · 社区调度工作台'
+      : '颐邻云管理后台';
+
+  let pageTitle = rawTitle;
+  if (toPath === '/dashboard' && authStore.profileLoaded) {
+    pageTitle = authStore.isAreaAdmin ? '区域运行概况' : '社区工作台';
+  } else if (toPath === '/system/users' && authStore.profileLoaded) {
+    pageTitle = authStore.isAreaAdmin ? '调度员管理' : '成员管理';
+  }
+  document.title = pageTitle ? `${pageTitle} · ${brandSuffix}` : '颐邻云 · 社区养老服务管理平台';
+}
+
 router.beforeEach(async (to) => {
   const authStore = useAuthStore();
-  const pageTitle = to.meta.title as string | undefined;
-  document.title = pageTitle ? `${pageTitle} · 颐邻云管理后台` : '颐邻云 · 社区养老服务管理平台';
+  updateDocumentTitle(to.path, to.meta.title as string | undefined, authStore);
 
   if (to.path === '/login') {
     if (authStore.isAuthenticated) {
@@ -259,16 +311,29 @@ router.beforeEach(async (to) => {
 
     if (!authStore.hasAdminPortalAccess) {
       await authStore.logout();
-      ElMessage.warning('仅系统管理员与社区调度员可进入管理后台');
+      ElMessage.warning('仅区域管理员与社区调度员可进入管理后台');
       return '/login';
     }
+
+    updateDocumentTitle(to.path, to.meta.title as string | undefined, authStore);
 
     if (to.path === '/') {
       return resolveDefaultAdminRoute(authStore);
     }
 
+    if (to.meta.adminOnly && !authStore.isAreaAdmin) {
+      ElMessage.warning('该功能仅区域管理员可用');
+      return '/dashboard';
+    }
+
     const requiredPermission = to.meta.permission as string | undefined;
     if (requiredPermission && !authStore.hasPermission(requiredPermission)) {
+      const isSystemRoute =
+        to.path.startsWith('/system') || to.meta.group === '系统管理' || Boolean(to.meta.adminOnly);
+      if (isSystemRoute && !authStore.isAreaAdmin) {
+        ElMessage.warning('该功能仅区域管理员可用');
+        return { path: '/403', query: { reason: 'admin_only' } };
+      }
       return '/403';
     }
   }

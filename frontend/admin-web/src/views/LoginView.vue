@@ -33,11 +33,12 @@ async function handleSubmit() {
       password: form.password,
     });
     ElMessage.success('登录成功');
-    const redirect = resolveSafeRedirect(
-      route.query.redirect,
-      resolveDefaultAdminRoute(authStore),
-    );
-    await router.replace(redirect);
+    const defaultTarget = resolveDefaultAdminRoute(authStore);
+    const resolved = resolveSafeRedirect(route.query.redirect, defaultTarget);
+    // 防止上一管理员会话残留的 /platform 或 /system 重定向链接让非区域管理员账号误撞拦截
+    const isAdminOnlyTarget = resolved.startsWith('/platform') || resolved.startsWith('/system');
+    const finalTarget = isAdminOnlyTarget && !authStore.isAreaAdmin ? defaultTarget : resolved;
+    await router.replace(finalTarget);
   } catch (err) {
     const msg = err instanceof Error ? err.message : '登录失败，请检查账号和密码';
     errorHint.value = msg;
@@ -89,7 +90,7 @@ async function handleSubmit() {
         </div>
 
         <h1 class="brand-title">社区养老服务管理后台</h1>
-        <p class="brand-desc">面向社区调度员与系统管理员的一体化服务调度与运营管理平台。</p>
+        <p class="brand-desc">面向社区调度员与区域管理员的一体化服务调度与运营管理平台。</p>
 
         <div class="highlight-grid">
           <div class="highlight-item">
@@ -117,7 +118,7 @@ async function handleSubmit() {
     <section class="form-panel">
       <div class="form-box">
         <h2 class="form-heading">账号登录</h2>
-        <p class="form-sub">请使用系统管理员或社区调度员账号登录</p>
+        <p class="form-sub">请使用区域管理员或社区调度员账号登录</p>
 
         <el-alert
           v-if="errorHint"
@@ -172,6 +173,15 @@ async function handleSubmit() {
             登录管理后台
           </el-button>
         </form>
+
+        <p class="role-entry-tip">
+          区域管理员与社区调度员使用同一入口，登录后按账号自动进入对应工作台
+        </p>
+
+        <div class="register-entry">
+          <span>还没有管理区？</span>
+          <el-button link type="primary" @click="router.push('/register')">注册区域管理员</el-button>
+        </div>
       </div>
 
       <footer class="login-footer">
@@ -337,6 +347,28 @@ async function handleSubmit() {
   margin-top: var(--yilin-space-2);
   width: 100%;
   font-weight: 600;
+}
+
+.role-entry-tip {
+  margin: var(--yilin-space-4) 0 0;
+  padding: 8px 12px;
+  border-radius: var(--yilin-radius-sm);
+  background-color: #f8fafc;
+  border: 1px solid var(--yilin-border);
+  font-size: var(--yilin-font-xs);
+  line-height: 1.5;
+  color: var(--yilin-text-secondary);
+  text-align: center;
+}
+
+.register-entry {
+  margin-top: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  font-size: var(--yilin-font-sm);
+  color: var(--yilin-text-secondary);
 }
 
 .login-footer {

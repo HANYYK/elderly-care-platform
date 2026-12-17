@@ -1,5 +1,6 @@
 import type {
   BusinessDashboard,
+  CommunityCreateRequest,
   CommunityInfo,
   DashboardOverview,
   HealthStatus,
@@ -20,8 +21,10 @@ export function getDashboardOverviewApi() {
   return http.get<DashboardOverview>('/dashboard/overview');
 }
 
-export function getBusinessDashboardApi() {
-  return http.get<BusinessDashboard>('/dashboard/business');
+export function getBusinessDashboardApi(communityId?: number) {
+  return http.get<BusinessDashboard>('/dashboard/business', {
+    params: communityId != null ? { communityId } : undefined,
+  });
 }
 
 export interface UserQueryParams {
@@ -30,6 +33,7 @@ export interface UserQueryParams {
   keyword?: string;
   status?: number;
   roleCode?: string;
+  communityId?: number;
 }
 
 export function pageUsersApi(params: UserQueryParams) {
@@ -66,4 +70,8 @@ export function listPermissionsApi() {
 
 export function listCommunitiesApi() {
   return http.get<CommunityInfo[]>('/system/communities');
+}
+
+export function createCommunityApi(data: CommunityCreateRequest) {
+  return http.post<CommunityInfo>('/system/communities', data);
 }

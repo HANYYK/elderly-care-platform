@@ -128,12 +128,12 @@ class SecurityAndLogicHardeningTest {
                         .header("Authorization", "Bearer " + elderTokenB))
                 .andExpect(status().isUnauthorized());
 
-        // 1.2 管理员重置密码或禁用账号均递增值 version，使已签发 Token 失效
-        String adminToken = loginAndGetToken("admin", "Yilin@2026");
+        // 1.2 所属社区调度员重置密码或禁用社区成员账号均递增值 version，使已签发 Token 失效
+        String staff01Token = loginAndGetToken("staff01", "Yilin@2026");
         String elderNewToken = loginAndGetToken("elder01", "NewPass2026A");
 
         mockMvc.perform(put("/api/v1/system/users/4")
-                        .header("Authorization", "Bearer " + adminToken)
+                        .header("Authorization", "Bearer " + staff01Token)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
                                 "realName", "周长青",
@@ -153,7 +153,7 @@ class SecurityAndLogicHardeningTest {
 
         String familyToken = loginAndGetToken("family01", "Yilin@2026");
         mockMvc.perform(patch("/api/v1/system/users/6/status")
-                        .header("Authorization", "Bearer " + adminToken)
+                        .header("Authorization", "Bearer " + staff01Token)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("status", 0))))
                 .andExpect(status().isOk());
@@ -194,15 +194,15 @@ class SecurityAndLogicHardeningTest {
         String staff01Token = loginAndGetToken("staff01", "Yilin@2026");
         String adminToken = loginAndGetToken("admin", "Yilin@2026");
 
-        // DISPATCHER 无权修改系统用户或为角色提权
-        mockMvc.perform(put("/api/v1/system/users/2")
+        // DISPATCHER 无权修改系统管理员账号或为社区用户提权
+        mockMvc.perform(put("/api/v1/system/users/4")
                         .header("Authorization", "Bearer " + staff01Token)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
-                                "realName", "陈晨",
-                                "gender", 2,
+                                "realName", "周长青",
+                                "gender", 1,
                                 "communityId", 1,
-                                "userType", "DISPATCHER",
+                                "userType", "AREA_ADMIN",
                                 "status", 1,
                                 "roleIds", List.of(1)
                         ))))
@@ -214,14 +214,14 @@ class SecurityAndLogicHardeningTest {
                         .content(objectMapper.writeValueAsString(Map.of("permissionIds", List.of(100, 102, 109)))))
                 .andExpect(status().isForbidden());
 
-        // 即使 ADMIN 也不能把内置 admin 账号的 ADMIN 角色移除
+        // 即使 AREA_ADMIN 也不能把内置 admin 账号的 AREA_ADMIN 角色移除
         mockMvc.perform(put("/api/v1/system/users/1")
                         .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
-                                "realName", "系统管理员",
+                                "realName", "区域管理员",
                                 "gender", 1,
-                                "userType", "ADMIN",
+                                "userType", "AREA_ADMIN",
                                 "status", 1,
                                 "roleIds", List.of(2)
                         ))))

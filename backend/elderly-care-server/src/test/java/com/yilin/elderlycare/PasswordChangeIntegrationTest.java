@@ -204,7 +204,7 @@ class PasswordChangeIntegrationTest {
         payload.put("realName", "  李护工新名  ");
         payload.put("phone", "13912345678");
         payload.put("username", "hacked_admin");
-        payload.put("userType", "ADMIN");
+        payload.put("userType", "AREA_ADMIN");
         payload.put("communityId", 999L);
 
         MvcResult updateRes = mockMvc.perform(put("/api/v1/auth/profile")

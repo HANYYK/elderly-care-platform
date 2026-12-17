@@ -143,19 +143,29 @@ public class EmergencyEventService {
     }
 
     /**
-     * 管理端分页查询紧急事件（DISPATCHER 仅本社区、ADMIN 全部；未结案按严重程度降序+上报时间升序）
+     * 管理端分页查询紧急事件（DISPATCHER 仅本社区、AREA_ADMIN 仅绑定社区集合；未结案按严重程度降序+上报时间升序）
      */
     public PageResult<EmergencyEventVO> pageEmergencies(EmergencyQueryRequest query, LoginUser loginUser) {
         long safePageNum = Math.max(1L, query.getPageNum());
         long safePageSize = Math.min(100L, Math.max(1L, query.getPageSize()));
 
-        boolean isAdmin = hasRole(loginUser, RoleCode.ADMIN);
+        boolean isAreaAdmin = hasRole(loginUser, RoleCode.AREA_ADMIN);
         boolean isDispatcher = hasRole(loginUser, RoleCode.DISPATCHER);
-        if (!isAdmin && !isDispatcher) {
+        if (!isAreaAdmin && !isDispatcher) {
             throw new BusinessException(ResultCode.FORBIDDEN, "无权查看应急事件列表");
         }
 
-        Long communityScope = isAdmin ? query.getCommunityId() : requireStaffCommunityId(loginUser);
+        List<Long> communityScope;
+        if (isAreaAdmin) {
+            if (query.getCommunityId() != null) {
+                SecurityScopeUtils.assertCommunityAllowed(loginUser, query.getCommunityId());
+                communityScope = List.of(query.getCommunityId());
+            } else {
+                communityScope = SecurityScopeUtils.visibleCommunityIds(loginUser);
+            }
+        } else {
+            communityScope = List.of(requireStaffCommunityId(loginUser));
+        }
 
         String statusFilter = null;
         if (StringUtils.hasText(query.getEventStatus())) {
@@ -175,6 +185,10 @@ public class EmergencyEventService {
 
         if (query.getDateFrom() != null && query.getDateTo() != null && query.getDateFrom().isAfter(query.getDateTo())) {
             throw new BusinessException(ResultCode.BAD_REQUEST, "开始日期不能晚于结束日期");
+        }
+
+        if (communityScope.isEmpty()) {
+            return new PageResult<>(0, safePageNum, safePageSize, Collections.emptyList());
         }
 
         LocalDateTime startTime = query.getDateFrom() != null ? query.getDateFrom().atStartOfDay() : null;
@@ -268,16 +282,10 @@ public class EmergencyEventService {
     }
 
     private void checkManageCommunityScope(Long targetCommunityId, LoginUser loginUser) {
-        if (hasRole(loginUser, RoleCode.ADMIN)) {
-            return;
-        }
-        if (!hasRole(loginUser, RoleCode.DISPATCHER)) {
+        if (!hasRole(loginUser, RoleCode.AREA_ADMIN) && !hasRole(loginUser, RoleCode.DISPATCHER)) {
             throw new BusinessException(ResultCode.FORBIDDEN, "无权操作应急事件记录");
         }
-        Long staffCommId = requireStaffCommunityId(loginUser);
-        if (!Objects.equals(staffCommId, targetCommunityId)) {
-            throw new BusinessException(ResultCode.FORBIDDEN, "无权查看或处置其他社区的紧急事件");
-        }
+        SecurityScopeUtils.assertCommunityAllowed(loginUser, targetCommunityId);
     }
 
     private Long requireStaffCommunityId(LoginUser loginUser) {

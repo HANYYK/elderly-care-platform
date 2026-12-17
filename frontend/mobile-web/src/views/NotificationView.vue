@@ -2,6 +2,7 @@
 import { onMounted, ref } from 'vue';
 import { showSuccessToast } from 'vant';
 import { NotifyTypeLabelMap, formatDateTime, type NotificationVO } from '@shared/index';
+import { useMobileNotificationStore } from '@/stores/notification';
 import {
   getUnreadCountApi,
   markAllNotificationsReadApi,
@@ -9,6 +10,7 @@ import {
   pageNotificationsApi,
 } from '@/api/notification';
 
+const notificationStore = useMobileNotificationStore();
 const loading = ref(false);
 const unreadOnly = ref(false);
 const unreadCount = ref(0);
@@ -26,6 +28,7 @@ async function loadData() {
       }),
     ]);
     unreadCount.value = Number(countRes.data ?? 0);
+    notificationStore.setUnreadCount(unreadCount.value);
     list.value = listRes.data.records;
   } catch {
     // 统一由拦截器提示
@@ -45,6 +48,7 @@ async function handleReadItem(item: NotificationVO) {
     await markNotificationReadApi(item.id);
     item.isRead = 1;
     unreadCount.value = Math.max(0, unreadCount.value - 1);
+    notificationStore.setUnreadCount(unreadCount.value);
     showSuccessToast('已标记为已读');
   } catch {
     // 统一由拦截器提示
@@ -55,6 +59,7 @@ async function handleMarkAllRead() {
   if (unreadCount.value <= 0) return;
   try {
     const res = await markAllNotificationsReadApi();
+    notificationStore.setUnreadCount(0);
     showSuccessToast(res.data > 0 ? `已将 ${res.data} 条消息标为已读` : '暂无未读消息');
     await loadData();
   } catch {

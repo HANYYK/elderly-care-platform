@@ -5,7 +5,7 @@ package com.yilin.elderlycare.common.constant;
  */
 public final class RoleCode {
 
-    public static final String ADMIN = "ADMIN";
+    public static final String AREA_ADMIN = "AREA_ADMIN";
     public static final String DISPATCHER = "DISPATCHER";
     public static final String WORKER = "WORKER";
     public static final String ELDER = "ELDER";

@@ -5,18 +5,22 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.yilin.elderlycare.common.api.PageResult;
 import com.yilin.elderlycare.common.api.ResultCode;
 import com.yilin.elderlycare.common.exception.BusinessException;
+import com.yilin.elderlycare.common.security.SecurityScopeUtils;
 import com.yilin.elderlycare.module.system.dto.OperationLogQueryRequest;
 import com.yilin.elderlycare.module.system.dto.OperationLogVO;
 import com.yilin.elderlycare.module.system.entity.SysOperationLog;
 import com.yilin.elderlycare.module.system.entity.SysUser;
 import com.yilin.elderlycare.module.system.mapper.SysOperationLogMapper;
+import com.yilin.elderlycare.module.system.mapper.SysUserCommunityMapper;
 import com.yilin.elderlycare.module.system.mapper.SysUserMapper;
+import com.yilin.elderlycare.security.LoginUser;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -32,11 +36,16 @@ public class OperationLogService {
 
     private final SysOperationLogMapper sysOperationLogMapper;
     private final SysUserMapper sysUserMapper;
+    private final SysUserCommunityMapper sysUserCommunityMapper;
+
+    public PageResult<OperationLogVO> pageLogs(OperationLogQueryRequest query) {
+        return pageLogs(query, null);
+    }
 
     /**
-     * 分页查询操作审计日志（按操作时间与主键倒序）
+     * 分页查询操作审计日志（按操作时间与主键倒序，AREA_ADMIN 限定绑定社区关联用户日志）
      */
-    public PageResult<OperationLogVO> pageLogs(OperationLogQueryRequest query) {
+    public PageResult<OperationLogVO> pageLogs(OperationLogQueryRequest query, LoginUser loginUser) {
         OperationLogQueryRequest safeQuery = query != null ? query : new OperationLogQueryRequest();
 
         if (safeQuery.getSuccess() != null && safeQuery.getSuccess() != 0 && safeQuery.getSuccess() != 1) {
@@ -52,6 +61,20 @@ public class OperationLogService {
         long safePageSize = Math.min(100L, Math.max(1L, safeQuery.getPageSize()));
 
         LambdaQueryWrapper<SysOperationLog> wrapper = new LambdaQueryWrapper<>();
+        if (loginUser != null && SecurityScopeUtils.isAreaAdmin(loginUser)) {
+            List<Long> visibleCommunityIds = SecurityScopeUtils.visibleCommunityIds(loginUser);
+            if (visibleCommunityIds.isEmpty()) {
+                return new PageResult<>(0, safePageNum, safePageSize, Collections.emptyList());
+            }
+            Set<Long> scopedUserIds = resolveScopedUserIds(visibleCommunityIds);
+            if (loginUser.getUserId() != null) {
+                scopedUserIds.add(loginUser.getUserId());
+            }
+            if (scopedUserIds.isEmpty()) {
+                return new PageResult<>(0, safePageNum, safePageSize, Collections.emptyList());
+            }
+            wrapper.in(SysOperationLog::getUserId, scopedUserIds);
+        }
         if (StringUtils.hasText(safeQuery.getModule())) {
             wrapper.eq(SysOperationLog::getModule, safeQuery.getModule().trim());
         }
@@ -86,6 +109,20 @@ public class OperationLogService {
                 .map(entity -> toVO(entity, realNameMap))
                 .toList();
         return new PageResult<>(page.getTotal(), page.getCurrent(), page.getSize(), records);
+    }
+
+    private Set<Long> resolveScopedUserIds(List<Long> communityIds) {
+        Set<Long> userIds = new HashSet<>();
+        if (communityIds == null || communityIds.isEmpty()) {
+            return userIds;
+        }
+        sysUserMapper.selectList(
+                        new LambdaQueryWrapper<SysUser>()
+                                .select(SysUser::getId)
+                                .in(SysUser::getCommunityId, communityIds))
+                .forEach(u -> userIds.add(u.getId()));
+        userIds.addAll(sysUserCommunityMapper.selectUserIdsByCommunityIds(communityIds));
+        return userIds;
     }
 
     private Map<Long, String> loadUserRealNames(List<SysOperationLog> entities) {

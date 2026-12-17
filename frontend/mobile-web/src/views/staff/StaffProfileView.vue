@@ -13,12 +13,14 @@ import { getUnreadCountApi } from '@/api/notification';
 import { pageOrdersApi } from '@/api/order';
 import { pageStaffApi } from '@/api/staff';
 import { useMobileAuthStore } from '@/stores/auth';
+import { useMobileNotificationStore } from '@/stores/notification';
 
 const PASSWORD_STRENGTH_RE = /^(?=.*[A-Za-z])(?=.*\d)\S{8,32}$/;
 const PHONE_RE = /^1[3-9]\d{9}$/;
 
 const router = useRouter();
 const authStore = useMobileAuthStore();
+const notificationStore = useMobileNotificationStore();
 
 const loading = ref(false);
 const staffProfile = ref<StaffVO | null>(null);
@@ -95,6 +97,7 @@ async function loadProfile() {
     monthCompletedCount.value =
       Number(completedRes.data.total ?? 0) + Number(evaluatedRes.data.total ?? 0);
     unreadCount.value = Number(unreadRes.data ?? 0);
+    notificationStore.setUnreadCount(unreadCount.value);
   } catch {
     // 统一由拦截器提示
   } finally {
@@ -271,12 +274,20 @@ onMounted(loadProfile);
             icon="bell-o"
             is-link
             clickable
-            @click="router.push('/notifications')"
+            @click="router.push('/staff/messages')"
           >
             <template v-if="unreadCount > 0" #value>
               <van-badge :content="unreadCount" max="99" />
             </template>
           </van-cell>
+          <van-cell
+            title="服务须知"
+            label="上门礼仪、签到规范与应急边界"
+            icon="description-o"
+            is-link
+            clickable
+            @click="router.push('/staff/notice')"
+          />
           <van-cell
             title="修改个人资料"
             icon="edit"

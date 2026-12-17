@@ -158,7 +158,12 @@ async function handleChangePassword() {
                 {{ currentUser?.username || '-' }}
               </el-descriptions-item>
               <el-descriptions-item label="所属社区">
-                {{ currentUser?.communityName || '全平台' }}
+                {{
+                  currentUser?.communityName ||
+                  (currentUser?.boundCommunityIds?.length
+                    ? `已绑定 ${currentUser.boundCommunityIds.length} 个社区`
+                    : '暂未绑定社区')
+                }}
               </el-descriptions-item>
               <el-descriptions-item label="拥有角色">
                 <el-tag

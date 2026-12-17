@@ -49,6 +49,8 @@ public class SecurityConfig {
                     auth.requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                             .requestMatchers(
                                     "/api/v1/auth/login",
+                                    "/api/v1/auth/captcha",
+                                    "/api/v1/auth/register-area-admin",
                                     "/api/v1/health",
                                     "/favicon.ico"
                             ).permitAll();

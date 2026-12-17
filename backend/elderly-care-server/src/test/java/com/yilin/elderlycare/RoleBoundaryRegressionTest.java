@@ -3,11 +3,13 @@ package com.yilin.elderlycare;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.yilin.elderlycare.common.constant.OrderStatus;
+import com.yilin.elderlycare.common.exception.BusinessException;
 import com.yilin.elderlycare.module.file.service.FileStorageService;
 import com.yilin.elderlycare.module.order.entity.OrderDispatch;
 import com.yilin.elderlycare.module.order.entity.ServiceOrder;
 import com.yilin.elderlycare.module.order.mapper.OrderDispatchMapper;
 import com.yilin.elderlycare.module.order.mapper.ServiceOrderMapper;
+import com.yilin.elderlycare.module.system.service.SysRoleService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -39,6 +41,7 @@ import java.util.Map;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.not;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -67,6 +70,9 @@ class RoleBoundaryRegressionTest {
 
     @Autowired
     private FileStorageService fileStorageService;
+
+    @Autowired
+    private SysRoleService sysRoleService;
 
     private final List<Path> createdFiles = new ArrayList<>();
 
@@ -210,7 +216,7 @@ class RoleBoundaryRegressionTest {
 
     @Test
     @Transactional
-    @DisplayName("3. 角色权限矩阵契约校验：5内置角色权限数(34/25/10/11/4)及ADMIN防锁死保护")
+    @DisplayName("3. 角色权限矩阵契约校验：5内置角色权限数(29/25/10/11/4)及AREA_ADMIN权限裁剪与防锁死保护")
     void roleMatrixCountsAndPermissionAssignmentShouldMatchSpec() throws Exception {
         String adminToken = loginAndGetToken("admin", "Yilin@2026");
 
@@ -236,27 +242,30 @@ class RoleBoundaryRegressionTest {
             }
         }
 
-        assertEquals(34, permCountByCode.get("ADMIN"), "ADMIN 应持有 34 项权限");
-        assertEquals(25, permCountByCode.get("DISPATCHER"), "DISPATCHER 应持有 25 项权限");
+        assertEquals(29, permCountByCode.get("AREA_ADMIN"), "AREA_ADMIN 应持有 29 项权限");
+        assertEquals(29, permCountByCode.get("DISPATCHER"), "DISPATCHER 应持有 29 项权限");
         assertEquals(10, permCountByCode.get("ELDER"), "ELDER 应持有 10 项权限");
         assertEquals(11, permCountByCode.get("FAMILY"), "FAMILY 应持有 11 项权限");
         assertEquals(4, permCountByCode.get("WORKER"), "WORKER 应持有 4 项权限");
 
-        // 验证系统管理角色权限分配接口在矩阵编辑场景下正常工作且可恢复（事务内自动回滚）
+        // AREA_ADMIN 已裁剪 system:role:assign 权限，通过接口修改任意角色权限返回 403
         mockMvc.perform(put("/api/v1/system/roles/" + dispatcherId + "/permissions")
                         .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("permissionIds", dispatcherOrigPerms))))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.code").value(200));
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(403));
 
-        // 尝试剥夺 ADMIN 核心管理权限应返回 400
         mockMvc.perform(put("/api/v1/system/roles/1/permissions")
                         .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("permissionIds", List.of(100L)))))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value(400));
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(403));
+
+        // 服务层仍保留内置 AREA_ADMIN 核心管理权限防锁死保护
+        assertThrows(BusinessException.class,
+                () -> sysRoleService.assignPermissions(1L, List.of(100L), null));
     }
 
     private ServiceOrder createTempOrder(String orderNo, String status) {

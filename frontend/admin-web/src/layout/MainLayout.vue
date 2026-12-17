@@ -19,6 +19,7 @@ import {
   Key,
   List,
   Medal,
+  Monitor,
   OfficeBuilding,
   Setting,
   SwitchButton,
@@ -29,7 +30,6 @@ import {
   formatDateTime,
   NotifyTypeLabelMap,
   NotifyTypeToneMap,
-  RoleLabelMap,
   type NotificationVO,
 } from '@shared/index';
 import {
@@ -58,6 +58,8 @@ const ICON_MAP: Record<string, Component> = {
   Document,
   List,
   Medal,
+  Monitor,
+  OfficeBuilding,
   User,
   UserFilled,
   Key,
@@ -156,11 +158,17 @@ onMounted(() => {
 });
 
 const currentUser = computed(() => authStore.user);
+const isAreaAdmin = computed(() => authStore.isAreaAdmin);
+const roleView = computed(() => authStore.roleView);
 const defaultHomePath = computed(() => resolveDefaultAdminRoute(authStore));
-const primaryRoleLabel = computed(() => {
-  const firstRole = currentUser.value?.roles?.[0];
-  return firstRole ? RoleLabelMap[firstRole] ?? firstRole : '社区调度员';
-});
+const boundCommunityCount = computed(() => currentUser.value?.boundCommunityIds?.length ?? 0);
+const brandSubtitle = computed(() => (isAreaAdmin.value ? '区域管理后台' : '社区调度工作台'));
+const homeBreadcrumbLabel = computed(() => (isAreaAdmin.value ? '区域概览' : '工作台'));
+const identityBadgeText = computed(() =>
+  isAreaAdmin.value
+    ? `区域管理员 · ${boundCommunityCount.value} 个社区`
+    : `📍 社区调度员 · ${currentUser.value?.communityName || '本社区'}`,
+);
 const avatarChar = computed(() => {
   const name = currentUser.value?.realName || currentUser.value?.username || '管';
   return name.slice(0, 1);
@@ -172,32 +180,78 @@ const authorizedMenuItems = computed<NavMenuItem[]>(() => {
   return children
     .filter((child) => {
       if (child.meta?.hidden) return false;
+      if (child.meta?.adminOnly && !isAreaAdmin.value) return false;
       const perm = child.meta?.permission as string | undefined;
       return !perm || authStore.hasPermission(perm);
     })
-    .map((child) => ({
-      path: child.path.startsWith('/') ? child.path : `/${child.path}`,
-      title: (child.meta?.title as string) || child.path,
-      iconName: (child.meta?.icon as string) || 'DataAnalysis',
-      group: child.meta?.group as string | undefined,
-    }));
+    .map((child) => {
+      const path = child.path.startsWith('/') ? child.path : `/${child.path}`;
+      let title = (child.meta?.title as string) || child.path;
+      if (path === '/system/users') {
+        title = isAreaAdmin.value ? '调度员管理' : '成员管理';
+      }
+      return {
+        path,
+        title,
+        iconName: (child.meta?.icon as string) || 'DataAnalysis',
+        group: child.meta?.group as string | undefined,
+      };
+    });
 });
 
-const topLevelMenus = computed(() => authorizedMenuItems.value.filter((item) => !item.group));
+const sidebarGroups = computed(() => {
+  const items = authorizedMenuItems.value;
+  const dashboardItem = items.find((item) => item.path === '/dashboard');
+  const platformItem = items.find((item) => item.path === '/platform');
+  const businessItems = items.filter((item) => item.group === '养老业务');
+  const systemItems = items.filter((item) => item.group === '系统管理' && item.path !== '/platform');
 
-const groupedMenus = computed(() => {
-  const groups = new Map<string, NavMenuItem[]>();
-  for (const item of authorizedMenuItems.value) {
-    if (!item.group) continue;
-    const list = groups.get(item.group) ?? [];
-    list.push(item);
-    groups.set(item.group, list);
+  if (isAreaAdmin.value) {
+    const governanceItems: NavMenuItem[] = [];
+    if (platformItem) governanceItems.push(platformItem);
+    governanceItems.push(...systemItems);
+
+    const supervisionItems: NavMenuItem[] = [];
+    if (dashboardItem) supervisionItems.push({ ...dashboardItem, title: '运营看板' });
+    supervisionItems.push(...businessItems);
+
+    return [
+      { groupName: '区域治理', items: governanceItems },
+      { groupName: '社区业务', items: supervisionItems },
+    ].filter((grp) => grp.items.length > 0);
   }
-  return Array.from(groups.entries()).map(([groupName, items]) => ({ groupName, items }));
+
+  const workspaceItems: NavMenuItem[] = [];
+  if (dashboardItem) workspaceItems.push({ ...dashboardItem, title: '社区工作台' });
+
+  return [
+    { groupName: '工作台', items: workspaceItems },
+    { groupName: '本社区业务', items: [...businessItems, ...systemItems] },
+  ].filter((grp) => grp.items.length > 0);
 });
 
-const currentTitle = computed(() => (route.meta.title as string) || '运营概览');
-const currentGroup = computed(() => route.meta.group as string | undefined);
+const currentTitle = computed(() => {
+  if (route.path === '/dashboard') {
+    return isAreaAdmin.value ? '区域运行概况' : '社区工作台';
+  }
+  if (route.path === '/system/users') {
+    return isAreaAdmin.value ? '调度员管理' : '成员管理';
+  }
+  return (route.meta.title as string) || '运营概览';
+});
+
+const currentGroup = computed(() => {
+  if (route.path === '/platform' || route.path === '/communities') {
+    return isAreaAdmin.value ? '区域治理' : undefined;
+  }
+  if (route.path === '/dashboard') {
+    return isAreaAdmin.value ? '社区业务' : '工作台';
+  }
+  const rawGroup = route.meta.group as string | undefined;
+  if (rawGroup === '系统管理') return isAreaAdmin.value ? '区域治理' : '本社区业务';
+  if (rawGroup === '养老业务') return isAreaAdmin.value ? '社区业务' : '本社区业务';
+  return rawGroup;
+});
 
 async function handleCommand(cmd: string) {
   if (cmd === 'profile') {
@@ -222,29 +276,18 @@ async function handleCommand(cmd: string) {
 </script>
 
 <template>
-  <div class="admin-shell" :class="{ 'is-collapsed': isCollapsed }">
+  <div class="admin-shell" :data-role="roleView" :class="{ 'is-collapsed': isCollapsed }">
     <aside class="admin-sidebar">
       <div class="brand-bar">
         <div class="brand-logo" aria-hidden="true">颐</div>
         <div v-if="!isCollapsed" class="brand-text">
           <div class="brand-name">颐邻云</div>
-          <div class="brand-sub">社区养老服务平台</div>
+          <div class="brand-sub">{{ brandSubtitle }}</div>
         </div>
       </div>
 
       <nav class="sidebar-nav" aria-label="主导航">
-        <router-link
-          v-for="item in topLevelMenus"
-          :key="item.path"
-          :to="item.path"
-          class="nav-item"
-          :aria-current="route.path === item.path ? 'page' : undefined"
-        >
-          <el-icon class="nav-icon"><component :is="ICON_MAP[item.iconName] || DataAnalysis" /></el-icon>
-          <span v-if="!isCollapsed" class="nav-label">{{ item.title }}</span>
-        </router-link>
-
-        <div v-for="grp in groupedMenus" :key="grp.groupName" class="nav-group">
+        <div v-for="(grp, idx) in sidebarGroups" :key="grp.groupName" class="nav-group" :class="{ 'is-first-group': idx === 0 }">
           <div v-if="!isCollapsed" class="nav-group-title">
             <span>{{ grp.groupName }}</span>
           </div>
@@ -254,6 +297,7 @@ async function handleCommand(cmd: string) {
             :key="item.path"
             :to="item.path"
             class="nav-item"
+            :title="isCollapsed ? item.title : undefined"
             :aria-current="route.path === item.path ? 'page' : undefined"
           >
             <el-icon class="nav-icon"><component :is="ICON_MAP[item.iconName] || User" /></el-icon>
@@ -280,9 +324,11 @@ async function handleCommand(cmd: string) {
           </button>
 
           <el-breadcrumb separator="/">
-            <el-breadcrumb-item :to="{ path: defaultHomePath }">首页</el-breadcrumb-item>
-            <el-breadcrumb-item v-if="currentGroup">{{ currentGroup }}</el-breadcrumb-item>
-            <el-breadcrumb-item>{{ currentTitle }}</el-breadcrumb-item>
+            <el-breadcrumb-item :to="{ path: defaultHomePath }">{{ homeBreadcrumbLabel }}</el-breadcrumb-item>
+            <template v-if="route.path !== defaultHomePath">
+              <el-breadcrumb-item v-if="currentGroup">{{ currentGroup }}</el-breadcrumb-item>
+              <el-breadcrumb-item>{{ currentTitle }}</el-breadcrumb-item>
+            </template>
           </el-breadcrumb>
         </div>
 
@@ -304,17 +350,15 @@ async function handleCommand(cmd: string) {
             </button>
           </el-badge>
 
-          <el-tag size="small" effect="plain" class="community-pill">
-            <el-icon><OfficeBuilding /></el-icon>
-            <span>{{ currentUser?.communityName || '全平台' }}</span>
-          </el-tag>
+          <span class="role-identity-badge" :class="isAreaAdmin ? 'is-admin' : 'is-dispatcher'">
+            {{ identityBadgeText }}
+          </span>
 
           <el-dropdown trigger="click" @command="handleCommand">
             <button type="button" class="user-trigger">
               <span class="user-avatar" aria-hidden="true">{{ avatarChar }}</span>
               <span class="user-meta">
                 <span class="user-name">{{ currentUser?.realName || currentUser?.username }}</span>
-                <span class="user-role">{{ primaryRoleLabel }}</span>
               </span>
               <el-icon class="arrow-icon"><ArrowDown /></el-icon>
             </button>
@@ -482,6 +526,10 @@ async function handleCommand(cmd: string) {
   gap: 4px;
 }
 
+.nav-group.is-first-group {
+  margin-top: 0;
+}
+
 .nav-group-title {
   display: flex;
   align-items: center;
@@ -590,18 +638,6 @@ async function handleCommand(cmd: string) {
   gap: 14px;
 }
 
-.community-pill {
-  background-color: var(--el-color-primary-light-9);
-  border-color: var(--el-color-primary-light-7);
-  color: var(--el-color-primary);
-}
-
-.community-pill :deep(.el-tag__content) {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
 .user-trigger {
   display: inline-flex;
   align-items: center;
@@ -640,11 +676,6 @@ async function handleCommand(cmd: string) {
   font-size: 13px;
   font-weight: 600;
   color: var(--yilin-text-primary);
-}
-
-.user-role {
-  font-size: 11px;
-  color: var(--yilin-text-muted);
 }
 
 .arrow-icon {

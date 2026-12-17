@@ -57,7 +57,8 @@ public class OrderReviewService {
     }
 
     private void checkCommunityScope(ServiceOrder order, LoginUser loginUser) {
-        if (SecurityScopeUtils.isAdmin(loginUser)) {
+        if (SecurityScopeUtils.isAreaAdmin(loginUser)) {
+            SecurityScopeUtils.assertCommunityAllowed(loginUser, order.getCommunityId());
             return;
         }
         Long commId = SecurityScopeUtils.requireDispatcherCommunityId(loginUser);

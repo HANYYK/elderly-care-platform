@@ -128,32 +128,28 @@ public class FamilyRelationService {
     }
 
     /**
-     * 管理端分页查询家属绑定申请（DISPATCHER 仅本社区、ADMIN 全部）
+     * 管理端分页查询家属绑定申请（DISPATCHER 仅本社区、AREA_ADMIN 仅绑定社区集合）
      */
     public PageResult<FamilyRelationVO> pageBindings(FamilyBindQueryRequest query, LoginUser loginUser) {
         long safePageNum = Math.max(1L, query.getPageNum());
         long safePageSize = Math.min(100L, Math.max(1L, query.getPageSize()));
 
-        boolean isAdmin = hasRole(loginUser, RoleCode.ADMIN);
+        boolean isAreaAdmin = hasRole(loginUser, RoleCode.AREA_ADMIN);
         boolean isDispatcher = hasRole(loginUser, RoleCode.DISPATCHER);
-        if (!isAdmin && !isDispatcher) {
+        if (!isAreaAdmin && !isDispatcher) {
             throw new BusinessException(ResultCode.FORBIDDEN, "无权查看家属绑定申请列表");
         }
 
-        Long communityScope = null;
-        if (isAdmin) {
-            communityScope = query.getCommunityId();
+        List<Long> communityScope;
+        if (isAreaAdmin) {
+            if (query.getCommunityId() != null) {
+                SecurityScopeUtils.assertCommunityAllowed(loginUser, query.getCommunityId());
+                communityScope = List.of(query.getCommunityId());
+            } else {
+                communityScope = SecurityScopeUtils.visibleCommunityIds(loginUser);
+            }
         } else {
-            communityScope = requireStaffCommunityId(loginUser);
-        }
-
-        LambdaQueryWrapper<FamilyRelation> wrapper = new LambdaQueryWrapper<>();
-
-        // 按社区范围限定所属老人集合，保证 DISPATCHER 无法越权看到其他社区申请
-        if (communityScope != null) {
-            wrapper.apply(
-                    "EXISTS (SELECT 1 FROM elder_profile ep WHERE ep.id = family_relation.elder_id AND ep.deleted = 0 AND ep.community_id = {0})",
-                    communityScope);
+            communityScope = List.of(requireStaffCommunityId(loginUser));
         }
 
         if (StringUtils.hasText(query.getBindStatus())) {
@@ -161,7 +157,21 @@ public class FamilyRelationService {
             if (!VALID_BIND_STATUSES.contains(status)) {
                 throw new BusinessException(ResultCode.BAD_REQUEST, "不支持的绑定状态筛选值");
             }
-            wrapper.eq(FamilyRelation::getBindStatus, status);
+        }
+
+        if (communityScope.isEmpty()) {
+            return new PageResult<>(0, safePageNum, safePageSize, Collections.emptyList());
+        }
+
+        LambdaQueryWrapper<FamilyRelation> wrapper = new LambdaQueryWrapper<>();
+
+        // 按可见社区集合限定所属老人集合，保证无法越权看到其他社区申请
+        String communityInSql = communityScope.stream().map(String::valueOf).collect(Collectors.joining(","));
+        wrapper.apply(
+                "EXISTS (SELECT 1 FROM elder_profile ep WHERE ep.id = family_relation.elder_id AND ep.deleted = 0 AND ep.community_id IN (" + communityInSql + "))");
+
+        if (StringUtils.hasText(query.getBindStatus())) {
+            wrapper.eq(FamilyRelation::getBindStatus, query.getBindStatus().trim());
         }
 
         if (StringUtils.hasText(query.getKeyword())) {
@@ -237,7 +247,7 @@ public class FamilyRelationService {
     }
 
     /**
-     * 解除已通过的家属绑定关系（仅 APPROVED 可解除，家属本人、本社区 DISPATCHER 或 ADMIN 可操作）
+     * 解除已通过的家属绑定关系（仅 APPROVED 可解除，家属本人、本社区 DISPATCHER 或绑定社区的 AREA_ADMIN 可操作）
      */
     @Transactional(rollbackFor = Exception.class)
     public void unbind(Long id, LoginUser loginUser) {
@@ -246,9 +256,7 @@ public class FamilyRelationService {
             throw new BusinessException(ResultCode.NOT_FOUND, "绑定记录不存在");
         }
 
-        if (hasRole(loginUser, RoleCode.ADMIN)) {
-            // 平台管理员全量可操作
-        } else if (hasRole(loginUser, RoleCode.DISPATCHER)) {
+        if (hasRole(loginUser, RoleCode.AREA_ADMIN) || hasRole(loginUser, RoleCode.DISPATCHER)) {
             ElderProfile elder = elderProfileMapper.selectById(relation.getElderId());
             if (elder == null) {
                 throw new BusinessException(ResultCode.NOT_FOUND, "关联老人档案不存在");
@@ -277,10 +285,7 @@ public class FamilyRelationService {
         if (elder == null) {
             throw new BusinessException(ResultCode.NOT_FOUND, "老人档案不存在");
         }
-        if (hasRole(loginUser, RoleCode.ADMIN)) {
-            return elder;
-        }
-        if (hasRole(loginUser, RoleCode.DISPATCHER)) {
+        if (hasRole(loginUser, RoleCode.AREA_ADMIN) || hasRole(loginUser, RoleCode.DISPATCHER)) {
             checkStaffCommunityScope(elder.getCommunityId(), loginUser);
             return elder;
         }
@@ -359,13 +364,7 @@ public class FamilyRelationService {
     }
 
     private void checkStaffCommunityScope(Long targetCommunityId, LoginUser loginUser) {
-        if (hasRole(loginUser, RoleCode.ADMIN)) {
-            return;
-        }
-        Long staffCommId = requireStaffCommunityId(loginUser);
-        if (!Objects.equals(staffCommId, targetCommunityId)) {
-            throw new BusinessException(ResultCode.FORBIDDEN, "无权操作其他社区数据");
-        }
+        SecurityScopeUtils.assertCommunityAllowed(loginUser, targetCommunityId);
     }
 
     private Long requireStaffCommunityId(LoginUser loginUser) {

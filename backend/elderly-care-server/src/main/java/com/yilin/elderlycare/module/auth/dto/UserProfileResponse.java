@@ -19,6 +19,7 @@ public class UserProfileResponse {
     private String phone;
     private Long communityId;
     private String communityName;
+    private List<Long> boundCommunityIds;
     private String userType;
     private LocalDateTime lastLoginTime;
     private List<String> roles;

@@ -66,6 +66,7 @@ app:
   security:
     # 是否隔离上门服务人员与社区社工的调度/建档写权限（默认开启，置 false 可快速回退）
     segregate-worker-permissions: ${APP_SECURITY_SEGREGATE_WORKER_PERMISSIONS:true}
+    register-limit-per-hour: ${APP_SECURITY_REGISTER_LIMIT_PER_HOUR:5}
     login-rate-limit:
       enabled: ${APP_LOGIN_RATE_LIMIT_ENABLED:true}
       max-attempts: 5

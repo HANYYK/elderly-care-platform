@@ -156,9 +156,12 @@ public class ElderProfileService {
      */
     private LambdaQueryWrapper<ElderProfile> buildElderQueryWrapper(ElderProfileQueryRequest query, LoginUser loginUser) {
         LambdaQueryWrapper<ElderProfile> wrapper = new LambdaQueryWrapper<>();
-        if (isAdmin(loginUser)) {
+        if (isAreaAdmin(loginUser)) {
             if (query.getCommunityId() != null) {
+                SecurityScopeUtils.assertCommunityAllowed(loginUser, query.getCommunityId());
                 wrapper.eq(ElderProfile::getCommunityId, query.getCommunityId());
+            } else {
+                SecurityScopeUtils.applyCommunityScope(wrapper, loginUser, ElderProfile::getCommunityId);
             }
         } else if (isDispatcher(loginUser)) {
             // DISPATCHER 强制锁定本社区数据范围，不信任前端传入的 communityId
@@ -256,10 +259,11 @@ public class ElderProfileService {
 
         Long nextCommunityId = existing.getCommunityId();
         if (request.getCommunityId() != null && !Objects.equals(request.getCommunityId(), existing.getCommunityId())) {
-            if (!isAdmin(loginUser)) {
+            if (!isAreaAdmin(loginUser)) {
                 throw new BusinessException(ResultCode.FORBIDDEN, "无权操作其他社区数据");
             }
             validateCommunityExists(request.getCommunityId());
+            SecurityScopeUtils.assertCommunityAllowed(loginUser, request.getCommunityId());
             nextCommunityId = request.getCommunityId();
         }
         validateUserBinding(request.getUserId(), nextCommunityId);
@@ -305,7 +309,8 @@ public class ElderProfileService {
         if (entity == null) {
             throw new BusinessException(ResultCode.NOT_FOUND, "老人档案不存在");
         }
-        if (isAdmin(loginUser)) {
+        if (isAreaAdmin(loginUser)) {
+            SecurityScopeUtils.assertCommunityAllowed(loginUser, entity.getCommunityId());
             return entity;
         }
         if (isDispatcher(loginUser)) {
@@ -329,11 +334,12 @@ public class ElderProfileService {
     }
 
     private Long resolveCreateCommunityId(Long requestedCommunityId, LoginUser loginUser) {
-        if (isAdmin(loginUser)) {
+        if (isAreaAdmin(loginUser)) {
             if (requestedCommunityId == null) {
                 throw new BusinessException(ResultCode.BAD_REQUEST, "所属社区不能为空");
             }
             validateCommunityExists(requestedCommunityId);
+            SecurityScopeUtils.assertCommunityAllowed(loginUser, requestedCommunityId);
             return requestedCommunityId;
         }
         Long staffCommunityId = requireStaffCommunityId(loginUser);
@@ -403,8 +409,8 @@ public class ElderProfileService {
         return new BusinessException(ResultCode.CONFLICT, "档案编号已存在");
     }
 
-    private boolean isAdmin(LoginUser loginUser) {
-        return SecurityScopeUtils.isAdmin(loginUser);
+    private boolean isAreaAdmin(LoginUser loginUser) {
+        return SecurityScopeUtils.isAreaAdmin(loginUser);
     }
 
     private boolean isDispatcher(LoginUser loginUser) {

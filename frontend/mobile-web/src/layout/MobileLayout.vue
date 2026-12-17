@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, onMounted, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useMobileAuthStore } from '@/stores/auth';
+import { useMobileNotificationStore } from '@/stores/notification';
 
 const route = useRoute();
 const router = useRouter();
 const authStore = useMobileAuthStore();
+const notificationStore = useMobileNotificationStore();
 
 const isFamilyPort = computed(() => authStore.isFamilyPort);
 const isFamilyMainTab = computed(
@@ -21,6 +23,32 @@ const pageTitle = computed(() => {
 const showBack = computed(() => Boolean(route.meta.showBack) && !isFamilyMainTab.value);
 const hideTabbar = computed(
   () => !authStore.isWorker && Boolean(route.meta.hideTabbar) && !isFamilyMainTab.value,
+);
+const workerMessageBadge = computed<number | string | undefined>(() => {
+  const count = notificationStore.unreadCount;
+  if (count <= 0) return undefined;
+  return count > 99 ? '99+' : count;
+});
+
+function syncWorkerUnreadBadge() {
+  if (authStore.isAuthenticated && authStore.isWorker) {
+    notificationStore.refreshUnreadCount();
+  } else {
+    notificationStore.resetUnread();
+  }
+}
+
+onMounted(syncWorkerUnreadBadge);
+
+watch(
+  () => [authStore.isAuthenticated, authStore.isWorker, route.path] as const,
+  ([authed, isWorker]) => {
+    if (authed && isWorker) {
+      notificationStore.refreshUnreadCount();
+    } else if (!authed || !isWorker) {
+      notificationStore.resetUnread();
+    }
+  },
 );
 
 function handleBack() {
@@ -62,6 +90,10 @@ function handleBack() {
       inactive-color="#4b5563"
     >
       <van-tabbar-item replace to="/staff/tasks" icon="todo-list-o">待服务</van-tabbar-item>
+      <van-tabbar-item replace to="/staff/schedule" icon="calendar-o">排班</van-tabbar-item>
+      <van-tabbar-item replace to="/staff/messages" icon="chat-o" :badge="workerMessageBadge">
+        消息
+      </van-tabbar-item>
       <van-tabbar-item replace to="/staff/profile" icon="user-o">我的</van-tabbar-item>
     </van-tabbar>
 

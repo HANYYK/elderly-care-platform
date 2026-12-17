@@ -37,7 +37,7 @@ public class SysRoleController {
     private final SysRoleService sysRoleService;
 
     @Operation(summary = "查询角色列表及关联权限ID")
-    @PreAuthorize("hasAuthority('system:role:list')")
+    @PreAuthorize("hasAnyAuthority('system:role:list', 'system:user:list')")
     @GetMapping
     public Result<List<RoleVO>> listRoles() {
         return Result.success(sysRoleService.listRoles());

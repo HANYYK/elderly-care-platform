@@ -440,11 +440,11 @@ class WorkerPermissionSegregationTest {
                 () -> staffIdentityGuard.assertSchedulerOnly(null));
         assertEquals(ResultCode.UNAUTHORIZED.getCode(), nullEx.getCode());
 
-        // 4.2 同时持有 ADMIN 与 WORKER 双角色（即使未绑定 service_staff）也必须先被 WORKER 拦截 → 403
+        // 4.2 同时持有 AREA_ADMIN 与 WORKER 双角色（即使未绑定 service_staff）也必须先被 WORKER 拦截 → 403
         LoginUser dualRoleUser = new LoginUser(
                 9999L, "dual_role", "hash", "双角色", "13800009999",
                 1L, "测试社区", "WORKER", true,
-                List.of(RoleCode.ADMIN, RoleCode.WORKER), List.of("order:review"));
+                List.of(RoleCode.AREA_ADMIN, RoleCode.WORKER), List.of("order:review"));
         BusinessException workerEx = assertThrows(BusinessException.class,
                 () -> staffIdentityGuard.assertSchedulerOnly(dualRoleUser));
         assertEquals(ResultCode.FORBIDDEN.getCode(), workerEx.getCode());

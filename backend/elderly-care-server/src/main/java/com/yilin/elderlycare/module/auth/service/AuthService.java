@@ -1,22 +1,36 @@
 package com.yilin.elderlycare.module.auth.service;
 
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.yilin.elderlycare.common.api.ResultCode;
+import com.yilin.elderlycare.common.constant.RoleCode;
 import com.yilin.elderlycare.common.exception.BusinessException;
 import com.yilin.elderlycare.module.auth.dto.ChangePasswordRequest;
 import com.yilin.elderlycare.module.auth.dto.LoginRequest;
 import com.yilin.elderlycare.module.auth.dto.LoginResponse;
+import com.yilin.elderlycare.module.auth.dto.RegisterAreaAdminRequest;
+import com.yilin.elderlycare.module.auth.dto.RegisterAreaAdminResponse;
 import com.yilin.elderlycare.module.auth.dto.UpdateProfileRequest;
 import com.yilin.elderlycare.module.auth.dto.UserProfileResponse;
+import com.yilin.elderlycare.module.system.entity.CommunityInfo;
+import com.yilin.elderlycare.module.system.entity.SysRole;
 import com.yilin.elderlycare.module.system.entity.SysUser;
+import com.yilin.elderlycare.module.system.entity.SysUserCommunity;
+import com.yilin.elderlycare.module.system.entity.SysUserRole;
+import com.yilin.elderlycare.module.system.mapper.CommunityInfoMapper;
+import com.yilin.elderlycare.module.system.mapper.SysRoleMapper;
+import com.yilin.elderlycare.module.system.mapper.SysUserCommunityMapper;
 import com.yilin.elderlycare.module.system.mapper.SysUserMapper;
+import com.yilin.elderlycare.module.system.mapper.SysUserRoleMapper;
 import com.yilin.elderlycare.security.JwtProperties;
 import com.yilin.elderlycare.security.JwtTokenProvider;
 import com.yilin.elderlycare.security.LoginRateLimiter;
 import com.yilin.elderlycare.security.LoginUser;
+import com.yilin.elderlycare.security.RegisterRateLimiter;
 import com.yilin.elderlycare.security.TokenBlacklistService;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
@@ -24,10 +38,15 @@ import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.util.Collections;
+import java.util.List;
+import java.util.Locale;
+import java.util.UUID;
 import java.util.regex.Pattern;
 
 /**
@@ -45,8 +64,94 @@ public class AuthService {
     private final JwtProperties jwtProperties;
     private final TokenBlacklistService tokenBlacklistService;
     private final SysUserMapper sysUserMapper;
+    private final SysUserCommunityMapper sysUserCommunityMapper;
+    private final CommunityInfoMapper communityInfoMapper;
+    private final SysRoleMapper sysRoleMapper;
+    private final SysUserRoleMapper sysUserRoleMapper;
     private final PasswordEncoder passwordEncoder;
     private final LoginRateLimiter loginRateLimiter;
+    private final RegisterRateLimiter registerRateLimiter;
+    private final CaptchaService captchaService;
+
+    @Transactional(rollbackFor = Exception.class)
+    public RegisterAreaAdminResponse registerAreaAdmin(RegisterAreaAdminRequest request, String clientIp) {
+        registerRateLimiter.checkAndRecord(clientIp);
+        captchaService.verifyAndConsume(request.getCaptchaId(), request.getCaptchaAnswer());
+
+        String username = request.getUsername().trim();
+        String realName = request.getRealName().trim();
+        String communityName = request.getCommunityName().trim();
+        String phone = StringUtils.hasText(request.getPhone()) ? request.getPhone().trim() : null;
+
+        if (communityName.length() < 2 || communityName.length() > 50) {
+            throw new BusinessException(ResultCode.BAD_REQUEST, "社区名称长度需在2到50个字符之间");
+        }
+        if (!PASSWORD_STRENGTH_PATTERN.matcher(request.getPassword()).matches()) {
+            throw new BusinessException(ResultCode.BAD_REQUEST, "登录密码需为8-32位且同时包含字母和数字");
+        }
+
+        Long usernameCount = sysUserMapper.selectCount(
+                new LambdaQueryWrapper<SysUser>().eq(SysUser::getUsername, username));
+        if (usernameCount != null && usernameCount > 0) {
+            throw new BusinessException(ResultCode.CONFLICT, "该账号名不可用");
+        }
+
+        Long communityCount = communityInfoMapper.selectCount(
+                new LambdaQueryWrapper<CommunityInfo>().eq(CommunityInfo::getCommunityName, communityName));
+        if (communityCount != null && communityCount > 0) {
+            throw new BusinessException(ResultCode.CONFLICT, "社区名称已存在");
+        }
+
+        CommunityInfo community = new CommunityInfo();
+        community.setCommunityCode("COMM_" + UUID.randomUUID().toString()
+                .replace("-", "").substring(0, 12).toUpperCase(Locale.ROOT));
+        community.setCommunityName(communityName);
+        community.setProvince("");
+        community.setCity("");
+        community.setDistrict("");
+        community.setAddress("");
+        community.setContactName(realName);
+        community.setContactPhone(phone != null ? phone : "");
+        community.setStatus(1);
+        communityInfoMapper.insert(community);
+
+        SysUser user = new SysUser();
+        user.setUsername(username);
+        user.setPasswordHash(passwordEncoder.encode(request.getPassword()));
+        user.setRealName(realName);
+        user.setPhone(phone);
+        user.setGender(0);
+        user.setCommunityId(null);
+        user.setUserType(RoleCode.AREA_ADMIN);
+        user.setStatus(1);
+        user.setTokenVersion(0);
+        try {
+            sysUserMapper.insert(user);
+        } catch (DuplicateKeyException ex) {
+            // 逻辑删除的历史同名账号仍占用 uk_sys_user_username 唯一索引
+            throw new BusinessException(ResultCode.CONFLICT, "该账号名不可用");
+        }
+
+        SysRole areaAdminRole = sysRoleMapper.selectOne(
+                new LambdaQueryWrapper<SysRole>()
+                        .eq(SysRole::getRoleCode, RoleCode.AREA_ADMIN)
+                        .last("LIMIT 1"));
+        if (areaAdminRole == null) {
+            throw new BusinessException(ResultCode.INTERNAL_ERROR, "系统内置区域管理员角色缺失");
+        }
+        SysUserRole userRole = new SysUserRole();
+        userRole.setUserId(user.getId());
+        userRole.setRoleId(areaAdminRole.getId());
+        userRole.setCreateTime(LocalDateTime.now());
+        sysUserRoleMapper.insert(userRole);
+
+        SysUserCommunity userCommunity = new SysUserCommunity();
+        userCommunity.setUserId(user.getId());
+        userCommunity.setCommunityId(community.getId());
+        sysUserCommunityMapper.insert(userCommunity);
+
+        return new RegisterAreaAdminResponse(user.getId(), community.getId());
+    }
 
     public LoginResponse login(LoginRequest request) {
         return login(request, null);
@@ -184,13 +289,21 @@ public class AuthService {
         String phone = freshUser != null ? freshUser.getPhone() : loginUser.getPhone();
         LocalDateTime lastLoginTime = freshUser != null ? freshUser.getLastLoginTime() : null;
 
+        List<Long> boundCommunityIds = loginUser.getRoles() != null && loginUser.getRoles().contains(RoleCode.AREA_ADMIN)
+                ? sysUserCommunityMapper.selectCommunityIdsByUserId(loginUser.getUserId())
+                : Collections.emptyList();
+        String communityName = loginUser.getRoles() != null && loginUser.getRoles().contains(RoleCode.AREA_ADMIN)
+                ? "区域管理(" + boundCommunityIds.size() + "个社区)"
+                : loginUser.getCommunityName();
+
         return UserProfileResponse.builder()
                 .id(loginUser.getUserId())
                 .username(loginUser.getUsername())
                 .realName(realName)
                 .phone(phone)
                 .communityId(loginUser.getCommunityId())
-                .communityName(loginUser.getCommunityName())
+                .communityName(communityName)
+                .boundCommunityIds(boundCommunityIds)
                 .userType(loginUser.getUserType())
                 .lastLoginTime(lastLoginTime)
                 .roles(loginUser.getRoles())

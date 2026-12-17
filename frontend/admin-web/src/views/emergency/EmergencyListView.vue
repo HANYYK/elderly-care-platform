@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { Check, Finished, Refresh, Search, View } from '@element-plus/icons-vue';
 import PageContainer from '@/components/PageContainer.vue';
@@ -26,8 +27,10 @@ import {
 import { listCommunitiesApi } from '@/api/system';
 import { useAuthStore } from '@/stores/auth';
 
+const route = useRoute();
+const router = useRouter();
 const authStore = useAuthStore();
-const isAdmin = computed(() => authStore.roles.includes(RoleCode.ADMIN));
+const isAreaAdmin = computed(() => authStore.roles.includes(RoleCode.AREA_ADMIN));
 const canHandle = computed(() => authStore.hasPermission('emergency:handle'));
 
 const loading = ref(false);
@@ -76,7 +79,7 @@ function tableRowClassName({ row }: { row: EmergencyEventVO }): string {
 }
 
 async function loadCommunities() {
-  if (!isAdmin.value) return;
+  if (!isAreaAdmin.value) return;
   const res = await listCommunitiesApi();
   communityList.value = res.data;
 }
@@ -92,13 +95,18 @@ async function fetchEmergencies() {
       severityLevel: query.severityLevel || undefined,
       dateFrom: dateFrom || undefined,
       dateTo: dateTo || undefined,
-      communityId: isAdmin.value ? query.communityId : undefined,
+      communityId: isAreaAdmin.value ? query.communityId : undefined,
     });
     tableData.value = res.data.records;
     total.value = res.data.total;
   } finally {
     loading.value = false;
   }
+}
+
+function syncStatusFromRoute() {
+  const statusParam = route.query.eventStatus;
+  query.eventStatus = typeof statusParam === 'string' ? statusParam : '';
 }
 
 function handleSearch() {
@@ -112,6 +120,11 @@ function handleReset() {
   query.communityId = undefined;
   dateRange.value = null;
   query.pageNum = 1;
+  if (route.query.eventStatus) {
+    // 清理 query 交由路由监听触发一次刷新，避免重复请求
+    router.replace({ path: '/emergencies' });
+    return;
+  }
   fetchEmergencies();
 }
 
@@ -190,7 +203,17 @@ async function submitResolve() {
   }
 }
 
+watch(
+  () => route.query.eventStatus,
+  () => {
+    syncStatusFromRoute();
+    query.pageNum = 1;
+    fetchEmergencies();
+  },
+);
+
 onMounted(() => {
+  syncStatusFromRoute();
   loadCommunities();
   fetchEmergencies();
 });
@@ -203,7 +226,7 @@ onMounted(() => {
   >
     <FilterCard>
       <el-select
-        v-if="isAdmin"
+        v-if="isAreaAdmin"
         v-model="query.communityId"
         placeholder="全部社区"
         clearable
@@ -306,7 +329,7 @@ onMounted(() => {
             {{ row.eventTypeLabel || EmergencyTypeLabelMap[row.eventType] || row.eventType }}
           </template>
         </el-table-column>
-        <el-table-column v-if="isAdmin" prop="communityName" label="所属社区" min-width="135" show-overflow-tooltip />
+        <el-table-column v-if="isAreaAdmin" prop="communityName" label="所属社区" min-width="135" show-overflow-tooltip />
         <el-table-column label="涉事老人" min-width="145" show-overflow-tooltip>
           <template #default="{ row }">
             <div class="cell-primary">{{ row.elderName }}</div>

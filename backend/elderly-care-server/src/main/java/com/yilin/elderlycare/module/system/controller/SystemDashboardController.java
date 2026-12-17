@@ -15,6 +15,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.time.LocalDateTime;
@@ -50,17 +51,18 @@ public class SystemDashboardController {
         return Result.success(data);
     }
 
-    @Operation(summary = "获取第一阶段系统看板概览统计")
-    @PreAuthorize("hasRole('ADMIN')")
+    @Operation(summary = "获取区域管理员看板概览统计（限定绑定社区）")
+    @PreAuthorize("hasRole('AREA_ADMIN')")
     @GetMapping("/dashboard/overview")
-    public Result<DashboardOverviewVO> overview() {
-        return Result.success(systemDashboardService.getOverview());
+    public Result<DashboardOverviewVO> overview(@AuthenticationPrincipal LoginUser loginUser) {
+        return Result.success(systemDashboardService.getOverview(loginUser));
     }
 
     @Operation(summary = "获取养老业务运营看板聚合统计")
     @PreAuthorize("hasAuthority('dashboard:view')")
     @GetMapping("/dashboard/business")
-    public Result<BusinessDashboardVO> business(@AuthenticationPrincipal LoginUser loginUser) {
-        return Result.success(businessDashboardService.getBusinessDashboard(loginUser));
+    public Result<BusinessDashboardVO> business(@AuthenticationPrincipal LoginUser loginUser,
+                                                @RequestParam(required = false) Long communityId) {
+        return Result.success(businessDashboardService.getBusinessDashboard(loginUser, communityId));
     }
 }

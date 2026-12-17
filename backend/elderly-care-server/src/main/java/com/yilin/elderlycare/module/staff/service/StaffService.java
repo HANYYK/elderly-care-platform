@@ -71,10 +71,13 @@ public class StaffService {
         long safePageSize = Math.min(100L, Math.max(1L, query.getPageSize()));
 
         LambdaQueryWrapper<ServiceStaff> wrapper = new LambdaQueryWrapper<>();
-        boolean isManager = isAdmin(loginUser) || hasRole(loginUser, RoleCode.DISPATCHER);
-        if (isAdmin(loginUser)) {
+        boolean isManager = isAreaAdmin(loginUser) || hasRole(loginUser, RoleCode.DISPATCHER);
+        if (isAreaAdmin(loginUser)) {
             if (query.getCommunityId() != null) {
+                SecurityScopeUtils.assertCommunityAllowed(loginUser, query.getCommunityId());
                 wrapper.eq(ServiceStaff::getCommunityId, query.getCommunityId());
+            } else {
+                SecurityScopeUtils.applyCommunityScope(wrapper, loginUser, ServiceStaff::getCommunityId);
             }
         } else if (hasRole(loginUser, RoleCode.DISPATCHER)) {
             // DISPATCHER 强制锁定本社区数据，不信任前端传入的 communityId
@@ -173,10 +176,11 @@ public class StaffService {
         Long nextCommunityId = existing.getCommunityId();
         boolean communityChanged = false;
         if (request.getCommunityId() != null && !Objects.equals(request.getCommunityId(), existing.getCommunityId())) {
-            if (!isAdmin(loginUser)) {
+            if (!isAreaAdmin(loginUser)) {
                 throw new BusinessException(ResultCode.FORBIDDEN, "无权跨社区迁移服务人员");
             }
             validateCommunityExists(request.getCommunityId());
+            SecurityScopeUtils.assertCommunityAllowed(loginUser, request.getCommunityId());
             long activeDispatchCount = orderDispatchMapper.selectCount(
                     new LambdaQueryWrapper<OrderDispatch>()
                             .eq(OrderDispatch::getStaffId, id)
@@ -285,7 +289,8 @@ public class StaffService {
         if (staff == null) {
             throw new BusinessException(ResultCode.NOT_FOUND, "服务人员档案不存在");
         }
-        if (isAdmin(loginUser)) {
+        if (isAreaAdmin(loginUser)) {
+            SecurityScopeUtils.assertCommunityAllowed(loginUser, staff.getCommunityId());
             return staff;
         }
         if (hasRole(loginUser, RoleCode.DISPATCHER)) {
@@ -309,7 +314,8 @@ public class StaffService {
         if (staff == null) {
             throw new BusinessException(ResultCode.NOT_FOUND, "服务人员档案不存在");
         }
-        if (isAdmin(loginUser)) {
+        if (isAreaAdmin(loginUser)) {
+            SecurityScopeUtils.assertCommunityAllowed(loginUser, staff.getCommunityId());
             return staff;
         }
         if (!hasRole(loginUser, RoleCode.DISPATCHER)) {
@@ -323,11 +329,12 @@ public class StaffService {
     }
 
     private Long resolveTargetCommunityId(Long requestedCommunityId, LoginUser loginUser) {
-        if (isAdmin(loginUser)) {
+        if (isAreaAdmin(loginUser)) {
             if (requestedCommunityId == null) {
                 throw new BusinessException(ResultCode.BAD_REQUEST, "管理员新增服务人员必须选择所属社区");
             }
             validateCommunityExists(requestedCommunityId);
+            SecurityScopeUtils.assertCommunityAllowed(loginUser, requestedCommunityId);
             return requestedCommunityId;
         }
         Long staffCommunityId = requireStaffCommunityId(loginUser);
@@ -356,7 +363,7 @@ public class StaffService {
         }
         List<String> roleCodes = sysUserMapper.selectRoleCodesByUserId(userId);
         boolean isWorker = roleCodes.contains(RoleCode.WORKER);
-        boolean isPrivileged = roleCodes.contains(RoleCode.ADMIN) || roleCodes.contains(RoleCode.DISPATCHER);
+        boolean isPrivileged = roleCodes.contains(RoleCode.AREA_ADMIN) || roleCodes.contains(RoleCode.DISPATCHER);
         if (!isWorker || isPrivileged) {
             throw new BusinessException(ResultCode.BAD_REQUEST, "仅允许绑定纯粹的 WORKER 角色登录账号");
         }
@@ -403,8 +410,8 @@ public class StaffService {
         return new BusinessException(ResultCode.CONFLICT, "服务人员工号已存在");
     }
 
-    private boolean isAdmin(LoginUser loginUser) {
-        return SecurityScopeUtils.isAdmin(loginUser);
+    private boolean isAreaAdmin(LoginUser loginUser) {
+        return SecurityScopeUtils.isAreaAdmin(loginUser);
     }
 
     private boolean hasRole(LoginUser loginUser, String roleCode) {

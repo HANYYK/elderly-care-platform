@@ -15,6 +15,7 @@ SET FOREIGN_KEY_CHECKS = 0;
 -- 清空旧演示数据（保证脚本可重复执行）
 -- -----------------------------------------------------------------------------
 TRUNCATE TABLE `sys_file_upload`;
+TRUNCATE TABLE `sys_user_community`;
 TRUNCATE TABLE `sys_operation_log`;
 TRUNCATE TABLE `sys_notification`;
 TRUNCATE TABLE `emergency_event`;
@@ -52,7 +53,7 @@ VALUES
 INSERT INTO `sys_role`
 (`id`, `role_code`, `role_name`, `data_scope`, `description`, `is_builtin`, `status`)
 VALUES
-(1, 'ADMIN',      '系统管理员',   'ALL',          '平台全局管理员，拥有系统配置与全社区监管权限', 1, 1),
+(1, 'AREA_ADMIN', '区域管理员',   'COMMUNITY_SET', '区域管理员，管理绑定的多个社区及其下调度员与业务数据', 1, 1),
 (2, 'DISPATCHER', '社区调度员',   'COMMUNITY',    '社区订单审核、排班调度、老人与需求评估管理及应急处置人员（按本社区隔离）', 1, 1),
 (3, 'ELDER',      '老年用户',     'SELF',         '社区老年端用户，仅查看与操作本人关联养老服务', 1, 1),
 (4, 'FAMILY',     '家属用户',     'FAMILY_ELDER', '老年人家属端用户，绑定审核通过后可代约与监督', 1, 1),
@@ -121,7 +122,7 @@ VALUES
 INSERT INTO `sys_user`
 (`id`, `username`, `password_hash`, `real_name`, `phone`, `gender`, `avatar_url`, `community_id`, `user_type`, `status`, `last_login_time`)
 VALUES
-(1, 'admin',    '$2a$10$AU3lY/AbaC0d0cnJm3OeJe.RFfW80Lo6yLZzfvyqH5PQf3UdhDH0C', '平台管理员', '13800000001', 1, NULL, NULL, 'ADMIN',      1, '2026-12-08 09:00:00'),
+(1, 'admin',    '$2a$10$AU3lY/AbaC0d0cnJm3OeJe.RFfW80Lo6yLZzfvyqH5PQf3UdhDH0C', '区域管理员', '13800000001', 1, NULL, NULL, 'AREA_ADMIN', 1, '2026-12-08 09:00:00'),
 (2, 'staff01',  '$2a$10$AU3lY/AbaC0d0cnJm3OeJe.RFfW80Lo6yLZzfvyqH5PQf3UdhDH0C', '陈晨',       '13800000002', 2, NULL, 1,    'DISPATCHER', 1, '2026-12-08 08:45:00'),
 (3, 'staff02',  '$2a$10$AU3lY/AbaC0d0cnJm3OeJe.RFfW80Lo6yLZzfvyqH5PQf3UdhDH0C', '林琳',       '13800000003', 2, NULL, 2,    'DISPATCHER', 1, '2026-12-07 17:30:00'),
 (4, 'elder01',  '$2a$10$AU3lY/AbaC0d0cnJm3OeJe.RFfW80Lo6yLZzfvyqH5PQf3UdhDH0C', '周长青',     '13800000004', 1, NULL, 1,    'ELDER',      1, '2026-12-08 08:20:00'),
@@ -144,16 +145,24 @@ INSERT INTO `sys_user_role` (`user_id`, `role_id`) VALUES
 (8, 5);
 
 -- -----------------------------------------------------------------------------
+-- 5.1 用户-社区多对多绑定表 (sys_user_community)
+-- -----------------------------------------------------------------------------
+INSERT INTO `sys_user_community` (`user_id`, `community_id`) VALUES
+(1, 1),
+(1, 2);
+
+-- -----------------------------------------------------------------------------
 -- 6. 角色-权限关联表 (sys_role_permission)
 -- -----------------------------------------------------------------------------
--- ADMIN(1)：平台治理与全社区业务监管（不含一线接单执行与居民侧发起操作，共 34 项）
+-- AREA_ADMIN(1)：区域治理与绑定社区监管（不含角色体系写操作、一线接单执行与居民侧操作，共 29 项）
 INSERT INTO `sys_role_permission` (`role_id`, `permission_id`)
 SELECT 1, `id` FROM `sys_permission`
-WHERE `id` NOT IN (203, 402, 403, 406, 407, 408, 501);
+WHERE `id` NOT IN (107, 108, 109, 110, 111, 203, 402, 403, 406, 407, 408, 501);
 
--- DISPATCHER(2)：看板 + 老人与家属业务 + 服务与排班 + 订单审核/派单/代约/代确认 + 应急处置 + 通知 + 统计（不含 order:execute，共 25 项）
+-- DISPATCHER(2)：看板 + 本社区成员管理(102-105) + 老人与家属业务 + 服务与排班 + 订单审核/派单/代约/代确认 + 应急处置 + 通知 + 统计（不含 order:execute，共 29 项）
 INSERT INTO `sys_role_permission` (`role_id`, `permission_id`) VALUES
 (2, 100),
+(2, 102), (2, 103), (2, 104), (2, 105),
 (2, 200), (2, 201), (2, 202), (2, 204), (2, 205), (2, 206),
 (2, 300), (2, 301), (2, 302), (2, 303), (2, 304), (2, 305), (2, 306),
 (2, 400), (2, 401), (2, 402), (2, 403), (2, 404), (2, 405), (2, 407),

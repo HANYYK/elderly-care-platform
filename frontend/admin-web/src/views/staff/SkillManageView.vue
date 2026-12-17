@@ -16,7 +16,7 @@ import {
 } from '@/api/staff';
 
 const authStore = useAuthStore();
-const isAdmin = computed(() => authStore.roles.includes(RoleCode.ADMIN));
+const isAreaAdmin = computed(() => authStore.roles.includes(RoleCode.AREA_ADMIN));
 const loading = ref(false);
 const submitting = ref(false);
 const keyword = ref('');
@@ -145,7 +145,7 @@ onMounted(fetchSkills);
   <PageContainer title="技能字典" description="维护服务项目与服务人员共用的技能标签及资质要求">
     <template #actions>
       <el-button
-        v-if="isAdmin"
+        v-if="isAreaAdmin"
         type="primary"
         :icon="Plus"
         @click="openCreateDialog"
@@ -194,7 +194,7 @@ onMounted(fetchSkills);
             <span class="num-tabular">{{ formatDateTime(row.updateTime) }}</span>
           </template>
         </el-table-column>
-        <el-table-column v-if="isAdmin" label="操作" width="120" fixed="right">
+        <el-table-column v-if="isAreaAdmin" label="操作" width="120" fixed="right">
           <template #default="{ row }">
             <el-button
               link

@@ -45,17 +45,21 @@ public class SysUserController {
             @RequestParam(defaultValue = "10") long pageSize,
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) Integer status,
-            @RequestParam(required = false) String roleCode) {
+            @RequestParam(required = false) String roleCode,
+            @RequestParam(required = false) Long communityId,
+            @AuthenticationPrincipal LoginUser loginUser) {
         long safePageNum = Math.max(1L, pageNum);
         long safePageSize = Math.min(100L, Math.max(1L, pageSize));
-        return Result.success(sysUserService.pageUsers(safePageNum, safePageSize, keyword, status, roleCode));
+        return Result.success(sysUserService.pageUsers(
+                safePageNum, safePageSize, keyword, status, roleCode, communityId, loginUser));
     }
 
     @Operation(summary = "查询用户详情")
     @PreAuthorize("hasAuthority('system:user:list')")
     @GetMapping("/{id}")
-    public Result<UserVO> getUserDetail(@PathVariable Long id) {
-        return Result.success(sysUserService.getUserDetail(id));
+    public Result<UserVO> getUserDetail(@PathVariable Long id,
+                                        @AuthenticationPrincipal LoginUser loginUser) {
+        return Result.success(sysUserService.getUserDetail(id, loginUser));
     }
 
     @Operation(summary = "新增系统用户")
@@ -85,7 +89,7 @@ public class SysUserController {
     public Result<Void> updateStatus(@PathVariable Long id,
                                      @Valid @RequestBody UserStatusRequest request,
                                      @AuthenticationPrincipal LoginUser loginUser) {
-        sysUserService.updateStatus(id, request.getStatus(), loginUser.getUserId());
+        sysUserService.updateStatus(id, request.getStatus(), loginUser.getUserId(), loginUser);
         return Result.success("状态更新成功", null);
     }
 
@@ -95,7 +99,7 @@ public class SysUserController {
     @DeleteMapping("/{id}")
     public Result<Void> deleteUser(@PathVariable Long id,
                                    @AuthenticationPrincipal LoginUser loginUser) {
-        sysUserService.deleteUser(id, loginUser.getUserId());
+        sysUserService.deleteUser(id, loginUser.getUserId(), loginUser);
         return Result.success("删除用户成功", null);
     }
 }

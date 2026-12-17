@@ -27,6 +27,10 @@
 | 任务 32 视觉统一与看板升级 | 抽离 `PageContainer` / `FilterCard` / `DataTableCard`（共 205 行），`theme.css` 补充 14 个间距/字号/圆角刻度并替换 18 页硬编码，`DashboardView` 升级 KPI 层级、青绿图表配色与待办色标 |
 | E5 截图更新 | 重跑 `capture.mjs` 产出 29/29 张新图，将发生变化的 20 张（管理端 01–18 + 移动端 19、25）替换入 `docs/screenshots/v1-20261209/` 并更新 `INDEX.md` |
 | 任务 33 出发与到达留痕 | 新增 `V5__add_order_departure_columns.sql` 与 `POST /api/v1/orders/{id}/depart`（幂等 + 出发/到达通知），`OrderDetailVO` 动态计算 `travelMinutes`，三端展示改造并通过 `OrderDepartureIntegrationTest` |
+| 任务 34–38 视觉规范、双视角导航与移动端重构 | `admin-web` 双视角主题/概览/状态点重构；`mobile-web` 适老化重构及服务分类导航对齐 |
+| 任务 39 `AREA_ADMIN` 与多社区 Data Scope 收口 | 新增 `V8__area_admin_and_user_community.sql`、`sys_user_community` 与 `SecurityScopeUtils` 全链隔离，裁剪角色修改权限，`mvn test` + 双端构建通过 |
+| 任务 40 区域管理员自助注册与分层建号链路 | 新增 `V9__dispatcher_user_manage_permissions.sql`、`/auth/captcha`、`/auth/register-area-admin`（限流）、上下级建号校验、注册页及用户管理页改造，新增 `RegisterAndHierarchyIntegrationTest` |
+| 任务 41 区域管理员前端闭环与 v3 截图归档 | 新增 `POST /api/v1/system/communities`、`MyCommunitiesView.vue`、看板多社区选择器/汇总隐藏 Top5/零社区引导、区域概览、调度员/成员展示命名及 v3 截图归档 |
 
 | 无需修改 / 已知范围限制 | 原因 |
 |---|---|

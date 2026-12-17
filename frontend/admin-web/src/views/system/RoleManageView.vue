@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, reactive, ref } from 'vue';
-import { ElMessage, type TreeInstance } from 'element-plus';
+import { ElMessage, ElMessageBox, type TreeInstance } from 'element-plus';
 import { Check, Key, Refresh, Search } from '@element-plus/icons-vue';
 import PageContainer from '@/components/PageContainer.vue';
 import FilterCard from '@/components/FilterCard.vue';
@@ -243,6 +243,19 @@ function handleToggleModule(moduleKey: string) {
 
 async function savePermissions() {
   if (!activeRole.value || !treeRef.value) return;
+  try {
+    await ElMessageBox.confirm(
+      `确认保存角色「${activeRole.value.roleName}」的权限配置吗？该操作影响全平台该角色下的所有账号。`,
+      '全平台权限变更确认',
+      {
+        type: 'warning',
+        confirmButtonText: '确认保存',
+        cancelButtonText: '取消',
+      },
+    );
+  } catch {
+    return;
+  }
   const checkedKeys = treeRef.value.getCheckedKeys() as number[];
   saving.value = true;
   try {
@@ -271,6 +284,15 @@ onMounted(loadData);
     <template #actions>
       <el-button :icon="Refresh" :loading="loading" @click="loadData">刷新矩阵</el-button>
     </template>
+
+    <el-alert
+      v-if="!authStore.hasPermission('system:role:assign')"
+      type="info"
+      :closable="false"
+      show-icon
+      title="角色为系统内置，不可修改"
+      style="margin-bottom: 14px"
+    />
 
     <FilterCard>
       <el-input
@@ -412,11 +434,11 @@ onMounted(loadData);
     >
       <div class="drawer-content">
         <el-alert
-          v-if="activeRole?.roleCode === 'ADMIN'"
+          v-if="activeRole?.roleCode === 'AREA_ADMIN'"
           type="info"
           :closable="false"
           show-icon
-          title="系统管理员需保留看板、用户管理、角色列表及权限分配四项核心权限以防平台锁死。"
+          title="区域管理员需保留看板、用户管理、角色列表权限以防基础功能锁死。"
         />
 
         <div class="quick-actions">
@@ -458,7 +480,7 @@ onMounted(loadData);
 
       <template #footer>
         <el-button @click="drawerVisible = false">取消</el-button>
-        <el-button type="primary" :loading="saving" @click="savePermissions">保存授权</el-button>
+        <el-button v-permission="'system:role:assign'" type="primary" :loading="saving" @click="savePermissions">保存授权</el-button>
       </template>
     </el-drawer>
   </PageContainer>

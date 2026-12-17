@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { showConfirmDialog, showFailToast, showSuccessToast, type UploaderFileListItem } from 'vant';
 import { useMobileAuthStore } from '@/stores/auth';
@@ -18,12 +18,15 @@ import {
   submitOrderExecutionApi,
 } from '@/api/order';
 
-type StaffTaskTab = 'DISPATCHED' | 'IN_SERVICE' | 'PENDING_CONFIRM';
+type StaffTaskTab = 'DISPATCHED' | 'IN_SERVICE' | 'PENDING_CONFIRM' | 'COMPLETED';
 
 const router = useRouter();
 const authStore = useMobileAuthStore();
 
 const activeTab = ref<StaffTaskTab>('DISPATCHED');
+const emptyDescription = computed(() =>
+  activeTab.value === 'COMPLETED' ? '还没有完成的服务' : '今日暂无待服务订单',
+);
 const loading = ref(false);
 const acceptingOrderId = ref<number | null>(null);
 const taskList = ref<OrderVO[]>([]);
@@ -75,6 +78,32 @@ async function fetchTasks() {
         }),
       ]);
       taskList.value = [...acceptedRes.data.records, ...inServiceRes.data.records];
+    } else if (activeTab.value === 'COMPLETED') {
+      // 合并 COMPLETED（已完成待评价）与 EVALUATED（已评价），满足历史记录完整展示
+      const [completedRes, evaluatedRes] = await Promise.all([
+        pageOrdersApi({
+          pageNum: 1,
+          pageSize: 50,
+          orderStatus: OrderStatus.COMPLETED,
+          assignedToMe: true,
+        }),
+        pageOrdersApi({
+          pageNum: 1,
+          pageSize: 50,
+          orderStatus: OrderStatus.EVALUATED,
+          assignedToMe: true,
+        }),
+      ]);
+      const dedupMap = new Map<number, OrderVO>();
+      for (const item of [...completedRes.data.records, ...evaluatedRes.data.records]) {
+        dedupMap.set(item.id, item);
+      }
+      taskList.value = Array.from(dedupMap.values()).sort((a, b) => {
+        const timeA = a.updateTime || a.createTime || '';
+        const timeB = b.updateTime || b.createTime || '';
+        if (timeA !== timeB) return timeB.localeCompare(timeA);
+        return b.id - a.id;
+      });
     } else {
       const res = await pageOrdersApi({
         pageNum: 1,
@@ -96,6 +125,7 @@ function tagType(status: string): 'primary' | 'success' | 'warning' | 'danger' |
   if (status === OrderStatus.ACCEPTED) return 'primary';
   if (status === OrderStatus.IN_SERVICE) return 'success';
   if (status === OrderStatus.PENDING_CONFIRM) return 'primary';
+  if (status === OrderStatus.COMPLETED || status === OrderStatus.EVALUATED) return 'success';
   return 'default';
 }
 
@@ -275,6 +305,7 @@ onMounted(fetchTasks);
       v-model:active="activeTab"
       sticky
       :offset-top="authStore.topbarOffset"
+      :swipe-threshold="5"
       color="#0f766e"
       title-active-color="#0f5f59"
       class="tasks-tabs"
@@ -283,11 +314,12 @@ onMounted(fetchTasks);
       <van-tab title="待接单" name="DISPATCHED" />
       <van-tab title="服务中" name="IN_SERVICE" />
       <van-tab title="待确认" name="PENDING_CONFIRM" />
+      <van-tab title="已完成" name="COMPLETED" />
     </van-tabs>
 
     <van-skeleton title :row="5" :loading="loading">
       <div v-if="taskList.length === 0" class="elder-card empty-card">
-        <van-empty description="今日暂无待服务订单">
+        <van-empty :description="emptyDescription">
           <template #image>
             <svg viewBox="0 0 120 100" width="96" height="80" fill="none" aria-hidden="true">
               <circle cx="60" cy="50" r="38" fill="#e7f1f0" />
@@ -330,6 +362,10 @@ onMounted(fetchTasks);
             <div class="meta-row">
               <span class="meta-label">联系电话</span>
               <span class="meta-value">{{ item.contactPhone }}</span>
+            </div>
+            <div v-if="item.orderStatus === OrderStatus.EVALUATED" class="meta-row">
+              <span class="meta-label">服务评价</span>
+              <span class="meta-value strong">老人/家属已完成评价</span>
             </div>
           </div>
 
@@ -512,6 +548,11 @@ onMounted(fetchTasks);
   border-radius: 12px;
   overflow: hidden;
   box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
+}
+
+.tasks-tabs :deep(.van-tab) {
+  padding: 0 6px;
+  font-size: var(--elder-scale-small);
 }
 
 .empty-card {

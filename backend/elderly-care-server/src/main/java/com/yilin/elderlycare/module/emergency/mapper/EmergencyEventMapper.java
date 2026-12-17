@@ -11,6 +11,7 @@ import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.annotations.Update;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 /**
  * 紧急事件数据访问层（含按严重程度优先排序分页与社区站内通知批量写入）
@@ -32,9 +33,17 @@ public interface EmergencyEventMapper extends BaseMapper<EmergencyEvent> {
                    create_time, update_time, deleted
             FROM emergency_event
             WHERE deleted = 0
-              <if test="communityId != null">
-                AND community_id = #{communityId}
-              </if>
+              <choose>
+                <when test="communityIds != null and !communityIds.isEmpty()">
+                  AND community_id IN
+                  <foreach item="cid" collection="communityIds" open="(" separator="," close=")">
+                    #{cid}
+                  </foreach>
+                </when>
+                <otherwise>
+                  AND 1 = 0
+                </otherwise>
+              </choose>
               <if test="eventStatus != null and eventStatus != ''">
                 AND event_status = #{eventStatus}
               </if>
@@ -59,7 +68,7 @@ public interface EmergencyEventMapper extends BaseMapper<EmergencyEvent> {
             </script>
             """)
     IPage<EmergencyEvent> selectEmergencyPage(Page<EmergencyEvent> page,
-                                              @Param("communityId") Long communityId,
+                                              @Param("communityIds") List<Long> communityIds,
                                               @Param("eventStatus") String eventStatus,
                                               @Param("severityLevel") String severityLevel,
                                               @Param("startTime") LocalDateTime startTime,

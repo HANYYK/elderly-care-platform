@@ -2,25 +2,25 @@
 
 ## 项目简介
 
-**颐邻云**（`elderly-care-platform`）是一套面向社区居家养老场景的综合服务管理与协同平台，采用前后端分离与模块化单体架构，服务于系统管理员、社区调度员、上门服务人员、老年用户与家属用户五类核心角色。
+**颐邻云**（`elderly-care-platform`）是一套面向社区居家养老场景的综合服务管理与协同平台，采用前后端分离与模块化单体架构，服务于区域管理员、社区调度员、上门服务人员、老年用户与家属用户五类核心角色。
 
-> **当前项目进度**：已完成全部 **12 个核心业务功能点**（老人档案、家属绑定审核、养老需求辅助评估、服务项目、服务人员与技能、人员排班、服务预约、订单审核、辅助推荐派单、服务执行记录、确认与评价、紧急事件上报处置），以及 **RBAC 认证权限、业务运营看板（ECharts）、站内通知读写、操作日志查询、修改密码与个人资料、CSV 数据导出、服务凭证（拍照签到）、订单超时兜底任务**；后端共包含 **8 个业务模块包、19 个 Controller（86 个 REST 接口）与 21 个直连 MySQL 8 集成测试类（65 条用例全部通过）**，管理端、移动老人/家属端与移动服务人员端三端构建通过。尚未实现的内容仅包括 Docker 容器化编排脚本与独立 `/api/v1/analytics/**` 报表接口。
+> **当前项目进度**：已完成全部 **12 个核心业务功能点**（老人档案、家属绑定审核、养老需求辅助评估、服务项目、服务人员与技能、人员排班、服务预约、订单审核、辅助推荐派单、服务执行记录、确认与评价、紧急事件上报处置），以及 **RBAC 多社区数据隔离、区域管理员自助注册与分层建号、业务运营看板（ECharts）、站内通知读写、操作日志查询、修改密码与个人资料、CSV 数据导出、服务凭证（拍照签到）、订单出发留痕与超时兜底任务**；后端共包含 **8 个业务模块包、19 个 Controller（90 个 REST 接口）与 27 个活跃直连 MySQL 8 集成测试类（91 条用例，另有 2 个 `@Disabled` 离线实验/压测类）**，管理端、移动老人/家属端与移动服务人员端三端构建通过，并已部署至 `truse.cn`（Nginx + Certbot HTTPS + systemd + MySQL）。尚未实现的内容包括 Docker 容器化编排、CI/CD 自动化流水线、独立 `/api/v1/analytics/**` 报表接口及实地可用性测试（SUS 实测）。
 
 ## 目录结构
 
 ```text
 elderly-care-platform/ (d:\project\graduate)
 ├── backend/
-│   └── elderly-care-server/   # Spring Boot 3 + MyBatis-Plus + Spring Security + JWT 后端服务（7个业务包，17个Controller）
+│   └── elderly-care-server/   # Spring Boot 3 + MyBatis-Plus + Spring Security + JWT 后端服务（8个业务包，19个Controller）
 ├── frontend/
 │   ├── shared/                # 管理端与移动端共享 TS 类型、状态枚举与工具
 │   ├── admin-web/             # Vue 3 + TypeScript + Element Plus + ECharts 后台管理端
 │   └── mobile-web/            # Vue 3 + TypeScript + Vant 4 移动用户端（适老化设计）
 ├── database/
-│   ├── schema.sql             # MySQL 8 完整建库建表脚本（21张表）
+│   ├── schema.sql             # MySQL 8 完整建库建表脚本（23张表，已合并 V3–V9 增量结构）
 │   ├── init-data.sql          # 虚拟初始化测试数据（不含真实身份信息）
 │   ├── demo-data.sql          # 看板演示数据脚本（可选，近60天约200条订单）
-│   └── migration/             # 数据库版本迁移脚本目录
+│   └── migration/             # 数据库版本迁移脚本目录（V1–V9 台账，旧库升级按序执行）
 └── docs/
     ├── requirements.md        # 需求规格说明书
     ├── architecture.md        # 系统架构与权限交互设计
@@ -47,6 +47,7 @@ elderly-care-platform/ (d:\project\graduate)
 SOURCE d:/project/graduate/database/schema.sql;
 SOURCE d:/project/graduate/database/init-data.sql;
 ```
+> **结构说明**：`schema.sql` 已包含全部 **23 张表**（21 张基线表 + `sys_file_upload` + `sys_user_community`）以及 V3–V9 引入的字段与索引，新环境按上面两条依次执行即可；若从旧版本库升级，则按 `database/migration/README.md` 台账顺序执行 `V3` → `V9` 后再导入 `init-data.sql`。
 > **看板演示数据（可选）**：如需为管理端业务看板生成覆盖近 60 天、约 200 条订单的演示/截图数据，可额外导入 `SOURCE d:/project/graduate/database/demo-data.sql;`（该文件与 `init-data.sql` 完全分离；运行后端自动化集成测试前请重新导入 `init-data.sql` 以恢复标准测试基线）。
 
 默认连接参数可通过环境变量覆盖：`DB_HOST`、`DB_PORT`、`DB_NAME`、`DB_USERNAME`、`DB_PASSWORD`（默认 `root / 123456`）。
@@ -61,6 +62,8 @@ mvn spring-boot:run
 
 ### 3. 启动前端工程
 - **后台管理端（端口 5173）**：
+  - 登录页 `/login` 支持区域管理员与社区调度员登录；页面底部提供「注册区域管理员」入口（路由 `/register`），支持填报社区名称与算术验证码后自助开通区域管理员账号并自动绑定首个社区。
+  - 区域管理员登录后可在「区域概览」（`/platform`）、「我的社区」（`/communities`）新建并自动绑定更多社区，在「运营看板」（`/dashboard`）切换查看「全部我的社区」汇总或单个绑定社区详细看板，并在「调度员管理」（`/system/users`）维护绑定社区调度员账号；调度员登录后进入本社区工作台，可在「成员管理」维护本社区服务人员、老人与家属账号。
   ```powershell
   cd d:\project\graduate\frontend\admin-web
   npm install
@@ -77,7 +80,7 @@ mvn spring-boot:run
 
 | 用户名 | 角色 | 适用端 | 说明 |
 | --- | --- | --- | --- |
-| `admin` | 系统管理员 | 后台管理端 | 拥有系统管理、用户/角色/权限配置及全部社区数据权限 |
+| `admin` | 区域管理员 (`AREA_ADMIN`) | 后台管理端 | 已绑定社区（阳光、翠湖社区）的区域管理员，拥有绑定社区调度员管理与区域业务监管权限 |
 | `staff01` | 社区调度员 | 后台管理端 | 颐邻·阳光社区调度员，拥有本社区建档、审核、派单、排班与看板权限 |
 | `staff02` | 社区调度员 | 后台管理端 | 颐邻·翠湖社区调度员，用于验证社区数据隔离 |
 | `worker01` | 上门服务人员 | 移动用户端 | 阳光社区护理员（赵春梅，工号 STF202601），演示接单、出发、签到与完工 |
@@ -85,3 +88,5 @@ mvn spring-boot:run
 | `elder01` | 老年用户 | 移动用户端 | 演示老年用户账号（禁止登录管理后台） |
 | `elder02` | 老年用户 | 移动用户端 | 演示老年用户账号 |
 | `family01` | 家属用户 | 移动用户端 | 演示家属用户账号（禁止登录管理后台） |
+
+> **安全提醒**：以上默认口令仅用于本地开发与演示环境。任何公网部署（包含云服务器）上线前必须修改全部内置账号密码或禁用不需要的演示账号，并同步更换数据库密码与 JWT 密钥。

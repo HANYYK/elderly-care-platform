@@ -95,8 +95,8 @@ erDiagram
 | `phone` | `VARCHAR(20)` | NULL | 联系手机号 |
 | `gender` | `TINYINT` | DEFAULT `0` | 性别：`0`-未知，`1`-男，`2`-女 |
 | `avatar_url` | `VARCHAR(255)` | NULL | 头像地址 |
-| `community_id` | `BIGINT UNSIGNED` | FK, NULL | 所属社区 ID（`ADMIN` 可为空） |
-| `user_type` | `VARCHAR(20)` | DEFAULT `'ELDER'` | 业务分类：`ADMIN`/`DISPATCHER`/`WORKER`/`ELDER`/`FAMILY` |
+| `community_id` | `BIGINT UNSIGNED` | FK, NULL | 所属社区 ID（`AREA_ADMIN` 可为空，改走 `sys_user_community`） |
+| `user_type` | `VARCHAR(20)` | DEFAULT `'ELDER'` | 业务分类：`AREA_ADMIN`/`DISPATCHER`/`WORKER`/`ELDER`/`FAMILY` |
 | `status` | `TINYINT` | DEFAULT `1` | 账号状态：`1`-启用，`0`-禁用 |
 | `last_login_time` | `DATETIME` | NULL | 最后登录时间 |
 | `create_time` / `update_time` / `deleted` | `DATETIME` / `TINYINT` | 通用审计 | 创建时间、更新时间、逻辑删除 |
@@ -106,9 +106,9 @@ erDiagram
 | 字段名 | 类型 | 约束/默认 | 说明 |
 | --- | --- | --- | --- |
 | `id` | `BIGINT UNSIGNED` | PK, AI | 角色 ID |
-| `role_code` | `VARCHAR(32)` | NOT NULL, UK | 角色编码：`ADMIN`/`DISPATCHER`/`WORKER`/`ELDER`/`FAMILY` |
+| `role_code` | `VARCHAR(32)` | NOT NULL, UK | 角色编码：`AREA_ADMIN`/`DISPATCHER`/`WORKER`/`ELDER`/`FAMILY` |
 | `role_name` | `VARCHAR(50)` | NOT NULL | 角色名称 |
-| `data_scope` | `VARCHAR(32)` | DEFAULT `'SELF'` | 数据范围：`ALL`/`COMMUNITY`/`SELF`/`FAMILY_ELDER` |
+| `data_scope` | `VARCHAR(32)` | DEFAULT `'SELF'` | 数据范围：`COMMUNITY_SET`/`COMMUNITY`/`SELF`/`FAMILY_ELDER` |
 | `description` | `VARCHAR(255)` | NULL | 角色职责描述 |
 | `is_builtin` | `TINYINT` | DEFAULT `0` | 是否系统内置：`1`-是（禁止删除），`0`-否 |
 | `status` | `TINYINT` | DEFAULT `1` | 状态：`1`-启用，`0`-停用 |
@@ -370,13 +370,22 @@ erDiagram
 | `create_time` / `update_time` / `deleted` | `DATETIME` / `TINYINT` | 通用审计 | 创建、更新与逻辑删除 |
 - **约束与索引**：`uk_file_upload_key(file_key)`、`idx_file_upload_uploader(uploader_user_id, deleted)`、`idx_file_upload_biz(biz_type, biz_id, deleted)`。
 
+#### (23) `sys_user_community` —— 用户与社区多对多绑定表（V8 增量表）
+| 字段名 | 类型 | 约束/默认 | 说明 |
+| --- | --- | --- | --- |
+| `id` | `BIGINT UNSIGNED` | PK, AI | 主键 ID |
+| `user_id` | `BIGINT UNSIGNED` | NOT NULL, FK | 用户 ID（-> `sys_user.id`） |
+| `community_id` | `BIGINT UNSIGNED` | NOT NULL, FK | 社区 ID（-> `community_info.id`） |
+| `create_time` / `update_time` / `deleted` | `DATETIME` / `TINYINT` | 通用审计 | 创建、更新与逻辑删除 |
+- **约束与索引**：`uk_user_community(user_id, community_id)`、`idx_uc_community(community_id, deleted)`、`fk_uc_user`、`fk_uc_community`。
+
 ---
 
 ## 4. 核心状态枚举与数据范围汇总
 
 | 表名.字段名 | 允许枚举值 | 语义说明 |
 | --- | --- | --- |
-| `sys_role.data_scope` | `ALL` / `COMMUNITY` / `SELF` / `FAMILY_ELDER` | 全平台 / 本社区 / 本人 / 已绑定老人 |
+| `sys_role.data_scope` | `COMMUNITY_SET` / `COMMUNITY` / `SELF` / `FAMILY_ELDER` | 绑定社区集合 / 本社区 / 本人 / 已绑定老人 |
 | `family_relation.bind_status` | `PENDING` / `APPROVED` / `REJECTED` | 待审核 / 已绑定 / 已驳回 |
 | `need_assessment.suggested_level` | `LEVEL_1_LIGHT` / `LEVEL_2_MEDIUM` / `LEVEL_3_INTENSIVE` | 轻度 / 中度 / 重点照护建议参考 |
 | `service_staff.service_status` | `ACTIVE` / `LEAVE` / `INACTIVE` | 在岗 / 休假 / 离岗 |
@@ -411,7 +420,7 @@ erDiagram
 
 | 账号 (`username`) | 角色 (`role_code`) | 所属社区 | 适用端 | 说明 |
 | --- | --- | --- | --- | --- |
-| `admin` | `ADMIN` | 全平台 (`NULL`) | 管理后台 | 拥有全部系统管理与全平台运营监管权限 |
+| `admin` | `AREA_ADMIN` | 绑定全部现有社区 (`1, 2`) | 管理后台 | 区域管理员，管理绑定社区及其下调度员与业务数据 |
 | `staff01` | `DISPATCHER` | 颐邻·阳光社区 | 管理后台 | 社区调度工作人员，拥有阳光社区档案/审核/派单/应急处置权限 |
 | `staff02` | `DISPATCHER` | 颐邻·翠湖社区 | 管理后台 | 翠湖社区工作人员，验证社区 Data Scope 隔离 |
 | `worker01` | `WORKER` | 颐邻·阳光社区 | 移动端/外勤 | 关联 `service_staff` 工号 `STF202601`（赵春梅，6年经验，评分 5.00） |

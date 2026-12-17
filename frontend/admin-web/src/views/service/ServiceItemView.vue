@@ -27,7 +27,7 @@ import { listCommunitiesApi } from '@/api/system';
 import { useAuthStore } from '@/stores/auth';
 
 const authStore = useAuthStore();
-const isAdmin = computed(() => authStore.roles.includes(RoleCode.ADMIN));
+const isAreaAdmin = computed(() => authStore.roles.includes(RoleCode.AREA_ADMIN));
 
 const loading = ref(false);
 const submitting = ref(false);
@@ -78,7 +78,7 @@ const formRules: FormRules = {
 
 function canWriteRow(row: ServiceItemVO): boolean {
   if (!authStore.hasPermission('service:item:write')) return false;
-  if (isAdmin.value) return true;
+  if (isAreaAdmin.value) return true;
   // DISPATCHER 不能维护全平台通用项目或他社区项目
   return row.communityId !== null && row.communityId === authStore.user?.communityId;
 }
@@ -128,7 +128,7 @@ function openCreate() {
   editingId.value = null;
   Object.assign(form, {
     itemCode: '',
-    communityId: isAdmin.value ? null : (authStore.user?.communityId ?? null),
+    communityId: isAreaAdmin.value ? null : (authStore.user?.communityId ?? null),
     itemName: '',
     category: 'MEAL',
     requiredSkillCode: '',
@@ -167,7 +167,7 @@ async function handleSubmit() {
   try {
     if (editingId.value) {
       const payload: ServiceItemUpdateRequest = {
-        communityId: isAdmin.value ? form.communityId : authStore.user?.communityId ?? null,
+        communityId: isAreaAdmin.value ? form.communityId : authStore.user?.communityId ?? null,
         itemName: form.itemName.trim(),
         category: form.category,
         requiredSkillCode: form.requiredSkillCode || null,
@@ -181,7 +181,7 @@ async function handleSubmit() {
       ElMessage.success('更新服务项目成功');
     } else {
       const payload: ServiceItemCreateRequest = {
-        communityId: isAdmin.value ? form.communityId : authStore.user?.communityId ?? null,
+        communityId: isAreaAdmin.value ? form.communityId : authStore.user?.communityId ?? null,
         itemName: form.itemName.trim(),
         category: form.category,
         requiredSkillCode: form.requiredSkillCode || null,
@@ -367,7 +367,7 @@ onMounted(async () => {
           <el-col :span="editingId ? 12 : 24">
             <el-form-item label="适用社区">
               <el-select
-                v-if="isAdmin"
+                v-if="isAreaAdmin"
                 v-model="form.communityId"
                 clearable
                 placeholder="留空表示全平台通用项目"

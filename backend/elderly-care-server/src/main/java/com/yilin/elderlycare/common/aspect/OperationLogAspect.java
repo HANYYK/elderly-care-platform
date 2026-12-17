@@ -1,6 +1,7 @@
 package com.yilin.elderlycare.common.aspect;
 
 import com.yilin.elderlycare.module.auth.dto.LoginRequest;
+import com.yilin.elderlycare.module.auth.dto.RegisterAreaAdminRequest;
 import com.yilin.elderlycare.module.system.entity.SysOperationLog;
 import com.yilin.elderlycare.module.system.mapper.SysOperationLogMapper;
 import com.yilin.elderlycare.security.LoginUser;
@@ -105,6 +106,9 @@ public class OperationLogAspect {
     private String extractAttemptedUsername(ProceedingJoinPoint joinPoint) {
         for (Object arg : joinPoint.getArgs()) {
             if (arg instanceof LoginRequest req && req.getUsername() != null && !req.getUsername().isBlank()) {
+                return req.getUsername().trim();
+            }
+            if (arg instanceof RegisterAreaAdminRequest req && req.getUsername() != null && !req.getUsername().isBlank()) {
                 return req.getUsername().trim();
             }
         }

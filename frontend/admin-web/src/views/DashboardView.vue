@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue';
-import { useRouter } from 'vue-router';
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import * as echarts from 'echarts/core';
 import type { EChartsType } from 'echarts/core';
 import { BarChart, LineChart, PieChart } from 'echarts/charts';
@@ -11,6 +11,8 @@ import {
   Clock,
   DocumentChecked,
   Histogram,
+  OfficeBuilding,
+  Plus,
   Refresh,
   Star,
 } from '@element-plus/icons-vue';
@@ -19,8 +21,11 @@ import {
   formatDateTime,
   type BusinessDashboard,
   type CommunityComparisonItem,
+  type CommunityInfo,
 } from '@shared/index';
-import { getBusinessDashboardApi } from '@/api/system';
+import { getBusinessDashboardApi, listCommunitiesApi } from '@/api/system';
+import { pageOrdersApi } from '@/api/order';
+import { pageEmergenciesApi } from '@/api/emergency';
 import { useAuthStore } from '@/stores/auth';
 import PageContainer from '@/components/PageContainer.vue';
 import StatusDot from '@/components/StatusDot.vue';
@@ -35,11 +40,45 @@ echarts.use([
   CanvasRenderer,
 ]);
 
+const route = useRoute();
 const router = useRouter();
 const authStore = useAuthStore();
 
+const ALL_COMMUNITIES_VALUE = 'ALL' as const;
+type CommunityScopeValue = number | typeof ALL_COMMUNITIES_VALUE;
+
 const loading = ref(false);
 const dashboard = ref<BusinessDashboard | null>(null);
+const boundCommunities = ref<CommunityInfo[]>([]);
+const communitiesLoaded = ref(false);
+const scopeValue = ref<CommunityScopeValue>(ALL_COMMUNITIES_VALUE);
+
+interface TodoEntry {
+  key: string;
+  label: string;
+  count: number;
+  hint: string;
+  tone: 'warning' | 'primary' | 'danger' | 'info';
+  to: { path: string; query?: Record<string, string> };
+}
+
+const todoItems = ref<TodoEntry[]>([]);
+const isAreaAdmin = computed(() => authStore.isAreaAdmin);
+const selectedCommunityId = computed<number | null>(() =>
+  scopeValue.value === ALL_COMMUNITIES_VALUE ? null : scopeValue.value,
+);
+const showCommunitySelector = computed(() => isAreaAdmin.value && boundCommunities.value.length > 0);
+const isAreaAdminZeroCommunities = computed(
+  () => isAreaAdmin.value && communitiesLoaded.value && boundCommunities.value.length === 0,
+);
+// 汇总视图（AREA_ADMIN 选全部社区）不显示人员负荷 Top 5；单社区视图正常显示
+const showStaffLoadCard = computed(() => !isAreaAdmin.value || selectedCommunityId.value !== null);
+const selectedCommunityName = computed(() => {
+  if (selectedCommunityId.value === null) return '';
+  return (
+    boundCommunities.value.find((c) => c.id === selectedCommunityId.value)?.communityName ?? ''
+  );
+});
 
 const trendChartRef = ref<HTMLDivElement | null>(null);
 const categoryChartRef = ref<HTMLDivElement | null>(null);
@@ -63,17 +102,32 @@ const hasSatisfactionData = computed(() =>
   Boolean(dashboard.value?.satisfactionDistribution.some((item) => item.count > 0))
 );
 
-// 仅当接口明确返回 communityComparison 字段时才渲染社区对比板块（DISPATCHER 角色不返回该键）
+// 双重保护：仅 AREA_ADMIN 视角且接口明确返回 communityComparison 字段时才渲染社区对比板块
 const showCommunityComparison = computed(
-  () => dashboard.value?.communityComparison !== undefined
+  () => isAreaAdmin.value && dashboard.value?.communityComparison !== undefined
 );
 
-const headerDescription = computed(
-  () =>
-    `你好，${authStore.user?.realName || authStore.user?.username || '用户'} · 当前数据范围：${
-      authStore.user?.communityName || '全平台（全部社区）'
-    }`
-);
+const pageTitle = computed(() => {
+  if (!isAreaAdmin.value) {
+    return '本社区今日运营';
+  }
+  if (selectedCommunityName.value) {
+    return `区域运营看板 · ${selectedCommunityName.value}`;
+  }
+  return '区域运营看板';
+});
+
+const headerDescription = computed(() => {
+  const userName = authStore.user?.realName || authStore.user?.username || '用户';
+  if (isAreaAdmin.value) {
+    const boundCount = boundCommunities.value.length;
+    if (selectedCommunityName.value) {
+      return `你好，${userName} · 单社区运营视图：${selectedCommunityName.value}（共绑定 ${boundCount} 个社区）`;
+    }
+    return `你好，${userName} · 区域多社区汇总视图 · 已绑定 ${boundCount} 个社区`;
+  }
+  return `你好，${userName} · 当前社区：${authStore.user?.communityName || '本社区'}`;
+});
 
 const completionRateText = computed(() => {
   const kpi = dashboard.value?.kpi;
@@ -175,7 +229,7 @@ function renderTrendChart() {
         data: list.map((item) => item.total),
       },
     ],
-  });
+  }, true);
 }
 
 function renderCategoryChart() {
@@ -228,11 +282,11 @@ function renderCategoryChart() {
         data,
       },
     ],
-  });
+  }, true);
 }
 
 function renderStaffChart() {
-  if (!hasStaffLoadData.value || !staffChartRef.value || !dashboard.value) {
+  if (!showStaffLoadCard.value || !hasStaffLoadData.value || !staffChartRef.value || !dashboard.value) {
     staffChart = disposeChart(staffChart);
     return;
   }
@@ -295,7 +349,7 @@ function renderStaffChart() {
         data: reversed.map((item) => item.orderCount),
       },
     ],
-  });
+  }, true);
 }
 
 function renderSatisfactionChart() {
@@ -349,7 +403,7 @@ function renderSatisfactionChart() {
         data: dist.map((item) => item.count),
       },
     ],
-  });
+  }, true);
 }
 
 function renderAllCharts() {
@@ -400,12 +454,178 @@ function formatCommunityRate(row: CommunityComparisonItem): string {
   return `${((row.completedCount / row.orderCount) * 100).toFixed(1)}%`;
 }
 
+async function loadDispatcherTodos() {
+  if (isAreaAdmin.value) {
+    todoItems.value = [];
+    return;
+  }
+
+  const tasks: Array<Promise<TodoEntry | null>> = [];
+  if (authStore.hasPermission('order:view')) {
+    tasks.push(
+      pageOrdersApi({ pageNum: 1, pageSize: 1, orderStatus: 'PENDING_REVIEW' }).then((res) => ({
+        key: 'pending-review',
+        label: '待审核',
+        count: Number(res.data.total ?? 0),
+        hint: '前往审核',
+        tone: 'warning',
+        to: { path: '/orders', query: { orderStatus: 'PENDING_REVIEW' } },
+      })),
+    );
+    tasks.push(
+      pageOrdersApi({ pageNum: 1, pageSize: 1, orderStatus: 'PENDING_DISPATCH' }).then((res) => ({
+        key: 'pending-dispatch',
+        label: '待派单',
+        count: Number(res.data.total ?? 0),
+        hint: '前往派单',
+        tone: 'primary',
+        to: { path: '/orders', query: { orderStatus: 'PENDING_DISPATCH' } },
+      })),
+    );
+    tasks.push(
+      pageOrdersApi({ pageNum: 1, pageSize: 1, orderStatus: 'PENDING_CONFIRM' }).then((res) => ({
+        key: 'pending-confirm',
+        label: '待确认',
+        count: Number(res.data.total ?? 0),
+        hint: '查看详情',
+        tone: 'info',
+        to: { path: '/orders', query: { orderStatus: 'PENDING_CONFIRM' } },
+      })),
+    );
+  }
+
+  if (authStore.hasPermission('emergency:manage')) {
+    tasks.push(
+      pageEmergenciesApi({ pageNum: 1, pageSize: 1, eventStatus: 'REPORTED' }).then((res) => ({
+        key: 'pending-emergency',
+        label: '待受理应急',
+        count: Number(res.data.total ?? 0),
+        hint: '立即受理',
+        tone: 'danger',
+        to: { path: '/emergencies', query: { eventStatus: 'REPORTED' } },
+      })),
+    );
+  }
+
+  if (tasks.length === 0) {
+    todoItems.value = [];
+    return;
+  }
+
+  const settled = await Promise.allSettled(tasks);
+  if (isUnmounted) return;
+  const resolved: TodoEntry[] = [];
+  for (const item of settled) {
+    if (item.status === 'fulfilled' && item.value) {
+      resolved.push(item.value);
+    }
+  }
+  todoItems.value = resolved;
+}
+
+function getScopeStorageKey(): string {
+  return `yilin_dashboard_community_${authStore.user?.id ?? 'anon'}`;
+}
+
+function isCommunityBound(id: number): boolean {
+  return boundCommunities.value.some((c) => c.id === id);
+}
+
+function parseCommunityIdParam(raw: unknown): number | null {
+  if (raw === null || raw === undefined || raw === '' || raw === ALL_COMMUNITIES_VALUE) {
+    return null;
+  }
+  const num = Number(raw);
+  return Number.isInteger(num) && num > 0 ? num : null;
+}
+
+function resolveInitialScope(): CommunityScopeValue {
+  const queryId = parseCommunityIdParam(route.query.communityId);
+  if (queryId !== null && isCommunityBound(queryId)) {
+    return queryId;
+  }
+  try {
+    const saved = window.localStorage.getItem(getScopeStorageKey());
+    const savedId = parseCommunityIdParam(saved);
+    if (savedId !== null && isCommunityBound(savedId)) {
+      return savedId;
+    }
+    if (saved && saved !== ALL_COMMUNITIES_VALUE) {
+      // 上次选中的社区已不在绑定列表内，回退「全部」并清理无效缓存
+      window.localStorage.setItem(getScopeStorageKey(), ALL_COMMUNITIES_VALUE);
+    }
+  } catch {
+    // 忽略本地存储读取异常
+  }
+  return ALL_COMMUNITIES_VALUE;
+}
+
+function syncScopePersistence(val: CommunityScopeValue) {
+  try {
+    window.localStorage.setItem(getScopeStorageKey(), String(val));
+  } catch {
+    // 忽略本地存储写入异常
+  }
+  const nextQuery = { ...route.query };
+  if (val === ALL_COMMUNITIES_VALUE) {
+    if ('communityId' in nextQuery) {
+      delete nextQuery.communityId;
+      router.replace({ query: nextQuery });
+    }
+  } else if (String(nextQuery.communityId ?? '') !== String(val)) {
+    nextQuery.communityId = String(val);
+    router.replace({ query: nextQuery });
+  }
+}
+
+function handleScopeChange(val: CommunityScopeValue) {
+  scopeValue.value = val;
+  syncScopePersistence(val);
+  loadData();
+}
+
+async function initCommunitiesAndLoad() {
+  if (isAreaAdmin.value) {
+    loading.value = true;
+    try {
+      const res = await listCommunitiesApi();
+      if (isUnmounted) return;
+      boundCommunities.value = res.data;
+      communitiesLoaded.value = true;
+      if (boundCommunities.value.length === 0) {
+        scopeValue.value = ALL_COMMUNITIES_VALUE;
+        dashboard.value = null;
+        trendChart = disposeChart(trendChart);
+        categoryChart = disposeChart(categoryChart);
+        staffChart = disposeChart(staffChart);
+        satisfactionChart = disposeChart(satisfactionChart);
+        loading.value = false;
+        return;
+      }
+      scopeValue.value = resolveInitialScope();
+      syncScopePersistence(scopeValue.value);
+    } catch {
+      communitiesLoaded.value = true;
+      loading.value = false;
+      return;
+    }
+  }
+  await loadData();
+}
+
 async function loadData() {
+  if (isAreaAdminZeroCommunities.value) {
+    return;
+  }
   loading.value = true;
   try {
-    const res = await getBusinessDashboardApi();
+    const targetCommunityId = isAreaAdmin.value ? (selectedCommunityId.value ?? undefined) : undefined;
+    const [dashRes] = await Promise.all([
+      getBusinessDashboardApi(targetCommunityId),
+      loadDispatcherTodos(),
+    ]);
     if (isUnmounted) return;
-    dashboard.value = res.data;
+    dashboard.value = dashRes.data;
   } catch {
     // 统一由 http 拦截器提示
   } finally {
@@ -420,9 +640,26 @@ async function loadData() {
   }
 }
 
+watch(
+  () => route.query.communityId,
+  (nextRaw) => {
+    if (!isAreaAdmin.value || !communitiesLoaded.value || boundCommunities.value.length === 0) {
+      return;
+    }
+    const parsed = parseCommunityIdParam(nextRaw);
+    const nextScope: CommunityScopeValue =
+      parsed !== null && isCommunityBound(parsed) ? parsed : ALL_COMMUNITIES_VALUE;
+    if (nextScope !== scopeValue.value) {
+      scopeValue.value = nextScope;
+      syncScopePersistence(nextScope);
+      loadData();
+    }
+  },
+);
+
 onMounted(() => {
   window.addEventListener('resize', handleResize);
-  loadData();
+  initCommunitiesAndLoad();
 });
 
 onUnmounted(() => {
@@ -442,12 +679,49 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <PageContainer title="运营概览" :description="headerDescription">
+  <PageContainer :title="pageTitle" :description="headerDescription">
     <template #actions>
-      <el-button :icon="Refresh" :loading="loading" @click="loadData">刷新数据</el-button>
+      <div v-if="showCommunitySelector" class="scope-selector-wrap">
+        <span class="scope-selector-label">
+          <el-icon><OfficeBuilding /></el-icon>
+          <span>查看范围</span>
+        </span>
+        <el-select
+          :model-value="scopeValue"
+          style="width: 220px"
+          @change="handleScopeChange"
+        >
+          <el-option
+            :label="`全部我的社区（${boundCommunities.length}）`"
+            :value="ALL_COMMUNITIES_VALUE"
+          />
+          <el-option
+            v-for="c in boundCommunities"
+            :key="c.id"
+            :label="c.communityName"
+            :value="c.id"
+          />
+        </el-select>
+      </div>
+      <el-button
+        v-if="!isAreaAdminZeroCommunities"
+        :icon="Refresh"
+        :loading="loading"
+        @click="loadData"
+      >
+        刷新数据
+      </el-button>
     </template>
 
-    <el-skeleton :loading="loading && !dashboard" animated>
+    <div v-if="isAreaAdminZeroCommunities" class="panel-card yilin-card zero-community-empty">
+      <el-empty description="尚未绑定任何社区，请先在「我的社区」中新建服务社区" :image-size="92">
+        <el-button type="primary" :icon="Plus" @click="router.push('/communities')">
+          前往我的社区创建
+        </el-button>
+      </el-empty>
+    </div>
+
+    <el-skeleton v-else :loading="loading && !dashboard" animated>
       <template #template>
         <div class="kpi-grid skeleton-gap">
           <div v-for="i in 4" :key="i" class="kpi-card yilin-card">
@@ -465,6 +739,34 @@ onUnmounted(() => {
       </template>
 
       <template #default>
+        <section v-if="!isAreaAdmin && todoItems.length > 0" class="todo-strip yilin-card" aria-label="今日待办">
+          <div class="todo-strip-head">
+            <div class="todo-strip-title-wrap">
+              <h2 class="todo-strip-title">今日待办</h2>
+              <span class="todo-strip-sub">高频业务一键直达，数字与列表实时一致</span>
+            </div>
+          </div>
+          <div class="todo-cards-grid">
+            <button
+              v-for="item in todoItems"
+              :key="item.key"
+              type="button"
+              class="todo-entry-card"
+              :class="`is-${item.tone}`"
+              @click="router.push(item.to)"
+            >
+              <div class="todo-entry-top">
+                <span class="todo-entry-label">{{ item.label }}</span>
+                <span class="todo-entry-hint">
+                  {{ item.hint }}
+                  <el-icon><ArrowRight /></el-icon>
+                </span>
+              </div>
+              <div class="todo-entry-count num-tabular">{{ item.count }}</div>
+            </button>
+          </div>
+        </section>
+
         <section class="kpi-grid" aria-label="业务核心指标">
           <div class="kpi-card yilin-card" :class="{ 'is-refreshing': loading }">
             <div class="kpi-head">
@@ -542,7 +844,7 @@ onUnmounted(() => {
             </div>
           </div>
 
-          <div class="panel-card yilin-card">
+          <div v-if="showStaffLoadCard" class="panel-card yilin-card">
             <div class="panel-header">
               <h2 class="panel-title">人员负荷 Top 5</h2>
               <span class="panel-sub">待接单与已接单在手单量</span>
@@ -568,14 +870,16 @@ onUnmounted(() => {
         <section v-if="showCommunityComparison" class="panel-card yilin-card">
           <div class="panel-header">
             <h2 class="panel-title">社区运营对比</h2>
-            <span class="panel-sub">全平台各社区服务规模与满意度</span>
+            <span class="panel-sub">所绑定社区服务规模与满意度（点击行切换单社区看板）</span>
           </div>
           <el-table
             v-if="(dashboard?.communityComparison?.length ?? 0) > 0"
             :data="dashboard?.communityComparison ?? []"
             size="small"
             stripe
+            row-class-name="clickable-row"
             style="width: 100%"
+            @row-click="(row: CommunityComparisonItem) => handleScopeChange(row.communityId)"
           >
             <el-table-column prop="communityName" label="社区名称" min-width="160" />
             <el-table-column prop="orderCount" label="订单总数" width="110" align="right" />
@@ -591,11 +895,22 @@ onUnmounted(() => {
                 <span v-else class="muted-text">暂无评价</span>
               </template>
             </el-table-column>
+            <el-table-column label="视图切换" width="110" align="right">
+              <template #default="{ row }">
+                <el-button
+                  link
+                  type="primary"
+                  @click.stop="handleScopeChange(row.communityId)"
+                >
+                  看该社区
+                </el-button>
+              </template>
+            </el-table-column>
           </el-table>
           <el-empty v-else description="暂无数据" :image-size="60" />
         </section>
 
-        <section class="pending-grid" aria-label="待办任务预览">
+        <section v-if="!isAreaAdmin" class="pending-grid" aria-label="待办任务预览">
           <div class="panel-card pending-card is-review yilin-card">
             <div class="panel-header">
               <div class="pending-title-group">
@@ -694,6 +1009,25 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
+.scope-selector-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.scope-selector-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--yilin-font-sm);
+  color: var(--yilin-text-secondary);
+  white-space: nowrap;
+}
+
+.zero-community-empty {
+  padding: var(--yilin-space-6) var(--yilin-space-4);
+}
+
 .welcome-bar {
   padding: var(--yilin-space-4) var(--yilin-space-5);
   display: flex;
@@ -932,7 +1266,110 @@ onUnmounted(() => {
   background-color: var(--el-color-primary-light-9) !important;
 }
 
+.todo-strip {
+  padding: var(--yilin-space-4) var(--yilin-space-5);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+}
+
+.todo-strip-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--yilin-space-3);
+}
+
+.todo-strip-title-wrap {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.todo-strip-title {
+  margin: 0;
+  font-size: var(--yilin-font-lg);
+  font-weight: 600;
+  color: var(--yilin-text-primary);
+}
+
+.todo-strip-sub {
+  font-size: var(--yilin-font-xs);
+  color: var(--yilin-text-muted);
+}
+
+.todo-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--yilin-space-3);
+}
+
+.todo-entry-card {
+  width: 100%;
+  padding: 12px 14px;
+  border-radius: var(--yilin-radius-md);
+  border: 1px solid var(--yilin-border);
+  border-left-width: 3px;
+  background-color: #fafafa;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+}
+
+.todo-entry-card:hover {
+  background-color: #ffffff;
+  border-color: var(--el-color-primary-light-5);
+  transform: translateY(-1px);
+}
+
+.todo-entry-card.is-warning {
+  border-left-color: #d97706;
+}
+
+.todo-entry-card.is-primary {
+  border-left-color: #0f766e;
+}
+
+.todo-entry-card.is-info {
+  border-left-color: #2563eb;
+}
+
+.todo-entry-card.is-danger {
+  border-left-color: #dc2626;
+}
+
+.todo-entry-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.todo-entry-label {
+  font-size: var(--yilin-font-sm);
+  font-weight: 600;
+  color: var(--yilin-text-secondary);
+}
+
+.todo-entry-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: var(--yilin-font-xs);
+  color: var(--el-color-primary);
+}
+
+.todo-entry-count {
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.15;
+  color: var(--yilin-text-primary);
+}
+
 @media (max-width: 1120px) {
+  .todo-cards-grid,
   .kpi-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

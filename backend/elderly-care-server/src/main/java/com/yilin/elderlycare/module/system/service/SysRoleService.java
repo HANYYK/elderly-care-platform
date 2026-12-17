@@ -40,17 +40,13 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class SysRoleService {
 
-    private static final Set<String> ADMIN_REQUIRED_PERMS = Set.of(
+    private static final Set<String> AREA_ADMIN_REQUIRED_PERMS = Set.of(
             "dashboard:view",
             "system:user:list",
             "system:user:create",
             "system:user:update",
             "system:user:delete",
-            "system:role:list",
-            "system:role:create",
-            "system:role:update",
-            "system:role:assign",
-            "system:role:delete"
+            "system:role:list"
     );
 
     private final SysRoleMapper sysRoleMapper;
@@ -144,10 +140,10 @@ public class SysRoleService {
         if (role == null) {
             throw new BusinessException(ResultCode.NOT_FOUND, "角色不存在");
         }
-        if (operator != null && !SecurityScopeUtils.isAdmin(operator)
+        if (operator != null && !SecurityScopeUtils.isAreaAdmin(operator)
                 && Integer.valueOf(1).equals(role.getIsBuiltin())
-                && RoleCode.ADMIN.equalsIgnoreCase(role.getRoleCode())) {
-            throw new BusinessException(ResultCode.FORBIDDEN, "非系统管理员不允许修改 ADMIN 角色权限");
+                && RoleCode.AREA_ADMIN.equalsIgnoreCase(role.getRoleCode())) {
+            throw new BusinessException(ResultCode.FORBIDDEN, "非区域管理员不允许修改 AREA_ADMIN 角色权限");
         }
         List<Long> distinctIds = permissionIds.stream().distinct().toList();
         if (!distinctIds.isEmpty()) {
@@ -156,7 +152,7 @@ public class SysRoleService {
             if (selectedPerms.size() != distinctIds.size()) {
                 throw new BusinessException("包含无效的权限ID");
             }
-            if (operator != null && !SecurityScopeUtils.isAdmin(operator)) {
+            if (operator != null && !SecurityScopeUtils.isAreaAdmin(operator)) {
                 Set<String> operatorPerms = operator.getPermissions() == null
                         ? Collections.emptySet()
                         : Set.copyOf(operator.getPermissions());
@@ -167,17 +163,17 @@ public class SysRoleService {
                 }
             }
             if (Integer.valueOf(1).equals(role.getIsBuiltin())
-                    && RoleCode.ADMIN.equalsIgnoreCase(role.getRoleCode())) {
+                    && RoleCode.AREA_ADMIN.equalsIgnoreCase(role.getRoleCode())) {
                 Set<String> selectedCodes = selectedPerms.stream()
                         .map(SysPermission::getPermCode)
                         .collect(Collectors.toSet());
-                if (!selectedCodes.containsAll(ADMIN_REQUIRED_PERMS)) {
-                    throw new BusinessException("内置系统管理员必须保留基础系统管理权限，防止权限锁死");
+                if (!selectedCodes.containsAll(AREA_ADMIN_REQUIRED_PERMS)) {
+                    throw new BusinessException("内置区域管理员必须保留基础系统管理权限，防止权限锁死");
                 }
             }
         } else if (Integer.valueOf(1).equals(role.getIsBuiltin())
-                && RoleCode.ADMIN.equalsIgnoreCase(role.getRoleCode())) {
-            throw new BusinessException("内置系统管理员必须保留基础系统管理权限，防止权限锁死");
+                && RoleCode.AREA_ADMIN.equalsIgnoreCase(role.getRoleCode())) {
+            throw new BusinessException("内置区域管理员必须保留基础系统管理权限，防止权限锁死");
         }
 
         sysRolePermissionMapper.delete(new LambdaQueryWrapper<SysRolePermission>()

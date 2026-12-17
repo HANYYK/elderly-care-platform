@@ -261,7 +261,7 @@ public class ServiceOrderService {
 
         // 仅对 DISPATCHER 生效的可选“仅看指派给我”筛选（WORKER 已在 applyRoleScopeFilter 中强制锁定）
         if (Boolean.TRUE.equals(query.getAssignedToMe())
-                && !isAdmin(loginUser)
+                && !isAreaAdmin(loginUser)
                 && hasRole(loginUser, RoleCode.DISPATCHER)) {
             restrictToOwnActiveDispatches(wrapper, loginUser);
         }
@@ -408,9 +408,12 @@ public class ServiceOrderService {
     private void applyRoleScopeFilter(LambdaQueryWrapper<ServiceOrder> wrapper,
                                       Long requestedCommunityId,
                                       LoginUser loginUser) {
-        if (isAdmin(loginUser)) {
+        if (isAreaAdmin(loginUser)) {
             if (requestedCommunityId != null) {
+                SecurityScopeUtils.assertCommunityAllowed(loginUser, requestedCommunityId);
                 wrapper.eq(ServiceOrder::getCommunityId, requestedCommunityId);
+            } else {
+                SecurityScopeUtils.applyCommunityScope(wrapper, loginUser, ServiceOrder::getCommunityId);
             }
             return;
         }
@@ -452,7 +455,8 @@ public class ServiceOrderService {
         if (order == null) {
             throw new BusinessException(ResultCode.NOT_FOUND, "服务订单不存在");
         }
-        if (isAdmin(loginUser)) {
+        if (isAreaAdmin(loginUser)) {
+            SecurityScopeUtils.assertCommunityAllowed(loginUser, order.getCommunityId());
             return order;
         }
         if (hasRole(loginUser, RoleCode.DISPATCHER)) {
@@ -585,8 +589,8 @@ public class ServiceOrderService {
                 + String.format("%04d", ThreadLocalRandom.current().nextInt(10000));
     }
 
-    private boolean isAdmin(LoginUser loginUser) {
-        return SecurityScopeUtils.isAdmin(loginUser);
+    private boolean isAreaAdmin(LoginUser loginUser) {
+        return SecurityScopeUtils.isAreaAdmin(loginUser);
     }
 
     private boolean hasRole(LoginUser loginUser, String roleCode) {

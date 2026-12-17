@@ -24,7 +24,7 @@ import { listCommunitiesApi } from '@/api/system';
 import { useAuthStore } from '@/stores/auth';
 
 const authStore = useAuthStore();
-const isAdmin = computed(() => authStore.roles.includes(RoleCode.ADMIN));
+const isAreaAdmin = computed(() => authStore.roles.includes(RoleCode.AREA_ADMIN));
 
 const loading = ref(false);
 const total = ref(0);
@@ -52,7 +52,7 @@ function statusTone(status: string) {
 }
 
 async function loadCommunities() {
-  if (!isAdmin.value) return;
+  if (!isAreaAdmin.value) return;
   const res = await listCommunitiesApi();
   communityList.value = res.data;
 }
@@ -65,7 +65,7 @@ async function fetchBindings() {
       pageSize: query.pageSize,
       keyword: query.keyword.trim() || undefined,
       bindStatus: query.bindStatus || undefined,
-      communityId: isAdmin.value ? query.communityId : undefined,
+      communityId: isAreaAdmin.value ? query.communityId : undefined,
     });
     tableData.value = res.data.records;
     total.value = res.data.total;
@@ -175,7 +175,7 @@ onMounted(async () => {
       </el-select>
 
       <el-select
-        v-if="isAdmin"
+        v-if="isAreaAdmin"
         v-model="query.communityId"
         placeholder="所属社区"
         clearable

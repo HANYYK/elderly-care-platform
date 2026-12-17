@@ -22,9 +22,9 @@ export const useMobileAuthStore = defineStore('mobileAuth', () => {
     return user.value?.userType === roleCode;
   }
 
-  const isAdmin = computed(() => hasRole(RoleCode.ADMIN));
+  const isAreaAdmin = computed(() => hasRole(RoleCode.AREA_ADMIN));
   const isDispatcher = computed(() => hasRole(RoleCode.DISPATCHER));
-  const isPortalManager = computed(() => isAdmin.value || isDispatcher.value);
+  const isPortalManager = computed(() => isAreaAdmin.value || isDispatcher.value);
   const isWorker = computed(() => !isPortalManager.value && hasRole(RoleCode.WORKER));
   /** 家属端口判定：以 roles 集合含 FAMILY 为准（多角色 ELDER+FAMILY 亦优先按家属视角呈现） */
   const isFamilyPort = computed(
@@ -91,7 +91,7 @@ export const useMobileAuthStore = defineStore('mobileAuth', () => {
     user,
     profileLoaded,
     isAuthenticated,
-    isAdmin,
+    isAreaAdmin,
     isDispatcher,
     isPortalManager,
     isWorker,

@@ -52,9 +52,16 @@ public class ServiceItemService {
         long safePageSize = Math.min(100L, Math.max(1L, query.getPageSize()));
 
         LambdaQueryWrapper<ServiceItem> wrapper = new LambdaQueryWrapper<>();
-        if (isAdmin(loginUser)) {
-            if (query.getCommunityId() != null) {
+        if (isAreaAdmin(loginUser)) {
+            List<Long> visibleIds = SecurityScopeUtils.visibleCommunityIds(loginUser);
+            if (visibleIds.isEmpty()) {
+                wrapper.apply("1 = 0");
+            } else if (query.getCommunityId() != null) {
+                SecurityScopeUtils.assertCommunityAllowed(loginUser, query.getCommunityId());
                 wrapper.eq(ServiceItem::getCommunityId, query.getCommunityId());
+            } else {
+                wrapper.and(w -> w.isNull(ServiceItem::getCommunityId)
+                        .or().in(ServiceItem::getCommunityId, visibleIds));
             }
         } else {
             Long staffCommunityId = requireStaffCommunityId(loginUser);
@@ -146,9 +153,12 @@ public class ServiceItemService {
         String category = validateCategory(request.getCategory());
         String skillCode = validateSkillCode(request.getRequiredSkillCode());
 
-        if (isAdmin(loginUser)) {
+        if (isAreaAdmin(loginUser)) {
             if (request.getCommunityId() != null) {
                 validateCommunityExists(request.getCommunityId());
+                SecurityScopeUtils.assertCommunityAllowed(loginUser, request.getCommunityId());
+            } else if (SecurityScopeUtils.visibleCommunityIds(loginUser).isEmpty()) {
+                throw new BusinessException(ResultCode.FORBIDDEN, "无权访问该社区数据");
             }
             existing.setCommunityId(request.getCommunityId());
         } else if (request.getCommunityId() != null
@@ -209,7 +219,13 @@ public class ServiceItemService {
         if (entity == null) {
             throw new BusinessException(ResultCode.NOT_FOUND, "服务项目不存在");
         }
-        if (!isAdmin(loginUser)) {
+        if (isAreaAdmin(loginUser)) {
+            if (entity.getCommunityId() != null) {
+                SecurityScopeUtils.assertCommunityAllowed(loginUser, entity.getCommunityId());
+            } else if (SecurityScopeUtils.visibleCommunityIds(loginUser).isEmpty()) {
+                throw new BusinessException(ResultCode.FORBIDDEN, "无权访问该社区数据");
+            }
+        } else {
             Long staffCommunityId = requireStaffCommunityId(loginUser);
             // DISPATCHER 不可修改通用项目（community_id 为空）或其他社区项目
             if (entity.getCommunityId() == null || !Objects.equals(entity.getCommunityId(), staffCommunityId)) {
@@ -220,9 +236,12 @@ public class ServiceItemService {
     }
 
     private Long resolveCreateCommunityId(Long requestedCommunityId, LoginUser loginUser) {
-        if (isAdmin(loginUser)) {
+        if (isAreaAdmin(loginUser)) {
             if (requestedCommunityId != null) {
                 validateCommunityExists(requestedCommunityId);
+                SecurityScopeUtils.assertCommunityAllowed(loginUser, requestedCommunityId);
+            } else if (SecurityScopeUtils.visibleCommunityIds(loginUser).isEmpty()) {
+                throw new BusinessException(ResultCode.FORBIDDEN, "无权访问该社区数据");
             }
             return requestedCommunityId;
         }
@@ -282,8 +301,8 @@ public class ServiceItemService {
         return items.stream().map(item -> toVO(item, communityMap, skillMap)).toList();
     }
 
-    private boolean isAdmin(LoginUser loginUser) {
-        return SecurityScopeUtils.isAdmin(loginUser);
+    private boolean isAreaAdmin(LoginUser loginUser) {
+        return SecurityScopeUtils.isAreaAdmin(loginUser);
     }
 
     private Long requireStaffCommunityId(LoginUser loginUser) {

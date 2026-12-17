@@ -1,0 +1,125 @@
+package com.yilin.elderlycare.module.system.service;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.yilin.elderlycare.common.api.ResultCode;
+import com.yilin.elderlycare.common.exception.BusinessException;
+import com.yilin.elderlycare.common.security.SecurityScopeUtils;
+import com.yilin.elderlycare.module.system.dto.CommunityCreateRequest;
+import com.yilin.elderlycare.module.system.dto.CommunityVO;
+import com.yilin.elderlycare.module.system.entity.CommunityInfo;
+import com.yilin.elderlycare.module.system.entity.SysUserCommunity;
+import com.yilin.elderlycare.module.system.mapper.CommunityInfoMapper;
+import com.yilin.elderlycare.module.system.mapper.SysUserCommunityMapper;
+import com.yilin.elderlycare.security.LoginUser;
+import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
+
+import java.util.Collections;
+import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
+import java.util.UUID;
+
+/**
+ * 社区管理服务：支持按角色范围查询启用社区及区域管理员自主新增并绑定社区
+ */
+@Service
+@RequiredArgsConstructor
+public class CommunityService {
+
+    private final CommunityInfoMapper communityInfoMapper;
+    private final SysUserCommunityMapper sysUserCommunityMapper;
+
+    public List<CommunityVO> listEnabledCommunities(LoginUser loginUser) {
+        boolean isAreaAdmin = SecurityScopeUtils.isAreaAdmin(loginUser);
+        boolean isManager = isAreaAdmin || SecurityScopeUtils.isDispatcher(loginUser);
+        Long userCommunityId = loginUser != null ? loginUser.getCommunityId() : null;
+
+        LambdaQueryWrapper<CommunityInfo> wrapper = new LambdaQueryWrapper<CommunityInfo>()
+                .eq(CommunityInfo::getStatus, 1)
+                .orderByAsc(CommunityInfo::getId);
+        if (isAreaAdmin) {
+            List<Long> boundIds = SecurityScopeUtils.visibleCommunityIds(loginUser);
+            if (boundIds.isEmpty()) {
+                return Collections.emptyList();
+            }
+            wrapper.in(CommunityInfo::getId, boundIds);
+        }
+
+        return communityInfoMapper.selectList(wrapper)
+                .stream()
+                .map(c -> toVO(c, isManager || (userCommunityId != null && Objects.equals(c.getId(), userCommunityId))))
+                .toList();
+    }
+
+    /**
+     * 区域管理员新建社区并自动绑定到名下（同事务写入 community_info 与 sys_user_community）
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public CommunityVO createCommunity(LoginUser loginUser, CommunityCreateRequest request) {
+        if (loginUser == null || !SecurityScopeUtils.isAreaAdmin(loginUser)) {
+            throw new BusinessException(ResultCode.FORBIDDEN, "仅区域管理员可新建社区");
+        }
+        String communityName = request.getCommunityName().trim();
+        if (communityName.length() < 2 || communityName.length() > 50) {
+            throw new BusinessException(ResultCode.BAD_REQUEST, "社区名称长度需在2到50个字符之间");
+        }
+
+        Long exists = communityInfoMapper.selectCount(
+                new LambdaQueryWrapper<CommunityInfo>().eq(CommunityInfo::getCommunityName, communityName));
+        if (exists != null && exists > 0) {
+            throw new BusinessException(ResultCode.CONFLICT, "社区名称已存在");
+        }
+
+        CommunityInfo entity = new CommunityInfo();
+        entity.setCommunityCode("COMM_" + UUID.randomUUID().toString()
+                .replace("-", "").substring(0, 12).toUpperCase(Locale.ROOT));
+        entity.setCommunityName(communityName);
+        entity.setProvince(trimOrEmpty(request.getProvince()));
+        entity.setCity(trimOrEmpty(request.getCity()));
+        entity.setDistrict(trimOrEmpty(request.getDistrict()));
+        entity.setAddress(trimOrEmpty(request.getAddress()));
+        entity.setContactName(StringUtils.hasText(request.getContactName())
+                ? request.getContactName().trim()
+                : trimOrEmpty(loginUser.getRealName()));
+        entity.setContactPhone(trimOrEmpty(request.getContactPhone()));
+        entity.setStatus(1);
+        entity.setRemark(StringUtils.hasText(request.getRemark()) ? request.getRemark().trim() : null);
+
+        try {
+            communityInfoMapper.insert(entity);
+        } catch (DuplicateKeyException ex) {
+            throw new BusinessException(ResultCode.CONFLICT, "社区名称或编码已存在");
+        }
+
+        SysUserCommunity binding = new SysUserCommunity();
+        binding.setUserId(loginUser.getUserId());
+        binding.setCommunityId(entity.getId());
+        sysUserCommunityMapper.insert(binding);
+
+        return toVO(entity, true);
+    }
+
+    private String trimOrEmpty(String value) {
+        return StringUtils.hasText(value) ? value.trim() : "";
+    }
+
+    private CommunityVO toVO(CommunityInfo entity, boolean includeContact) {
+        CommunityVO vo = new CommunityVO();
+        vo.setId(entity.getId());
+        vo.setCommunityCode(entity.getCommunityCode());
+        vo.setCommunityName(entity.getCommunityName());
+        vo.setProvince(entity.getProvince());
+        vo.setCity(entity.getCity());
+        vo.setDistrict(entity.getDistrict());
+        vo.setAddress(entity.getAddress());
+        vo.setContactName(includeContact ? entity.getContactName() : null);
+        vo.setContactPhone(includeContact ? entity.getContactPhone() : null);
+        vo.setStatus(entity.getStatus());
+        vo.setRemark(entity.getRemark());
+        return vo;
+    }
+}

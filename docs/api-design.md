@@ -1,6 +1,6 @@
 # 颐邻云 —— API 接口设计文档
 
-> **核实说明**：本文档接口清单依据 `backend/elderly-care-server/src/main/java/com/yilin/elderlycare/module/**/controller/*Controller.java` 中真实存在的 `@RequestMapping`、`@GetMapping` / `@PostMapping` / `@PutMapping` / `@PatchMapping` / `@DeleteMapping` 与 `@PreAuthorize` 注解逐条生成，共 **19 个 Controller、87 个已实现接口**。
+> **核实说明**：本文档接口清单依据 `backend/elderly-care-server/src/main/java/com/yilin/elderlycare/module/**/controller/*Controller.java` 中真实存在的 `@RequestMapping`、`@GetMapping` / `@PostMapping` / `@PutMapping` / `@PatchMapping` / `@DeleteMapping` 与 `@PreAuthorize` 注解逐条生成，共 **19 个 Controller、90 个已实现接口**。
 
 ## 1. 通用约定
 
@@ -27,12 +27,14 @@
 
 ---
 
-## 2. 已实现全量接口清单（19 个 Controller，87 个端点）
+## 2. 已实现全量接口清单（19 个 Controller，90 个端点）
 
-### 2.1 认证模块（`AuthController`，5 个）
+### 2.1 认证模块（`AuthController`，7 个）
 
 | 方法 | 路径 | 权限码 | 说明 | 状态 |
 | --- | --- | --- | --- | --- |
+| `GET` | `/api/v1/auth/captcha` | 公开 | 获取算术图形验证码（返回 `captchaId`、`question`，2 分钟过期且一次性消费） | 已实现 |
+| `POST` | `/api/v1/auth/register-area-admin` | 公开 | 区域管理员自助注册（创建新社区与 `AREA_ADMIN` 账号并自动绑定；同 IP 每小时限 5 次） | 已实现 |
 | `POST` | `/api/v1/auth/login` | 公开 | 用户名密码登录，校验状态并签发 JWT | 已实现 |
 | `POST` | `/api/v1/auth/logout` | 已登录 | 吊销当前 JWT（写入内存黑名单）并记录退出日志 | 已实现 |
 | `GET` | `/api/v1/auth/me` | 已登录 | 获取当前用户资料、所属社区、角色与权限编码集合 | 已实现 |
@@ -44,19 +46,21 @@
 | 方法 | 路径 | 权限码 | 说明 | 状态 |
 | --- | --- | --- | --- | --- |
 | `GET` | `/api/v1/health` | 公开 | 检查应用与数据库连通状态 | 已实现 |
-| `GET` | `/api/v1/dashboard/overview` | `dashboard:view` | 系统管理概览（用户/角色/社区数、角色分布、最近审计日志） | 已实现 |
-| `GET` | `/api/v1/dashboard/business` | `dashboard:view` | 养老业务运营看板（KPI、30日趋势、分类占比、人员负荷Top5、满意度分布、待办预览及 ADMIN 社区对比） | 已实现 |
+| `GET` | `/api/v1/dashboard/overview` | `AREA_ADMIN` 角色 + `dashboard:view` | 区域概览（绑定社区数、绑定社区内用户数/角色分布、最近审计日志） | 已实现 |
+| `GET` | `/api/v1/dashboard/business` | `dashboard:view` | 养老业务运营看板（支持可选参数 `communityId`：`AREA_ADMIN` 传则切单社区视图，不传按绑定集合汇总且隐藏人员负荷 Top5；`DISPATCHER` 忽略该参数固定本社区） | 已实现 |
 
-### 2.3 用户管理（`SysUserController`，6 个）
+### 2.3 用户管理（`SysUserController`，6 个，按角色可见与可管理范围隔离）
+
+> **上下级分层规则**：`AREA_ADMIN` 可查看绑定社区内用户，并仅允许新增/修改/启停/删除绑定社区的 `DISPATCHER`；`DISPATCHER` 仅可查看及管理本社区的 `{WORKER, ELDER, FAMILY}`（排除自己及平级/上级账号）；不允许单账号多角色。
 
 | 方法 | 路径 | 权限码 | 说明 | 状态 |
 | --- | --- | --- | --- | --- |
-| `GET` | `/api/v1/system/users` | `system:user:list` | 分页查询用户（支持 `keyword`、`status`、`roleCode`） | 已实现 |
-| `GET` | `/api/v1/system/users/{id}` | `system:user:list` | 查询用户详情及关联角色 | 已实现 |
-| `POST` | `/api/v1/system/users` | `system:user:create` | 新增用户并分配角色（密码 BCrypt 加密） | 已实现 |
-| `PUT` | `/api/v1/system/users/{id}` | `system:user:update` | 更新用户基本资料、所属社区及角色 | 已实现 |
-| `PATCH` | `/api/v1/system/users/{id}/status` | `system:user:update` | 启用/禁用账号（禁止禁用当前登录账号） | 已实现 |
-| `DELETE` | `/api/v1/system/users/{id}` | `system:user:delete` | 逻辑删除用户（禁止删除 `admin` 与本人） | 已实现 |
+| `GET` | `/api/v1/system/users` | `system:user:list` | 分页查询可见范围内用户（支持 `keyword`、`status`、`roleCode`、`communityId`，传入条件仅缩窄范围） | 已实现 |
+| `GET` | `/api/v1/system/users/{id}` | `system:user:list` | 查询可见范围内用户详情及关联角色 | 已实现 |
+| `POST` | `/api/v1/system/users` | `system:user:create` | 按层级规范新增用户并分配单个角色（密码 8–32 位含字母数字，BCrypt 加密） | 已实现 |
+| `PUT` | `/api/v1/system/users/{id}` | `system:user:update` | 按可管理范围更新用户资料、所属社区及单个角色（禁止修改本人） | 已实现 |
+| `PATCH` | `/api/v1/system/users/{id}/status` | `system:user:update` | 启用/禁用可管理账号（禁止禁用本人及内置 `admin`） | 已实现 |
+| `DELETE` | `/api/v1/system/users/{id}` | `system:user:delete` | 逻辑删除可管理账号（禁止删除 `admin` 与本人） | 已实现 |
 
 ### 2.4 角色与权限（`SysRoleController` & `SysPermissionController`，6 个）
 
@@ -69,11 +73,12 @@
 | `DELETE` | `/api/v1/system/roles/{id}` | `system:role:delete` | 逻辑删除自定义角色（内置角色与有关联用户角色禁止删除） | 已实现 |
 | `GET` | `/api/v1/system/permissions` | `system:permission:view` 或 `system:role:list` | 获取全部权限字典列表 | 已实现 |
 
-### 2.5 社区基础信息（`CommunityController`，1 个）
+### 2.5 社区基础信息（`CommunityController`，2 个）
 
 | 方法 | 路径 | 权限码 | 说明 | 状态 |
 | --- | --- | --- | --- | --- |
-| `GET` | `/api/v1/system/communities` | 已登录 | 获取启用社区列表 | 已实现 |
+| `GET` | `/api/v1/system/communities` | 已登录 | 获取当前用户可见社区列表（`AREA_ADMIN` 仅返回已绑定社区） | 已实现 |
+| `POST` | `/api/v1/system/communities` | `AREA_ADMIN` 角色 | 区域管理员新建社区并自动写入 `sys_user_community` 绑定名下（重名校验 409） | 已实现 |
 
 ### 2.6 站内通知（`SysNotificationController`，4 个）
 
@@ -88,7 +93,7 @@
 
 | 方法 | 路径 | 权限码 | 说明 | 状态 |
 | --- | --- | --- | --- | --- |
-| `GET` | `/api/v1/elders` | `elder:profile:list` | 分页查询老人档案（按 ADMIN/DISPATCHER/WORKER/ELDER/FAMILY 五级 Data Scope 过滤） | 已实现 |
+| `GET` | `/api/v1/elders` | `elder:profile:list` | 分页查询老人档案（按 AREA_ADMIN/DISPATCHER/WORKER/ELDER/FAMILY 五级 Data Scope 过滤） | 已实现 |
 | `GET` | `/api/v1/elders/{id}` | `elder:profile:list` | 查询老人档案详情（含 Data Scope 校验） | 已实现 |
 | `POST` | `/api/v1/elders` | `elder:profile:write` | 新增老人档案（自动生成编号与证件号脱敏校验；上门服务人员账号调用返回 403） | 已实现 |
 | `PUT` | `/api/v1/elders/{id}` | `elder:profile:write` | 修改老人档案（DISPATCHER 限本社区；上门服务人员账号调用返回 403） | 已实现 |
@@ -100,7 +105,7 @@
 | 方法 | 路径 | 权限码 | 说明 | 状态 |
 | --- | --- | --- | --- | --- |
 | `POST` | `/api/v1/family-bindings` | `elder:family:apply` | 家属通过 `elderCode` 提交绑定申请（初始 `PENDING`） | 已实现 |
-| `GET` | `/api/v1/family-bindings` | `elder:family:review` | 管理端分页查询绑定申请（DISPATCHER 限本社区、ADMIN 全部） | 已实现 |
+| `GET` | `/api/v1/family-bindings` | `elder:family:review` | 管理端分页查询绑定申请（DISPATCHER 限本社区、AREA_ADMIN 限绑定社区集合） | 已实现 |
 | `GET` | `/api/v1/family-bindings/mine` | `elder:family:apply` | 家属查询本人提交的全部绑定记录 | 已实现 |
 | `PUT` | `/api/v1/family-bindings/{id}/review` | `elder:family:review` | 社区审核通过/驳回（驳回必填备注；通过时维护第一联系人唯一性） | 已实现 |
 | `DELETE` | `/api/v1/family-bindings/{id}` | `elder:family:review` 或 `elder:family:apply` | 解除已通过（`APPROVED`）的家属绑定关系 | 已实现 |
@@ -185,13 +190,13 @@
 | 方法 | 路径 | 权限码 | 说明 | 状态 |
 | --- | --- | --- | --- | --- |
 | `POST` | `/api/v1/files/upload` | 已登录 | 上传签到照片：扩展名与 `ImageIO` 真实解码格式双白名单（jpg/jpeg/png/webp，禁止 svg）、5MB 上限、服务端 UUID 重命名（不使用客户端文件名）、落盘路径归一化校验；仅返回不可枚举的 `fileKey` | 已实现 |
-| `GET` | `/api/v1/files/{fileKey}` | 已登录 | 读取服务凭证照片：按 `fileKey` 反查执行记录与订单，ADMIN 放行 / 同社区 DISPATCHER / 老人本人 / 已绑定家属方可访问；尚未绑定订单的照片仅原上传者可见 | 已实现 |
+| `GET` | `/api/v1/files/{fileKey}` | 已登录 | 读取服务凭证照片：按 `fileKey` 反查执行记录与订单，AREA_ADMIN（绑定社区） / 同社区 DISPATCHER / 老人本人 / 已绑定家属方可访问；尚未绑定订单的照片仅原上传者可见 | 已实现 |
 
 ### 2.15 操作审计日志（`SysOperationLogController`，1 个）
 
 | 方法 | 路径 | 权限码 | 说明 | 状态 |
 | --- | --- | --- | --- | --- |
-| `GET` | `/api/v1/system/logs` | `system:log:list` | 分页查询操作审计日志（支持模块、操作、操作人、日期区间筛选，仅 ADMIN）；日志只读，不提供任何增删改接口 | 已实现 |
+| `GET` | `/api/v1/system/logs` | `system:log:list` | 分页查询操作审计日志（支持模块、操作、操作人、日期区间筛选，仅 AREA_ADMIN 绑定社区关联用户）；日志只读，不提供任何增删改接口 | 已实现 |
 
 ---
 

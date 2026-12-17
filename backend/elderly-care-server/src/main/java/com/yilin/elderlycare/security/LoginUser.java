@@ -6,8 +6,10 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
 
 import java.util.Collection;
+import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 
 /**
@@ -28,6 +30,7 @@ public class LoginUser implements UserDetails {
     private final Integer tokenVersion;
     private final List<String> roles;
     private final List<String> permissions;
+    private final List<Long> boundCommunityIds;
     private final Collection<? extends GrantedAuthority> authorities;
 
     public LoginUser(
@@ -42,7 +45,7 @@ public class LoginUser implements UserDetails {
             boolean enabled,
             List<String> roles,
             List<String> permissions) {
-        this(userId, username, password, realName, phone, communityId, communityName, userType, enabled, 0, roles, permissions);
+        this(userId, username, password, realName, phone, communityId, communityName, userType, enabled, 0, roles, permissions, Collections.emptyList());
     }
 
     public LoginUser(
@@ -58,6 +61,23 @@ public class LoginUser implements UserDetails {
             Integer tokenVersion,
             List<String> roles,
             List<String> permissions) {
+        this(userId, username, password, realName, phone, communityId, communityName, userType, enabled, tokenVersion, roles, permissions, Collections.emptyList());
+    }
+
+    public LoginUser(
+            Long userId,
+            String username,
+            String password,
+            String realName,
+            String phone,
+            Long communityId,
+            String communityName,
+            String userType,
+            boolean enabled,
+            Integer tokenVersion,
+            List<String> roles,
+            List<String> permissions,
+            List<Long> boundCommunityIds) {
         this.userId = userId;
         this.username = username;
         this.password = password;
@@ -70,6 +90,9 @@ public class LoginUser implements UserDetails {
         this.tokenVersion = tokenVersion != null ? tokenVersion : 0;
         this.roles = roles;
         this.permissions = permissions;
+        this.boundCommunityIds = boundCommunityIds == null
+                ? Collections.emptyList()
+                : boundCommunityIds.stream().filter(Objects::nonNull).distinct().toList();
 
         Set<GrantedAuthority> authSet = new LinkedHashSet<>();
         for (String role : roles) {

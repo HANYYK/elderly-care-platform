@@ -5,7 +5,7 @@
 ### 1.1 后端自动化集成测试（JUnit 5 + MockMvc 直连 MySQL 8）
 所有业务集成测试均通过 `@SpringBootTest` + `@AutoConfigureMockMvc` **直连本地真实 MySQL 8（`elderly_care_db`）** 执行，使用 `@Transactional` 在每个测试用例结束后自动回滚，不使用 H2 内存库或对 Mapper 做 Mock 替身。
 
-当前仓库共包含 **24 个集成测试类（76 条用例全部通过）** 与 **2 个 `@Disabled` 离线实验/压测类**（`mvn test` Surefire 汇总为 `Tests run: 76, Failures: 0, Errors: 0`）：
+当前仓库共包含 **27 个活跃集成测试类（91 条用例）** 与 **2 个 `@Disabled` 离线实验/压测类**（共 29 个测试类；常规 `mvn test` 执行 27 个活跃类 91 条用例，离线实验类自动跳过）：
 
 | 序号 | 测试类 | 用例数 | 覆盖模块与核心验证点 |
 | --- | --- | ---: | --- |
@@ -30,6 +30,12 @@
 | 19 | `StaffMobileIntegrationTest` | 3 | 服务人员移动端 `assignedToMe=true` 服务端过滤（排除拒单/他人订单）、跨社区 `staff02`/非本人 `worker02`/`elder01` 调 `accept` 403、未绑定 `STAFF` 安全返回空集 |
 | 20 | `FileUploadSecurityTest` | 2 | 真 `.jpg` 上传返回 UUID `fileKey`、伪造 `.jpg`/`.svg`/超 5MB 400、`../../evil.jpg` 路径穿越拦截、`sys_file_upload` 持久化归属、未登录 401、`elder02`/跨社区 `staff02` 403、无图签到 400 与经纬度越界 400 |
 | 21 | `ScheduledTaskIntegrationTest` | 3 | 审核超时 25h 同日幂等提醒不改状态、派单超时 3h 条件回退 + 排班原子释放 + 重跑幂等 + 已接单跳过、过期空闲排班按社区关闭 |
+| 22 | `AreaAdminScopeIntegrationTest` | 4 | 区域管理员绑定社区（1、2）严格隔离未绑定社区 3 的业务/用户/看板；空绑定返回空列表与零值不报 500；调度员传入其他社区参数被忽略；新建社区自动绑定且重名 409 |
+| 23 | `OrderDepartureIntegrationTest` | 3 | 出发接口状态与归属校验（未接单 409、非指派人员 403、越界经纬度 400）、出发幂等与路程耗时计算、通知仅分发老人与已审批家属（去重）、无定位空请求体仍可留痕 |
+| 24 | `RegisterAndHierarchyIntegrationTest` | 4 | 区域管理员自助注册（验证码 + 社区自动创建绑定 + 可登录）、失败校验（重名 409、弱密码/错验证码 400、同 IP 每小时超 5 次 429）、上下级建号链路与社区范围、用户列表与跨区/越级操作隔离 403 |
+| 25 | `RoleBoundaryRegressionTest` | 3 | ADMIN/DISPATCHER 调用居民侧与一线执行接口 403、WORKER 水平/垂直越权看板/他人执行记录/评价/凭证照片拦截、5 类内置角色权限矩阵与内置 admin 防锁死保护 |
+| 26 | `SecurityAndLogicHardeningTest` | 8 | `token_version` 全局吊销（改密/重置/禁用立即失效旧 JWT）、登录连续失败 5 次后 429、防提权与跨社区账号绑定拦截、文件上传 RBAC 与 fileKey 单次绑定防劫持、家属解绑即时回收订单访问权、派单超时原子回退等 |
+| 27 | `WorkerPermissionSegregationTest` | 5 | WORKER 越权调用审核/派单/建档/排班/应急受理 403 且数据未变；DISPATCHER 管理与一线执行权限边界；ADMIN 管理保留、执行与居民侧禁用；`StaffIdentityGuard` 双角色/绑定档案拦截；回退开关 `segregate-worker-permissions=false` 放行验证 |
 | — | `DispatchAlgorithmComparisonTest`（`@Disabled`） | 1（跳过） | 派单算法五策略 × 六指标离线仿真对照（含 60% 常规与 30% 极端缺员场景，不参与常规 `mvn test`） |
 | — | `ApiBenchmark`（`@Disabled`） | 1（跳过） | 关键接口 50/100/200 并发压测工具（不参与常规 `mvn test`） |
 
@@ -39,7 +45,7 @@
 
 ### 1.3 真实 MySQL 8 环境端到端联调验收清单
 1. 启动 MySQL 8.0 服务并确认 `3306` 端口监听。
-2. 执行 `database/schema.sql`、增量迁移 `database/migration/V3__add_execution_proof_columns.sql` 与 `V4__add_sys_file_upload_table.sql`，再导入 `database/init-data.sql`，确认 21 张基线表 + `sys_file_upload` 表与测试数据无报错导入。
+2. 执行 `database/schema.sql`（已含全部 23 张表与最新字段，对应 V3–V9 全部变更），再导入 `database/init-data.sql`，确认 23 张表与测试数据无报错导入；若针对旧库升级，则按 `database/migration/README.md` 顺序执行 `V3` → `V9` 后再导入 `init-data.sql`。
 3. 使用默认 `dev` profile 启动 `elderly-care-server`（连接真实 MySQL 8）。
 4. 分别在 `admin-web` (`http://localhost:5173`) 使用 `admin / Yilin@2026`、`staff01 / Yilin@2026` 登录，验证业务运营看板、老人档案与家属审核、需求辅助评估、服务与排班、订单审核/推荐派单、应急处置、操作日志查询、CSV 导出与顶栏站内通知抽屉；使用 `elder01` 验证管理端拦截跳转。
 5. 在 `mobile-web` (`http://localhost:5174`) 分别验证三类角色分流：使用 `elder01` / `family01` 验证大字版切换、预约下单、家属绑定、紧急求助上报与签到凭证照片查看；使用 `staff01` / `worker01` / `worker02` 验证进入 `/staff/tasks`、接单/拍照定位签到/完工提交与越权访问 `/home` 重定向；使用 `admin` 验证移动端拦截提示“请使用管理后台”。

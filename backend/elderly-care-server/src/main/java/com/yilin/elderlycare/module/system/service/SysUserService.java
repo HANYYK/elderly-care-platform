@@ -20,6 +20,7 @@ import com.yilin.elderlycare.module.system.mapper.CommunityInfoMapper;
 import com.yilin.elderlycare.module.system.mapper.SysPermissionMapper;
 import com.yilin.elderlycare.module.system.mapper.SysRoleMapper;
 import com.yilin.elderlycare.module.system.mapper.SysRolePermissionMapper;
+import com.yilin.elderlycare.module.system.mapper.SysUserCommunityMapper;
 import com.yilin.elderlycare.module.system.mapper.SysUserMapper;
 import com.yilin.elderlycare.module.system.mapper.SysUserRoleMapper;
 import com.yilin.elderlycare.security.LoginUser;
@@ -35,6 +36,7 @@ import org.springframework.util.StringUtils;
 
 import java.time.LocalDateTime;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -44,7 +46,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
- * 用户管理业务服务
+ * 用户管理业务服务（含 AREA_ADMIN / DISPATCHER 上下级可见与可管理层级校验）
  */
 @Service
 @RequiredArgsConstructor
@@ -52,11 +54,20 @@ public class SysUserService {
 
     private static final Pattern PASSWORD_STRENGTH_PATTERN = Pattern.compile("^(?=.*[A-Za-z])(?=.*\\d)\\S{8,32}$");
     private static final Set<String> VALID_USER_TYPES = Set.of(
-            RoleCode.ADMIN,
+            RoleCode.AREA_ADMIN,
             RoleCode.DISPATCHER,
             RoleCode.WORKER,
             RoleCode.ELDER,
             RoleCode.FAMILY
+    );
+    private static final Set<String> DISPATCHER_ALLOWED_ROLES = Set.of(
+            RoleCode.WORKER,
+            RoleCode.ELDER,
+            RoleCode.FAMILY
+    );
+    private static final Set<String> PRIVILEGED_ADMIN_ROLES = Set.of(
+            RoleCode.AREA_ADMIN,
+            RoleCode.DISPATCHER
     );
 
     private final SysUserMapper sysUserMapper;
@@ -65,10 +76,56 @@ public class SysUserService {
     private final SysRolePermissionMapper sysRolePermissionMapper;
     private final SysPermissionMapper sysPermissionMapper;
     private final CommunityInfoMapper communityInfoMapper;
+    private final SysUserCommunityMapper sysUserCommunityMapper;
     private final PasswordEncoder passwordEncoder;
 
     public PageResult<UserVO> pageUsers(long pageNum, long pageSize, String keyword, Integer status, String roleCode) {
+        return pageUsers(pageNum, pageSize, keyword, status, roleCode, null, extractCurrentLoginUser());
+    }
+
+    public PageResult<UserVO> pageUsers(long pageNum, long pageSize, String keyword, Integer status, String roleCode,
+                                        LoginUser operator) {
+        return pageUsers(pageNum, pageSize, keyword, status, roleCode, null, operator);
+    }
+
+    public PageResult<UserVO> pageUsers(long pageNum, long pageSize, String keyword, Integer status, String roleCode,
+                                        Long communityId, LoginUser operator) {
         LambdaQueryWrapper<SysUser> wrapper = new LambdaQueryWrapper<>();
+        if (operator != null) {
+            if (SecurityScopeUtils.isAreaAdmin(operator)) {
+                List<Long> visibleIds = SecurityScopeUtils.visibleCommunityIds(operator);
+                if (visibleIds.isEmpty()) {
+                    return new PageResult<>(0, pageNum, pageSize, Collections.emptyList());
+                }
+                if (communityId != null) {
+                    SecurityScopeUtils.assertCommunityAllowed(operator, communityId);
+                    wrapper.eq(SysUser::getCommunityId, communityId);
+                } else {
+                    List<Long> areaUserIds = sysUserCommunityMapper.selectUserIdsByCommunityIds(visibleIds);
+                    wrapper.and(w -> {
+                        w.in(SysUser::getCommunityId, visibleIds);
+                        if (!areaUserIds.isEmpty()) {
+                            w.or().in(SysUser::getId, areaUserIds);
+                        }
+                    });
+                }
+            } else if (SecurityScopeUtils.isDispatcher(operator)) {
+                Long ownCommId = SecurityScopeUtils.requireDispatcherCommunityId(operator);
+                // DISPATCHER 强制锁定本社区且排除自身与上级/平级管理角色，忽略外部传入的 communityId
+                wrapper.eq(SysUser::getCommunityId, ownCommId);
+                wrapper.ne(SysUser::getId, operator.getUserId());
+                if (StringUtils.hasText(roleCode) && !DISPATCHER_ALLOWED_ROLES.contains(roleCode.trim())) {
+                    return new PageResult<>(0, pageNum, pageSize, Collections.emptyList());
+                }
+                Set<Long> allowedMemberUserIds = resolvePureMemberUserIds();
+                if (allowedMemberUserIds.isEmpty()) {
+                    return new PageResult<>(0, pageNum, pageSize, Collections.emptyList());
+                }
+                wrapper.in(SysUser::getId, allowedMemberUserIds);
+            } else {
+                throw new BusinessException(ResultCode.FORBIDDEN, "无权查看用户列表");
+            }
+        }
         if (StringUtils.hasText(keyword)) {
             String kw = keyword.trim();
             wrapper.and(w -> w.like(SysUser::getUsername, kw)
@@ -121,10 +178,15 @@ public class SysUserService {
     }
 
     public UserVO getUserDetail(Long id) {
+        return getUserDetail(id, extractCurrentLoginUser());
+    }
+
+    public UserVO getUserDetail(Long id, LoginUser operator) {
         SysUser user = sysUserMapper.selectById(id);
         if (user == null) {
             throw new BusinessException(ResultCode.NOT_FOUND, "用户不存在");
         }
+        assertCanViewUser(operator, user);
         Map<Long, String> communityMap = communityInfoMapper.selectList(null).stream()
                 .collect(Collectors.toMap(CommunityInfo::getId, CommunityInfo::getCommunityName, (a, b) -> a));
         Map<Long, SysRole> roleMap = sysRoleMapper.selectList(null).stream()
@@ -151,10 +213,15 @@ public class SysUserService {
             throw new BusinessException(ResultCode.BAD_REQUEST, "初始密码需为8-32位且同时包含字母和数字");
         }
 
+        Map<Long, SysRole> targetRoleMap = validateSingleRoleExists(request.getRoleIds());
+        SysRole targetRole = targetRoleMap.values().iterator().next();
+        assertCanCreateUser(operator, targetRole, request.getCommunityId());
         validateCommunityExists(request.getCommunityId());
-        Map<Long, SysRole> targetRoleMap = validateRolesExist(request.getRoleIds());
         assertCanAssignRoles(operator, targetRoleMap);
         String userType = validateUserType(request.getUserType());
+        if (!targetRole.getRoleCode().equals(userType)) {
+            throw new BusinessException(ResultCode.BAD_REQUEST, "账号业务分类必须与所选角色一致");
+        }
 
         SysUser user = new SysUser();
         user.setUsername(username);
@@ -187,24 +254,23 @@ public class SysUserService {
         if (user == null) {
             throw new BusinessException(ResultCode.NOT_FOUND, "用户不存在");
         }
-        if ("admin".equalsIgnoreCase(user.getUsername()) && Integer.valueOf(0).equals(request.getStatus())) {
-            throw new BusinessException("内置系统管理员账号不允许禁用");
+        if (Objects.equals(id, operatorUserId)) {
+            throw new BusinessException(ResultCode.BAD_REQUEST, "不能修改当前正在使用的账号");
         }
-        if (Objects.equals(id, operatorUserId) && Integer.valueOf(0).equals(request.getStatus())) {
-            throw new BusinessException("不能禁用当前正在使用的账号");
+        assertCanManageUser(operator, user);
+        if ("admin".equalsIgnoreCase(user.getUsername()) && Integer.valueOf(0).equals(request.getStatus())) {
+            throw new BusinessException("内置区域管理员账号不允许禁用");
         }
 
+        Map<Long, SysRole> targetRoleMap = validateSingleRoleExists(request.getRoleIds());
+        SysRole nextRole = targetRoleMap.values().iterator().next();
+        assertCanCreateUser(operator, nextRole, request.getCommunityId());
         validateCommunityExists(request.getCommunityId());
-        Map<Long, SysRole> targetRoleMap = validateRolesExist(request.getRoleIds());
         assertCanAssignRoles(operator, targetRoleMap);
-        if ("admin".equalsIgnoreCase(user.getUsername())) {
-            boolean hasAdminRole = targetRoleMap.values().stream()
-                    .anyMatch(r -> RoleCode.ADMIN.equalsIgnoreCase(r.getRoleCode()));
-            if (!hasAdminRole) {
-                throw new BusinessException(ResultCode.BAD_REQUEST, "内置系统管理员账号必须保留 ADMIN 角色");
-            }
-        }
         String userType = validateUserType(request.getUserType());
+        if (!nextRole.getRoleCode().equals(userType)) {
+            throw new BusinessException(ResultCode.BAD_REQUEST, "账号业务分类必须与所选角色一致");
+        }
 
         user.setRealName(request.getRealName().trim());
         user.setPhone(StringUtils.hasText(request.getPhone()) ? request.getPhone().trim() : null);
@@ -236,16 +302,22 @@ public class SysUserService {
 
     @Transactional(rollbackFor = Exception.class)
     public void updateStatus(Long id, Integer status, Long operatorUserId) {
+        updateStatus(id, status, operatorUserId, extractCurrentLoginUser());
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public void updateStatus(Long id, Integer status, Long operatorUserId, LoginUser operator) {
         SysUser user = sysUserMapper.selectById(id);
         if (user == null) {
             throw new BusinessException(ResultCode.NOT_FOUND, "用户不存在");
         }
+        if (Objects.equals(id, operatorUserId)) {
+            throw new BusinessException(ResultCode.BAD_REQUEST, "不能修改当前登录账号状态");
+        }
         if ("admin".equalsIgnoreCase(user.getUsername()) && Integer.valueOf(0).equals(status)) {
-            throw new BusinessException("内置系统管理员账号不允许禁用");
+            throw new BusinessException("内置区域管理员账号不允许禁用");
         }
-        if (Objects.equals(id, operatorUserId) && Integer.valueOf(0).equals(status)) {
-            throw new BusinessException("不能禁用当前登录账号");
-        }
+        assertCanManageUser(operator, user);
         SysUser update = new SysUser();
         update.setId(id);
         update.setStatus(status);
@@ -257,16 +329,22 @@ public class SysUserService {
 
     @Transactional(rollbackFor = Exception.class)
     public void deleteUser(Long id, Long operatorUserId) {
+        deleteUser(id, operatorUserId, extractCurrentLoginUser());
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public void deleteUser(Long id, Long operatorUserId, LoginUser operator) {
         SysUser user = sysUserMapper.selectById(id);
         if (user == null) {
             throw new BusinessException(ResultCode.NOT_FOUND, "用户不存在");
         }
         if ("admin".equalsIgnoreCase(user.getUsername())) {
-            throw new BusinessException("内置系统管理员账号不允许删除");
+            throw new BusinessException("内置区域管理员账号不允许删除");
         }
         if (Objects.equals(id, operatorUserId)) {
             throw new BusinessException("不能删除当前登录账号");
         }
+        assertCanManageUser(operator, user);
         sysUserRoleMapper.delete(new LambdaQueryWrapper<SysUserRole>().eq(SysUserRole::getUserId, id));
         sysUserMapper.deleteById(id);
     }
@@ -277,13 +355,146 @@ public class SysUserService {
         }
     }
 
+    private Set<Long> resolvePureMemberUserIds() {
+        List<SysRole> allRoles = sysRoleMapper.selectList(null);
+        List<Long> allowedRoleIds = allRoles.stream()
+                .filter(r -> DISPATCHER_ALLOWED_ROLES.contains(r.getRoleCode()))
+                .map(SysRole::getId)
+                .toList();
+        if (allowedRoleIds.isEmpty()) {
+            return Collections.emptySet();
+        }
+        Set<Long> memberIds = sysUserRoleMapper.selectList(
+                        new LambdaQueryWrapper<SysUserRole>().in(SysUserRole::getRoleId, allowedRoleIds))
+                .stream()
+                .map(SysUserRole::getUserId)
+                .collect(Collectors.toCollection(HashSet::new));
+        List<Long> privilegedRoleIds = allRoles.stream()
+                .filter(r -> PRIVILEGED_ADMIN_ROLES.contains(r.getRoleCode()))
+                .map(SysRole::getId)
+                .toList();
+        if (!privilegedRoleIds.isEmpty()) {
+            Set<Long> privilegedUserIds = sysUserRoleMapper.selectList(
+                            new LambdaQueryWrapper<SysUserRole>().in(SysUserRole::getRoleId, privilegedRoleIds))
+                    .stream()
+                    .map(SysUserRole::getUserId)
+                    .collect(Collectors.toSet());
+            memberIds.removeAll(privilegedUserIds);
+        }
+        return memberIds;
+    }
+
+    private void assertCanViewUser(LoginUser operator, SysUser targetUser) {
+        if (operator == null) {
+            return;
+        }
+        if (SecurityScopeUtils.isAreaAdmin(operator)) {
+            assertUserInAreaScope(operator, targetUser);
+            return;
+        }
+        if (SecurityScopeUtils.isDispatcher(operator)) {
+            Long ownCommId = SecurityScopeUtils.requireDispatcherCommunityId(operator);
+            if (!Objects.equals(targetUser.getCommunityId(), ownCommId)
+                    || Objects.equals(targetUser.getId(), operator.getUserId())) {
+                throw new BusinessException(ResultCode.FORBIDDEN, "无权查看其他社区或当前登录用户信息");
+            }
+            List<String> targetRoles = sysUserMapper.selectRoleCodesByUserId(targetUser.getId());
+            if (targetRoles.isEmpty() || !DISPATCHER_ALLOWED_ROLES.containsAll(targetRoles)) {
+                throw new BusinessException(ResultCode.FORBIDDEN, "无权查看管理员或调度员账号信息");
+            }
+            return;
+        }
+        throw new BusinessException(ResultCode.FORBIDDEN, "无权查看用户详情");
+    }
+
+    private void assertCanCreateUser(LoginUser operator, SysRole targetRole, Long targetCommunityId) {
+        if (operator == null) {
+            return;
+        }
+        String roleCode = targetRole.getRoleCode();
+        if (SecurityScopeUtils.isAreaAdmin(operator)) {
+            if (!RoleCode.DISPATCHER.equals(roleCode)) {
+                throw new BusinessException(ResultCode.FORBIDDEN, "区域管理员仅可创建或维护社区调度员账号");
+            }
+            if (targetCommunityId == null) {
+                throw new BusinessException(ResultCode.BAD_REQUEST, "社区调度员必须所属一个已绑定社区");
+            }
+            SecurityScopeUtils.assertCommunityAllowed(operator, targetCommunityId);
+            return;
+        }
+        if (SecurityScopeUtils.isDispatcher(operator)) {
+            if (!DISPATCHER_ALLOWED_ROLES.contains(roleCode)) {
+                throw new BusinessException(ResultCode.FORBIDDEN, "社区调度员仅可创建或维护服务人员、老人或家属账号");
+            }
+            Long ownCommId = SecurityScopeUtils.requireDispatcherCommunityId(operator);
+            if (!Objects.equals(targetCommunityId, ownCommId)) {
+                throw new BusinessException(ResultCode.FORBIDDEN, "社区调度员仅可在所属本社区内创建或调整成员");
+            }
+            return;
+        }
+        throw new BusinessException(ResultCode.FORBIDDEN, "当前角色无权创建或维护用户账号");
+    }
+
+    private void assertCanManageUser(LoginUser operator, SysUser targetUser) {
+        if (operator == null) {
+            return;
+        }
+        List<String> targetRoles = sysUserMapper.selectRoleCodesByUserId(targetUser.getId());
+        if (SecurityScopeUtils.isAreaAdmin(operator)) {
+            if (!targetRoles.contains(RoleCode.DISPATCHER)) {
+                throw new BusinessException(ResultCode.FORBIDDEN, "区域管理员仅可管理社区调度员账号");
+            }
+            SecurityScopeUtils.assertCommunityAllowed(operator, targetUser.getCommunityId());
+            return;
+        }
+        if (SecurityScopeUtils.isDispatcher(operator)) {
+            Long ownCommId = SecurityScopeUtils.requireDispatcherCommunityId(operator);
+            if (!Objects.equals(targetUser.getCommunityId(), ownCommId)) {
+                throw new BusinessException(ResultCode.FORBIDDEN, "无权操作其他社区成员账号");
+            }
+            if (targetRoles.isEmpty() || !DISPATCHER_ALLOWED_ROLES.containsAll(targetRoles)) {
+                throw new BusinessException(ResultCode.FORBIDDEN, "无权修改或删除管理员及调度员账号");
+            }
+            return;
+        }
+        throw new BusinessException(ResultCode.FORBIDDEN, "当前角色无权管理用户账号");
+    }
+
+    private Map<Long, SysRole> validateSingleRoleExists(List<Long> roleIds) {
+        if (CollectionUtils.isEmpty(roleIds)) {
+            throw new BusinessException(ResultCode.BAD_REQUEST, "请至少选择一个角色");
+        }
+        if (roleIds.size() != 1) {
+            throw new BusinessException(ResultCode.BAD_REQUEST, "每个账号仅允许分配单个角色");
+        }
+        return validateRolesExist(roleIds);
+    }
+
     private String validateUserType(String rawUserType) {
         String normalized = rawUserType != null ? rawUserType.trim() : "";
         if (!VALID_USER_TYPES.contains(normalized)) {
             throw new BusinessException(ResultCode.BAD_REQUEST,
-                    "不支持的账号业务分类，请选择 ADMIN/DISPATCHER/WORKER/ELDER/FAMILY");
+                    "不支持的账号业务分类，请选择 AREA_ADMIN/DISPATCHER/WORKER/ELDER/FAMILY");
         }
         return normalized;
+    }
+
+    private void assertUserInAreaScope(LoginUser operator, SysUser targetUser) {
+        if (operator == null || !SecurityScopeUtils.isAreaAdmin(operator)) {
+            return;
+        }
+        List<Long> visibleIds = SecurityScopeUtils.visibleCommunityIds(operator);
+        if (visibleIds.isEmpty()) {
+            throw new BusinessException(ResultCode.FORBIDDEN, "无权访问其他社区用户");
+        }
+        if (targetUser.getCommunityId() != null && visibleIds.contains(targetUser.getCommunityId())) {
+            return;
+        }
+        List<Long> targetBound = sysUserCommunityMapper.selectCommunityIdsByUserId(targetUser.getId());
+        boolean intersects = targetBound.stream().anyMatch(visibleIds::contains);
+        if (!intersects) {
+            throw new BusinessException(ResultCode.FORBIDDEN, "无权访问其他社区用户");
+        }
     }
 
     private Map<Long, SysRole> validateRolesExist(List<Long> roleIds) {
@@ -299,13 +510,22 @@ public class SysUserService {
     }
 
     private void assertCanAssignRoles(LoginUser operator, Map<Long, SysRole> targetRoleMap) {
-        if (operator == null || SecurityScopeUtils.isAdmin(operator)) {
+        if (operator == null || SecurityScopeUtils.isAreaAdmin(operator)) {
             return;
         }
-        boolean includesAdminRole = targetRoleMap.values().stream()
-                .anyMatch(r -> RoleCode.ADMIN.equalsIgnoreCase(r.getRoleCode()));
-        if (includesAdminRole) {
-            throw new BusinessException(ResultCode.FORBIDDEN, "非系统管理员不允许分配 ADMIN 角色");
+        boolean includesAreaAdminRole = targetRoleMap.values().stream()
+                .anyMatch(r -> RoleCode.AREA_ADMIN.equalsIgnoreCase(r.getRoleCode()));
+        if (includesAreaAdminRole) {
+            throw new BusinessException(ResultCode.FORBIDDEN, "非区域管理员不允许分配 AREA_ADMIN 角色");
+        }
+        if (SecurityScopeUtils.isDispatcher(operator)) {
+            // 调度员为本社区新建/维护服务人员与居民账号时，允许分配 WORKER/ELDER/FAMILY（其移动端业务权限与调度员管理权限互不覆盖）
+            boolean allAllowed = targetRoleMap.values().stream()
+                    .allMatch(r -> DISPATCHER_ALLOWED_ROLES.contains(r.getRoleCode()));
+            if (!allAllowed) {
+                throw new BusinessException(ResultCode.FORBIDDEN, "社区调度员仅允许分配服务人员、老人及家属角色");
+            }
+            return;
         }
         List<Long> targetRoleIds = targetRoleMap.keySet().stream().toList();
         if (targetRoleIds.isEmpty()) {
@@ -361,7 +581,7 @@ public class SysUserService {
         vo.setPhone(user.getPhone());
         vo.setGender(user.getGender());
         vo.setCommunityId(user.getCommunityId());
-        vo.setCommunityName(user.getCommunityId() == null ? "全平台" : communityMap.getOrDefault(user.getCommunityId(), "-"));
+        vo.setCommunityName(user.getCommunityId() == null ? "区域管理（多社区）" : communityMap.getOrDefault(user.getCommunityId(), "-"));
         vo.setUserType(user.getUserType());
         vo.setStatus(user.getStatus());
         vo.setLastLoginTime(user.getLastLoginTime());

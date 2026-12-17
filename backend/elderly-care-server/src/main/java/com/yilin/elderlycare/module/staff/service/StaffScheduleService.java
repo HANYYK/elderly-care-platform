@@ -64,9 +64,12 @@ public class StaffScheduleService {
         }
 
         LambdaQueryWrapper<StaffSchedule> wrapper = new LambdaQueryWrapper<>();
-        if (isAdmin(loginUser)) {
+        if (isAreaAdmin(loginUser)) {
             if (query.getCommunityId() != null) {
+                SecurityScopeUtils.assertCommunityAllowed(loginUser, query.getCommunityId());
                 wrapper.eq(StaffSchedule::getCommunityId, query.getCommunityId());
+            } else {
+                SecurityScopeUtils.applyCommunityScope(wrapper, loginUser, StaffSchedule::getCommunityId);
             }
             if (query.getStaffId() != null) {
                 wrapper.eq(StaffSchedule::getStaffId, query.getStaffId());
@@ -226,7 +229,11 @@ public class StaffScheduleService {
         Map<Long, ServiceStaff> staffMap = staffList.stream()
                 .collect(Collectors.toMap(ServiceStaff::getId, s -> s));
 
-        if (!isAdmin(loginUser)) {
+        if (isAreaAdmin(loginUser)) {
+            for (ServiceStaff staff : staffList) {
+                SecurityScopeUtils.assertCommunityAllowed(loginUser, staff.getCommunityId());
+            }
+        } else {
             Long staffCommunityId = requireStaffCommunityId(loginUser);
             for (ServiceStaff staff : staffList) {
                 if (!Objects.equals(staff.getCommunityId(), staffCommunityId)) {
@@ -301,7 +308,9 @@ public class StaffScheduleService {
         if (staff == null) {
             throw new BusinessException(ResultCode.NOT_FOUND, "服务人员档案不存在");
         }
-        if (!isAdmin(loginUser)) {
+        if (isAreaAdmin(loginUser)) {
+            SecurityScopeUtils.assertCommunityAllowed(loginUser, staff.getCommunityId());
+        } else {
             Long staffCommunityId = requireStaffCommunityId(loginUser);
             if (!Objects.equals(staff.getCommunityId(), staffCommunityId)) {
                 throw new BusinessException(ResultCode.FORBIDDEN, "无权为其他社区服务人员编排排班");
@@ -315,7 +324,9 @@ public class StaffScheduleService {
         if (schedule == null) {
             throw new BusinessException(ResultCode.NOT_FOUND, "排班记录不存在");
         }
-        if (!isAdmin(loginUser)) {
+        if (isAreaAdmin(loginUser)) {
+            SecurityScopeUtils.assertCommunityAllowed(loginUser, schedule.getCommunityId());
+        } else {
             Long staffCommunityId = requireStaffCommunityId(loginUser);
             if (!Objects.equals(schedule.getCommunityId(), staffCommunityId)) {
                 throw new BusinessException(ResultCode.FORBIDDEN, "无权操作其他社区排班记录");
@@ -360,8 +371,8 @@ public class StaffScheduleService {
         return staffId + "|" + workDate + "|" + shiftSlot;
     }
 
-    private boolean isAdmin(LoginUser loginUser) {
-        return SecurityScopeUtils.isAdmin(loginUser);
+    private boolean isAreaAdmin(LoginUser loginUser) {
+        return SecurityScopeUtils.isAreaAdmin(loginUser);
     }
 
     private boolean hasRole(LoginUser loginUser, String roleCode) {

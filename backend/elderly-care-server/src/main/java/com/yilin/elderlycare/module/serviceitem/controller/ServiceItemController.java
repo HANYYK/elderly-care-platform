@@ -112,7 +112,7 @@ public class ServiceItemController {
     }
 
     @Operation(summary = "管理端分页查询服务项目（含下架项目）")
-    @PreAuthorize("hasAnyRole('ADMIN','DISPATCHER')")
+    @PreAuthorize("hasAnyRole('AREA_ADMIN','DISPATCHER')")
     @GetMapping("/page")
     public Result<PageResult<ServiceItemVO>> pageItems(ServiceItemQueryRequest query,
                                                        @AuthenticationPrincipal LoginUser loginUser) {
@@ -169,12 +169,20 @@ public class ServiceItemController {
     private LambdaQueryWrapper<ServiceItem> buildScopedQuery(LoginUser loginUser, Long elderId) {
         LambdaQueryWrapper<ServiceItem> wrapper = new LambdaQueryWrapper<ServiceItem>()
                 .eq(ServiceItem::getStatus, 1);
-        if (SecurityScopeUtils.isAdmin(loginUser)) {
+        if (SecurityScopeUtils.isAreaAdmin(loginUser)) {
+            List<Long> visibleIds = SecurityScopeUtils.visibleCommunityIds(loginUser);
+            if (visibleIds.isEmpty()) {
+                wrapper.apply("1 = 0");
+                return wrapper;
+            }
             if (elderId != null) {
                 ElderProfile elder = familyRelationService.assertCanOperateElder(elderId, loginUser);
                 Long commId = elder.getCommunityId();
                 wrapper.and(w -> w.isNull(ServiceItem::getCommunityId)
                         .or().eq(ServiceItem::getCommunityId, commId));
+            } else {
+                wrapper.and(w -> w.isNull(ServiceItem::getCommunityId)
+                        .or().in(ServiceItem::getCommunityId, visibleIds));
             }
             return wrapper;
         }

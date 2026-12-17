@@ -47,7 +47,7 @@ public class ServiceSkillController {
 
     @Operation(summary = "新增服务技能标签")
     @OperationLog(module = "技能字典", action = "新增服务技能")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('AREA_ADMIN')")
     @PostMapping
     public Result<Long> createSkill(@Valid @RequestBody ServiceSkillCreateRequest request) {
         return Result.success("新增技能成功", serviceSkillService.createSkill(request));
@@ -55,7 +55,7 @@ public class ServiceSkillController {
 
     @Operation(summary = "修改服务技能标签")
     @OperationLog(module = "技能字典", action = "修改服务技能")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('AREA_ADMIN')")
     @PutMapping("/{id}")
     public Result<Void> updateSkill(@PathVariable Long id,
                                     @Valid @RequestBody ServiceSkillUpdateRequest request) {
@@ -65,7 +65,7 @@ public class ServiceSkillController {
 
     @Operation(summary = "删除服务技能标签（已被引用时拒绝）")
     @OperationLog(module = "技能字典", action = "删除服务技能")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasRole('AREA_ADMIN')")
     @DeleteMapping("/{id}")
     public Result<Void> deleteSkill(@PathVariable Long id) {
         serviceSkillService.deleteSkill(id);

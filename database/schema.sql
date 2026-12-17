@@ -1,6 +1,6 @@
 -- =============================================================================
 -- 颐邻云 —— 社区养老服务管理系统 MySQL 8.0 数据库建表脚本
--- 说明：共包含 22 张核心业务表，采用模块化单体设计，支持逻辑删除与审计时间字段
+-- 说明：共包含 23 张核心业务表，采用模块化单体设计，支持逻辑删除与审计时间字段
 -- =============================================================================
 
 CREATE DATABASE IF NOT EXISTS `elderly_care_db`
@@ -556,6 +556,22 @@ CREATE TABLE `sys_file_upload` (
     CONSTRAINT `fk_file_uploader` FOREIGN KEY (`uploader_user_id`) REFERENCES `sys_user` (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='服务凭证文件上传元数据与上传者归属表';
 
-SET FOREIGN_KEY_CHECKS = 1;
+-- -----------------------------------------------------------------------------
+-- 23. 用户与社区多对多绑定表（与迁移 V8 保持一致，区域管理员适用）
+-- -----------------------------------------------------------------------------
+DROP TABLE IF EXISTS `sys_user_community`;
+CREATE TABLE `sys_user_community` (
+    `id`           BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '主键ID',
+    `user_id`      BIGINT UNSIGNED NOT NULL COMMENT '用户ID（关联 sys_user.id）',
+    `community_id` BIGINT UNSIGNED NOT NULL COMMENT '社区ID（关联 community_info.id）',
+    `create_time`  DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    `update_time`  DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+    `deleted`      TINYINT         NOT NULL DEFAULT 0 COMMENT '逻辑删除：0-未删除，1-已删除',
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uk_user_community` (`user_id`, `community_id`),
+    KEY `idx_uc_community` (`community_id`, `deleted`),
+    CONSTRAINT `fk_uc_user` FOREIGN KEY (`user_id`) REFERENCES `sys_user` (`id`),
+    CONSTRAINT `fk_uc_community` FOREIGN KEY (`community_id`) REFERENCES `community_info` (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='用户与社区多对多绑定关系表（区域管理员适用）';
 
 SET FOREIGN_KEY_CHECKS = 1;

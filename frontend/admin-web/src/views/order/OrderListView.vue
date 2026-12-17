@@ -44,7 +44,7 @@ import { useAuthStore } from '@/stores/auth';
 const route = useRoute();
 const router = useRouter();
 const authStore = useAuthStore();
-const isAdmin = computed(() => authStore.roles.includes(RoleCode.ADMIN));
+const isAreaAdmin = computed(() => authStore.roles.includes(RoleCode.AREA_ADMIN));
 const canReview = computed(() => authStore.hasPermission('order:review'));
 const canDispatch = computed(() => authStore.hasPermission('order:dispatch'));
 const canConfirm = computed(() => authStore.hasPermission('order:confirm'));
@@ -127,7 +127,7 @@ function dispatchTagType(status: string): 'primary' | 'success' | 'warning' | 'd
 }
 
 async function loadCommunities() {
-  if (!isAdmin.value) return;
+  if (!isAreaAdmin.value) return;
   try {
     const res = await listCommunitiesApi();
     communityList.value = res.data;
@@ -144,7 +144,7 @@ async function fetchOrders() {
       pageSize: query.pageSize,
       keyword: query.keyword.trim() || undefined,
       orderStatus: query.orderStatus || undefined,
-      communityId: isAdmin.value ? query.communityId : undefined,
+      communityId: isAreaAdmin.value ? query.communityId : undefined,
       dateFrom: query.dateRange?.[0] || undefined,
       dateTo: query.dateRange?.[1] || undefined,
     });
@@ -192,7 +192,7 @@ async function handleExportCsv() {
     const blob = await exportOrdersCsvApi({
       keyword: query.keyword.trim() || undefined,
       orderStatus: query.orderStatus || undefined,
-      communityId: isAdmin.value ? query.communityId : undefined,
+      communityId: isAreaAdmin.value ? query.communityId : undefined,
       dateFrom: query.dateRange?.[0] || undefined,
       dateTo: query.dateRange?.[1] || undefined,
     });
@@ -312,7 +312,7 @@ async function openDispatchDrawer(row: OrderVO) {
         pageNum: 1,
         pageSize: 50,
         serviceStatus: 'ACTIVE',
-        communityId: isAdmin.value ? row.communityId : undefined,
+        communityId: isAreaAdmin.value ? row.communityId : undefined,
       }),
     ]);
     recommendList.value = recRes.data;
@@ -417,7 +417,7 @@ onUnmounted(() => {
       />
 
       <el-select
-        v-if="isAdmin"
+        v-if="isAreaAdmin"
         v-model="query.communityId"
         placeholder="所属社区"
         clearable

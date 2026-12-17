@@ -27,6 +27,21 @@ import {
 import { useAuthStore } from '@/stores/auth';
 
 const authStore = useAuthStore();
+const isAreaAdmin = computed(() => authStore.isAreaAdmin);
+const currentUserId = computed(() => authStore.user?.id ?? null);
+const PASSWORD_PATTERN = /^(?=.*[A-Za-z])(?=.*\d)\S{8,32}$/;
+
+const assignableRoles = computed(() =>
+  roleList.value.filter((r) =>
+    isAreaAdmin.value ? r.roleCode === 'DISPATCHER' : ['WORKER', 'ELDER', 'FAMILY'].includes(r.roleCode),
+  ),
+);
+
+const filterRoleOptions = computed(() =>
+  isAreaAdmin.value
+    ? roleList.value
+    : roleList.value.filter((r) => ['WORKER', 'ELDER', 'FAMILY'].includes(r.roleCode)),
+);
 
 const loading = ref(false);
 const submitting = ref(false);
@@ -59,7 +74,28 @@ const form = reactive({
   roleIds: [] as number[],
 });
 
-const dialogTitle = computed(() => (editingId.value ? '编辑用户' : '新增用户'));
+const pageTitle = computed(() => (isAreaAdmin.value ? '调度员管理' : '成员管理'));
+const pageDescription = computed(() =>
+  isAreaAdmin.value
+    ? '管理名下所绑定社区的调度员账号（新建、资料维护及账号启停）'
+    : '管理本社区上门服务人员、老年用户及家属账号与角色分配',
+);
+const createButtonText = computed(() => (isAreaAdmin.value ? '新增调度员' : '新增成员'));
+const dialogTitle = computed(() => {
+  const roleWord = isAreaAdmin.value ? '调度员' : '社区成员';
+  return editingId.value ? `编辑${roleWord}` : `新增${roleWord}`;
+});
+
+const selectedRoleId = computed<number | undefined>({
+  get: () => form.roleIds[0],
+  set: (val: number | undefined) => {
+    form.roleIds = val ? [val] : [];
+    const matched = assignableRoles.value.find((r) => r.id === val) ?? roleList.value.find((r) => r.id === val);
+    if (matched) {
+      form.userType = matched.roleCode;
+    }
+  },
+});
 
 const formRules = computed<FormRules>(() => ({
   username: editingId.value
@@ -67,6 +103,7 @@ const formRules = computed<FormRules>(() => ({
     : [
         { required: true, message: '请输入登录账号', trigger: 'blur' },
         { min: 3, max: 50, message: '账号长度需在3到50个字符之间', trigger: 'blur' },
+        { pattern: /^[a-zA-Z0-9_.-]+$/, message: '账号仅支持字母、数字及 _ . -', trigger: 'blur' },
       ],
   password: editingId.value
     ? [
@@ -76,8 +113,8 @@ const formRules = computed<FormRules>(() => ({
               callback();
               return;
             }
-            if (value.length < 6 || value.length > 32) {
-              callback(new Error('密码长度需在6到32个字符之间'));
+            if (!PASSWORD_PATTERN.test(value)) {
+              callback(new Error('密码需为8到32位且同时包含字母和数字'));
               return;
             }
             callback();
@@ -87,9 +124,21 @@ const formRules = computed<FormRules>(() => ({
       ]
     : [
         { required: true, message: '请输入初始密码', trigger: 'blur' },
-        { min: 6, max: 32, message: '密码长度需在6到32个字符之间', trigger: 'blur' },
+        {
+          validator: (_rule, value: string, callback) => {
+            if (!PASSWORD_PATTERN.test(value || '')) {
+              callback(new Error('密码需为8到32位且同时包含字母和数字'));
+              return;
+            }
+            callback();
+          },
+          trigger: 'blur',
+        },
       ],
-  realName: [{ required: true, message: '请输入用户姓名', trigger: 'blur' }],
+  realName: [
+    { required: true, message: '请输入用户姓名', trigger: 'blur' },
+    { max: 50, message: '姓名长度不能超过50个字符', trigger: 'blur' },
+  ],
   phone: [
     {
       pattern: /^$|^1[3-9]\d{9}$/,
@@ -97,9 +146,26 @@ const formRules = computed<FormRules>(() => ({
       trigger: 'blur',
     },
   ],
+  communityId: isAreaAdmin.value
+    ? [{ required: true, message: '请选择所属社区', trigger: 'change' }]
+    : [],
   userType: [{ required: true, message: '请选择账号业务类型', trigger: 'change' }],
-  roleIds: [{ type: 'array', required: true, min: 1, message: '请至少选择一个角色', trigger: 'change' }],
+  roleIds: [{ type: 'array', required: true, min: 1, max: 1, message: '请选择一个角色', trigger: 'change' }],
 }));
+
+function canManageRow(row: UserVO): boolean {
+  if (row.id === currentUserId.value || row.username === 'admin') {
+    return false;
+  }
+  if (isAreaAdmin.value) {
+    return row.roleCodes.includes('DISPATCHER');
+  }
+  return (
+    row.roleCodes.length > 0 &&
+    row.roleCodes.every((code) => ['WORKER', 'ELDER', 'FAMILY'].includes(code)) &&
+    row.communityId === (authStore.user?.communityId ?? null)
+  );
+}
 
 async function loadOptions() {
   try {
@@ -145,32 +211,39 @@ function handleReset() {
 
 function openCreate() {
   editingId.value = null;
+  const defaultRole = assignableRoles.value[0];
   Object.assign(form, {
     username: '',
     password: '',
     realName: '',
     phone: '',
     gender: 0,
-    communityId: communityList.value[0]?.id ?? null,
-    userType: 'DISPATCHER',
+    communityId: isAreaAdmin.value
+      ? (communityList.value[0]?.id ?? null)
+      : (authStore.user?.communityId ?? null),
+    userType: defaultRole?.roleCode ?? (isAreaAdmin.value ? 'DISPATCHER' : 'WORKER'),
     status: 1,
-    roleIds: [],
+    roleIds: defaultRole ? [defaultRole.id] : [],
   });
   dialogVisible.value = true;
 }
 
 function openEdit(row: UserVO) {
   editingId.value = row.id;
+  const firstRoleId = row.roleIds[0];
+  const matched =
+    assignableRoles.value.find((r) => r.id === firstRoleId) ??
+    roleList.value.find((r) => r.id === firstRoleId);
   Object.assign(form, {
     username: row.username,
     password: '',
     realName: row.realName,
     phone: row.phone ?? '',
     gender: row.gender ?? 0,
-    communityId: row.communityId,
-    userType: row.userType,
+    communityId: isAreaAdmin.value ? row.communityId : (authStore.user?.communityId ?? row.communityId),
+    userType: matched?.roleCode ?? row.userType,
     status: row.status,
-    roleIds: [...row.roleIds],
+    roleIds: firstRoleId ? [firstRoleId] : [],
   });
   dialogVisible.value = true;
 }
@@ -222,6 +295,21 @@ async function handleSubmit() {
 }
 
 async function handleStatusChange(row: UserVO, nextStatus: number) {
+  if (nextStatus === 0) {
+    try {
+      await ElMessageBox.confirm(
+        `确认禁用账号「${row.username}」吗？禁用后该账号将无法登录系统。`,
+        '禁用账号确认',
+        {
+          type: 'warning',
+          confirmButtonText: '确认禁用',
+          cancelButtonText: '取消',
+        },
+      );
+    } catch {
+      return;
+    }
+  }
   try {
     await updateUserStatusApi(row.id, nextStatus);
     row.status = nextStatus;
@@ -233,11 +321,15 @@ async function handleStatusChange(row: UserVO, nextStatus: number) {
 
 async function handleDelete(row: UserVO) {
   try {
-    await ElMessageBox.confirm(`确认删除账号「${row.username}」吗？`, '删除确认', {
-      type: 'warning',
-      confirmButtonText: '确认删除',
-      cancelButtonText: '取消',
-    });
+    await ElMessageBox.confirm(
+      `确认删除账号「${row.username}」吗？删除后该账号将无法登录且不可恢复。`,
+      '删除账号确认',
+      {
+        type: 'warning',
+        confirmButtonText: '确认删除',
+        cancelButtonText: '取消',
+      },
+    );
     await deleteUserApi(row.id);
     ElMessage.success('删除成功');
     if (tableData.value.length === 1 && query.pageNum > 1) {
@@ -255,7 +347,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <PageContainer title="用户管理" description="维护系统管理员、社区调度员、上门服务人员及终端用户账号与角色分配">
+  <PageContainer :title="pageTitle" :description="pageDescription">
     <template #actions>
       <el-button
         v-permission="'system:user:create'"
@@ -263,7 +355,7 @@ onMounted(async () => {
         :icon="Plus"
         @click="openCreate"
       >
-        新增用户
+        {{ createButtonText }}
       </el-button>
     </template>
 
@@ -277,7 +369,7 @@ onMounted(async () => {
       />
       <el-select v-model="query.roleCode" placeholder="全部角色" clearable style="width: 150px">
         <el-option
-          v-for="r in roleList"
+          v-for="r in filterRoleOptions"
           :key="r.id"
           :label="r.roleName"
           :value="r.roleCode"
@@ -309,7 +401,7 @@ onMounted(async () => {
               <span class="mono-code">{{ row.username }}</span>
               <el-tooltip
                 v-if="row.username === 'admin'"
-                content="内置系统管理员不可禁用或删除"
+                content="内置区域管理员不可禁用或删除"
                 placement="top"
               >
                 <span class="builtin-lock">
@@ -351,11 +443,7 @@ onMounted(async () => {
               <el-switch
                 size="small"
                 :model-value="row.status === 1"
-                :disabled="
-                  !authStore.hasPermission('system:user:update') ||
-                  row.username === 'admin' ||
-                  row.id === authStore.user?.id
-                "
+                :disabled="!authStore.hasPermission('system:user:update') || !canManageRow(row)"
                 @change="(val: string | number | boolean) => handleStatusChange(row, val ? 1 : 0)"
               />
             </div>
@@ -372,6 +460,7 @@ onMounted(async () => {
               v-permission="'system:user:update'"
               link
               type="primary"
+              :disabled="!canManageRow(row)"
               @click="openEdit(row)"
             >
               编辑
@@ -380,7 +469,7 @@ onMounted(async () => {
               v-permission="'system:user:delete'"
               link
               type="danger"
-              :disabled="row.username === 'admin' || row.id === authStore.user?.id"
+              :disabled="!canManageRow(row)"
               @click="handleDelete(row)"
             >
               删除
@@ -404,7 +493,7 @@ onMounted(async () => {
                 v-model="form.password"
                 type="password"
                 show-password
-                :placeholder="editingId ? '留空表示不修改密码' : '至少6位密码'"
+                :placeholder="editingId ? '留空表示不修改密码' : '8-32位且包含字母和数字'"
               />
             </el-form-item>
           </el-col>
@@ -423,19 +512,29 @@ onMounted(async () => {
         <div class="form-section-title">身份与所属社区</div>
         <el-row :gutter="16">
           <el-col :span="12">
-            <el-form-item label="业务类型" prop="userType">
-              <el-select v-model="form.userType" style="width: 100%">
-                <el-option label="系统管理员" value="ADMIN" />
-                <el-option label="社区调度员" value="DISPATCHER" />
-                <el-option label="上门服务人员" value="WORKER" />
-                <el-option label="老年用户" value="ELDER" />
-                <el-option label="家属用户" value="FAMILY" />
+            <el-form-item label="分配角色" prop="roleIds">
+              <el-select
+                v-model="selectedRoleId"
+                placeholder="请选择角色"
+                style="width: 100%"
+              >
+                <el-option
+                  v-for="r in assignableRoles"
+                  :key="r.id"
+                  :label="r.roleName"
+                  :value="r.id"
+                />
               </el-select>
             </el-form-item>
           </el-col>
           <el-col :span="12">
-            <el-form-item label="所属社区">
-              <el-select v-model="form.communityId" clearable placeholder="全平台可留空" style="width: 100%">
+            <el-form-item label="所属社区" prop="communityId">
+              <el-select
+                v-if="isAreaAdmin"
+                v-model="form.communityId"
+                placeholder="请选择绑定社区"
+                style="width: 100%"
+              >
                 <el-option
                   v-for="c in communityList"
                   :key="c.id"
@@ -443,18 +542,19 @@ onMounted(async () => {
                   :value="c.id"
                 />
               </el-select>
+              <el-input
+                v-else
+                :model-value="authStore.user?.communityName || '本社区'"
+                disabled
+              />
             </el-form-item>
           </el-col>
           <el-col :span="24">
-            <el-form-item label="分配角色" prop="roleIds">
-              <el-select v-model="form.roleIds" multiple placeholder="请选择角色" style="width: 100%">
-                <el-option
-                  v-for="r in roleList"
-                  :key="r.id"
-                  :label="r.roleName"
-                  :value="r.id"
-                />
-              </el-select>
+            <el-form-item label="业务类型" prop="userType">
+              <el-input
+                :model-value="RoleLabelMap[form.userType] || form.userType || '由所选角色自动同步'"
+                disabled
+              />
             </el-form-item>
           </el-col>
         </el-row>

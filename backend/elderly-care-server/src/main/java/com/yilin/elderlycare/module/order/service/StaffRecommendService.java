@@ -3,9 +3,9 @@ package com.yilin.elderlycare.module.order.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.yilin.elderlycare.common.api.ResultCode;
 import com.yilin.elderlycare.common.constant.OrderStatus;
-import com.yilin.elderlycare.common.constant.RoleCode;
 import com.yilin.elderlycare.common.exception.BusinessException;
 import com.yilin.elderlycare.common.security.SchedulerOnly;
+import com.yilin.elderlycare.common.security.SecurityScopeUtils;
 import com.yilin.elderlycare.module.order.dto.RecommendStaffVO;
 import com.yilin.elderlycare.module.order.entity.ServiceOrder;
 import com.yilin.elderlycare.module.order.mapper.ServiceOrderMapper;
@@ -293,8 +293,8 @@ public class StaffRecommendService {
     }
 
     private void checkCommunityScope(ServiceOrder order, LoginUser loginUser) {
-        if (loginUser != null && loginUser.getRoles() != null
-                && loginUser.getRoles().contains(RoleCode.ADMIN)) {
+        if (SecurityScopeUtils.isAreaAdmin(loginUser)) {
+            SecurityScopeUtils.assertCommunityAllowed(loginUser, order.getCommunityId());
             return;
         }
         Long commId = loginUser != null ? loginUser.getCommunityId() : null;

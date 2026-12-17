@@ -31,7 +31,7 @@ import { listCommunitiesApi } from '@/api/system';
 import { useAuthStore } from '@/stores/auth';
 
 const authStore = useAuthStore();
-const isAdmin = computed(() => authStore.roles.includes(RoleCode.ADMIN));
+const isAreaAdmin = computed(() => authStore.roles.includes(RoleCode.AREA_ADMIN));
 const canWrite = computed(() => authStore.hasPermission('staff:profile:write'));
 
 const loading = ref(false);
@@ -121,7 +121,7 @@ async function fetchStaffList() {
       keyword: query.keyword.trim() || undefined,
       serviceStatus: query.serviceStatus || undefined,
       skillCode: query.skillCode || undefined,
-      communityId: isAdmin.value ? query.communityId : undefined,
+      communityId: isAreaAdmin.value ? query.communityId : undefined,
     });
     tableData.value = res.data.records;
     total.value = res.data.total;
@@ -149,7 +149,7 @@ function handleReset() {
 function openCreateDialog() {
   editingId.value = null;
   Object.assign(form, {
-    communityId: isAdmin.value
+    communityId: isAreaAdmin.value
       ? communityList.value[0]?.id
       : (authStore.user?.communityId ?? undefined),
     staffName: '',
@@ -184,7 +184,7 @@ async function handleSubmit() {
   try {
     if (editingId.value) {
       const payload: StaffUpdateRequest = {
-        communityId: isAdmin.value ? form.communityId : undefined,
+        communityId: isAreaAdmin.value ? form.communityId : undefined,
         staffName: form.staffName.trim(),
         phone: form.phone.trim(),
         gender: form.gender,
@@ -196,7 +196,7 @@ async function handleSubmit() {
       ElMessage.success('服务人员档案已更新');
     } else {
       const payload: StaffCreateRequest = {
-        communityId: isAdmin.value ? form.communityId : authStore.user?.communityId,
+        communityId: isAreaAdmin.value ? form.communityId : authStore.user?.communityId,
         staffName: form.staffName.trim(),
         phone: form.phone.trim(),
         gender: form.gender,
@@ -336,7 +336,7 @@ onMounted(async () => {
       </el-select>
 
       <el-select
-        v-if="isAdmin"
+        v-if="isAreaAdmin"
         v-model="query.communityId"
         placeholder="所属社区"
         clearable
@@ -483,7 +483,7 @@ onMounted(async () => {
             <el-form-item label="所属社区" prop="communityId">
               <el-select
                 v-model="form.communityId"
-                :disabled="!isAdmin"
+                :disabled="!isAreaAdmin"
                 placeholder="请选择社区"
                 style="width: 100%"
               >

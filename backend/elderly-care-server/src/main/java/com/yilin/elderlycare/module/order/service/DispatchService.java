@@ -71,7 +71,7 @@ public class DispatchService {
             throw new BusinessException(ResultCode.NOT_FOUND, "所选服务人员不存在");
         }
         if (!Objects.equals(staff.getCommunityId(), order.getCommunityId())) {
-            if (!isAdmin(loginUser)) {
+            if (!isAreaAdmin(loginUser)) {
                 throw new BusinessException(ResultCode.FORBIDDEN, "无权跨社区指派服务人员");
             }
             throw new BusinessException(ResultCode.BAD_REQUEST, "所选服务人员与订单不在同一社区");
@@ -267,7 +267,8 @@ public class DispatchService {
     }
 
     private void checkDispatcherCommunityScope(ServiceOrder order, LoginUser loginUser, String message) {
-        if (isAdmin(loginUser)) {
+        if (isAreaAdmin(loginUser)) {
+            SecurityScopeUtils.assertCommunityAllowed(loginUser, order.getCommunityId());
             return;
         }
         if (!hasRole(loginUser, RoleCode.DISPATCHER)) {
@@ -286,8 +287,8 @@ public class DispatchService {
         }
     }
 
-    private boolean isAdmin(LoginUser loginUser) {
-        return hasRole(loginUser, RoleCode.ADMIN);
+    private boolean isAreaAdmin(LoginUser loginUser) {
+        return SecurityScopeUtils.isAreaAdmin(loginUser);
     }
 
     private boolean hasRole(LoginUser loginUser, String roleCode) {

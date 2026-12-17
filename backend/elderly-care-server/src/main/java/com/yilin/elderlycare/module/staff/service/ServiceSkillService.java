@@ -125,7 +125,7 @@ public class ServiceSkillService {
         if (loginUser == null) {
             return false;
         }
-        if (loginUser.getRoles() != null && loginUser.getRoles().contains(RoleCode.ADMIN)) {
+        if (loginUser.getRoles() != null && loginUser.getRoles().contains(RoleCode.AREA_ADMIN)) {
             return true;
         }
         return loginUser.getPermissions() != null && loginUser.getPermissions().contains("staff:profile:list");

@@ -141,6 +141,24 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '任务详情', requiresAuth: true, showBack: true, roles: WORKER_ROLES },
       },
       {
+        path: 'staff/schedule',
+        name: 'StaffSchedule',
+        component: () => import('@/views/staff/StaffScheduleView.vue'),
+        meta: { title: '我的排班', requiresAuth: true, roles: WORKER_ROLES },
+      },
+      {
+        path: 'staff/messages',
+        name: 'StaffMessages',
+        component: () => import('@/views/NotificationView.vue'),
+        meta: { title: '消息通知', requiresAuth: true, roles: WORKER_ROLES },
+      },
+      {
+        path: 'staff/notice',
+        name: 'StaffNotice',
+        component: () => import('@/views/staff/StaffNoticeView.vue'),
+        meta: { title: '服务须知', requiresAuth: true, showBack: true, roles: WORKER_ROLES },
+      },
+      {
         path: 'staff/profile',
         name: 'StaffProfile',
         component: () => import('@/views/staff/StaffProfileView.vue'),
@@ -155,7 +173,7 @@ const routes: RouteRecordRaw[] = [
 ];
 
 const router = createRouter({
-  history: createWebHistory(),
+  history: createWebHistory(import.meta.env.BASE_URL),
   routes,
 });
 

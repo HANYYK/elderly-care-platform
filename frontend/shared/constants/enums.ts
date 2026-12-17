@@ -1,6 +1,6 @@
 /** 系统核心角色编码 */
 export enum RoleCode {
-  ADMIN = 'ADMIN',
+  AREA_ADMIN = 'AREA_ADMIN',
   DISPATCHER = 'DISPATCHER',
   WORKER = 'WORKER',
   ELDER = 'ELDER',
@@ -8,7 +8,7 @@ export enum RoleCode {
 }
 
 export const RoleLabelMap: Record<string, string> = {
-  ADMIN: '系统管理员',
+  AREA_ADMIN: '区域管理员',
   DISPATCHER: '社区调度员',
   WORKER: '上门服务人员',
   ELDER: '老年用户',
@@ -18,6 +18,7 @@ export const RoleLabelMap: Record<string, string> = {
 export const DataScopeLabelMap: Record<string, string> = {
   ALL: '全平台',
   COMMUNITY: '本社区',
+  COMMUNITY_SET: '绑定社区集合',
   SELF: '仅本人',
   FAMILY_ELDER: '已绑定老人',
 };
