@@ -2162,6 +2162,169 @@ ELDER / FAMILY / DISPATCHER 的导航不受影响。
 
 ---
 
+## 任务 40：区域管理员自助注册 + 上下级建号链路
+
+```text
+【先粘贴任务 0 的全部约束】
+
+**前提：任务 39 已完成**（角色 AREA_ADMIN / DISPATCHER / WORKER / ELDER / FAMILY；`visibleCommunityIds` 已收口；无 ADMIN）。
+本任务只做：公开注册 AREA_ADMIN、谁建谁的层级校验、DISAPATCHER 成员管理权限、前端注册页与用户管理页适配。**不做看板社区选择器、不做"我的社区"页（任务 41）**。
+
+【建号权限唯一真相表】
+| 操作者 | 可创建 / 可管理 | 可选社区 |
+|---|---|---|
+| 公开注册（无需登录） | 注册即 AREA_ADMIN | 注册时**新建 1 个社区**并自动绑定 |
+| AREA_ADMIN | DISPATCHER | 自己绑定的社区内 |
+| DISPATCHER | WORKER / ELDER / FAMILY | 本社区（固定，不可选） |
+| WORKER / ELDER / FAMILY | 无 | —— |
+
+> 说明：这里的"注册/建号"指创建 `sys_user` 账号并分配角色；老人档案 `elder_profile`、服务人员档案 `service_staff` 的建立仍走各自现有页面，不在本任务改变。
+
+【一、后端：公开注册 AREA_ADMIN】
+1. `POST /api/v1/auth/register-area-admin`（SecurityConfig 放行，无需登录）
+   请求体（新建 DTO）：username、password、realName、phone（可空）、communityName、captchaId、captchaAnswer
+   校验规则必须与建号一致：username 3–50 `^[a-zA-Z0-9_.-]+$`；password 8–32 且含字母和数字；realName 非空 ≤50；phone 空或 `^1[3-9]\d{9}$`；communityName 2–50 非空
+   人机校验：见下第 2 条
+   事务内顺序：
+   a. 校验验证码
+   b. username 是否已存在 → 409「该账号名不可用」（逻辑删除的同名也会撞唯一索引，用 try-catch DuplicateKeyException 兜底）
+   c. communityName 去重 → 409「社区名称已存在」
+   d. 新建 `community_info`（按 schema 真实字段：名称 + 启用状态等；不要漏必填列）
+   e. 新建 `sys_user`：user_type='AREA_ADMIN'、status=1、token_version=0、password BCrypt
+   f. 按 `role_code='AREA_ADMIN'` 查角色 id 并写 `sys_user_role`（**禁止硬编码 role_id**）
+   g. 写 `sys_user_community(user_id, community_id)`
+   返回：`{ userId, communityId }`（不返回 token，要求用户去登录）
+2. 人机校验（零依赖，不引第三方、不接短信）
+   - `GET /api/v1/auth/captcha` → `{ captchaId, question }`（两位 1–9 随机整数的加/减法，结果非负，如 `7 + 3 = ?`）
+   - 服务端内存 `ConcurrentHashMap` 存答案，2 分钟过期，**校验即删（一次性）**
+   - 注册时带 `captchaId` + `captchaAnswer`；失败 → 400「验证码错误或已过期」
+3. 注册限流
+   - 按 IP：同一 IP 每小时最多 5 次（可配置 `app.security.register-limit-per-hour: 5`，环境变量可覆盖）
+   - 参照现有 `LoginRateLimiter` 实现方式（内存计数，不引 Redis）；超限返回与现有限流一致的错误码/429
+4. 安全：注册接口出错不暴露堆栈；对 `username` 先 trim；密码不进日志
+
+【二、后端：为 DISPATCHER 开放成员管理权限】
+1. 新迁移（接 39 的编号，如 V10）：给 DISPATCHER 角色授予 `system:user:list`、`system:user:create`、`system:user:update`、`system:user:delete`
+   （`INSERT IGNORE ... SELECT role_id, permission_id` 按 `role_code` 与 `perm_code IN (...)` 关联，禁止写死 id）
+2. 拿到 `system:user:*` 后 DISPATCHER 能调整个用户管理接口 —— **必须靠下面第 三 步的可见/可管理范围兜底**
+
+【三、后端：可见范围与可管理范围（核心，逐接口加）】
+1. 用户列表（`SysUserService` 分页/详情）：按登录角色强制过滤
+   - AREA_ADMIN：`community_id IN visibleCommunityIds(loginUser)`（绑定社区内全部用户）
+   - DISPATCHER：`community_id = 本人社区` 且 角色 ∈ {WORKER, ELDER, FAMILY}（看不到自己与其他 DISPATCHER）
+   - 其他角色：FORBIDDEN
+   - 前端传入的 communityId / roleCode 只能进一步缩小范围，不能扩大
+2. 建号 `createUser`：新增 `assertCanCreateUser(operator, targetRoleCodes, communityId)`
+   - AREA_ADMIN：目标角色集合必须恰为 {DISPATCHER}；`communityId` 必填且 ∈ visibleCommunityIds
+   - DISPATCHER：目标角色集合必须恰为 {WORKER} 或 {ELDER} 或 {FAMILY} 之一；`communityId` 必须 = operator.communityId（传别的值 → 403，不能静默覆盖）
+   - 其他角色：FORBIDDEN
+   - **多角色绕过**：`roleIds` 数量必须为 1（本任务只允许单选角色），否则 400
+3. 修改 / 禁用 / 删除 / 重置密码 `updateUser`：新增 `assertCanManageUser(operator, targetUser)`
+   - AREA_ADMIN：目标用户角色必须含 DISPATCHER 且其社区 ∈ 绑定社区
+   - DISPATCHER：目标用户社区 = 本人社区 且 角色 ∈ {WORKER, ELDER, FAMILY}
+   - 不能操作自己（禁用自己已有校验；补齐"不能改/删自己"）
+   - 目标用户不可跨社区
+4. 复用 39 的 `SecurityScopeUtils` 与 `visibleCommunityIds`，不要另起一套判断
+
+【四、前端（最小改动）】
+1. 注册页 `admin-web/src/views/RegisterView.vue` + 路由 `/register`（无布局、免登录）
+   - 登录页底部加链接「注册区域管理员」
+   - 表单：登录账号、密码、确认密码、姓名、手机号（选填）、社区名称、验证码（显示题目 + 输入答案 + 「换一题」按钮，调用 `/auth/captcha`）
+   - 前端校验与后端一致（密码 8–32 含字母和数字、账号同规则、两次密码一致、手机号正则）
+   - 成功 → 跳登录并提示「注册成功，请登录」；失败展示后端 message
+2. 用户管理页（`UserManageView.vue`）适配：
+   - 新建/编辑的角色下拉只显示"当前登录者能建的角色"：AREA_ADMIN → DISPATCHER；DISPATCHER → WORKER/ELDER/FAMILY
+   - 社区选择：AREA_ADMIN → 绑定社区列表（必选）；DISPATCHER → 固定本人社区并禁用选择（不显示下拉）
+   - 页签/标题可保留现有；不新增页面
+
+【五、测试】新建 `RegisterAndHierarchyIntegrationTest`
+1. 注册成功：返回 userId/communityId；新账号可登录；user_type=AREA_ADMIN；角色 AREA_ADMIN；sys_user_community 有该社区；community_info 新增了该社区
+2. 注册失败：账号重复→409；社区名重复→409；弱密码→400；验证码错/过期→400；同 IP 超 5 次→429（用独立 IP 头或直调计数避免影响其它用例）
+3. AREA_ADMIN 建 DISPATCHER（绑定社区）→ 200；建到非绑定社区 → 403；建 WORKER/ELDER/FAMILY → 403；建多角色 → 400
+4. DISPATCHER 建 WORKER/ELDER/FAMILY（本社区）→ 200；建 DISPATCHER → 403；建到别社区 → 403
+5. DISPATCHER 的用户列表只含本社区 WORKER/ELDER/FAMILY（不含其他 DISPATCHER 与自己）；传 `communityId=别社区` 仍只返回本社区
+6. AREA_ADMIN 的用户列表只含绑定社区；不能改/删非绑定社区用户
+7. DISPATCHER 改/禁用其他社区用户 → 403；改自己 → 400/403
+8. WORKER/ELDER/FAMILY 调用户管理接口 → 403
+9. 原有全部用例仍通过（除因角色变化必须调整的）
+
+【六、文档】
+- `api-design.md`：注册接口、验证码接口、用户管理接口的"按角色可见/可管理范围"说明
+- `architecture.md`：补"谁建谁"链路（表）
+- `README.md`：登录页说明、注册入口说明
+
+【禁止】
+- 不做"区域管理员可建 ELDER/WORKER/FAMILY"（越级）
+- 不让 DISPATCHER 建 DISPATCHER / AREA_ADMIN
+- 不在前端做范围过滤代替后端校验（后端必须是权威）
+- 不接短信/第三方验证码；不引 Redis
+- 不改任务 39 的数据范围基础逻辑
+```
+
+---
+
+## 任务 41：区域管理员前端收尾（看板社区切换 / 我的社区 / 菜单命名 / 文档截图）
+
+```text
+【先粘贴任务 0 的全部约束】
+
+**前提：任务 39、40 已完成。** 先花 1 分钟确认现状：`/platform`（任务 37 产物）是否存在、菜单分组是否已按双视角改过——存在就沿用，不存在就用当前现有结构做最小改动，不要推翻已有成果。
+
+【一、运营看板：社区范围选择器（管理端）】
+1. `DashboardView.vue` 顶部增加范围选择器：
+   - 选项：「全部我的社区（N）」+ 每个绑定社区（数据来自 `/auth/me` 或绑定社区接口）
+   - AREA_ADMIN 默认「全部」：调用 `GET /dashboard/business`（不传 communityId）→ 汇总视图
+   - 选中某社区：调用 `GET /dashboard/business?communityId={id}` → 单社区视图
+   - **汇总视图不显示"人员负荷 Top5"**（后端已不返回则前端判断缺失就不渲染）；单社区视图正常显示
+   - DISPATCHER 不显示该选择器（固定本社区）
+   - 记住上次选择：localStorage（key 含 userId）；所选社区已不在绑定列表 → 回退「全部」
+   - 绑定社区数为 0：显示空态「尚未绑定任何社区」，不报错、不白屏
+2. 切换时重新拉取并重渲染图表（ECharts 的 `setOption` / 重新 init 注意销毁，避免叠加）
+
+【二、区域概览】
+- 若 `/platform` 已存在（任务 37）：把平台总览改造为「区域概览」：社区数=绑定社区数；列出绑定社区卡片（名称 + 状态 + 「进入看板」按钮 → 带 communityId 跳 /dashboard）
+- 若 `/platform` 不存在：在现有 `/dashboard` 或 `/dashboard/overview` 的页面位置呈现同样的区域概览（不另造新层级）
+- 未绑定社区时显示引导「请先在『我的社区』中创建社区」
+- 不再出现"全平台/系统管理员"字样
+
+【三、我的社区（/communities）】
+- AREA_ADMIN 专属页面（路由 + 侧栏菜单）
+- 列表：绑定社区（名称、状态）；空态引导新建
+- 「新建社区」：名称 2–50、重名校验；创建成功后**自动绑定当前 AREA_ADMIN**（调专用接口，见下）
+- 后端若缺少"区域管理员新建社区"接口，本任务补一个：`POST /api/v1/system/communities`（权限：AREA_ADMIN），事务内插 community_info + sys_user_community；名称唯一；不提供编辑/删除（本任务不做）
+- 不要出现"删除社区"入口
+
+【四、菜单与命名收尾】
+- 「用户管理」按角色改名（仅展示层）：AREA_ADMIN → 「调度员管理」；DISPATCHER → 「成员管理」
+- 「角色权限」页面：无 `system:role:assign` 等写权限 → 菜单不显示、直连路由被拦截（确认 39 的权限裁剪已生效）
+- 侧栏「我的社区」仅 AREA_ADMIN 显示
+- 若任务 37 做了 `data-role` / 深色侧栏：沿用；否则不做视觉大改
+- 顶栏身份徽标：AREA_ADMIN → 「区域管理员 · N 个社区」（N 从绑定列表实时取）；DISPATCHER → 保持现有
+
+【五、文档与截图】
+- `docs/architecture.md`：确认五角色、谁建谁、区域看板（全部/单社区）说明
+- `docs/requirements.md`、`README.md`：注册入口与区域管理员说明；测试账号说明（admin 现为区域管理员）
+- 截图：出 `docs/screenshots/v3-<日期>/`（用 `tools/screenshot` 跑或手动按清单），至少覆盖：注册页、登录页、区域概览、运营看板（全部汇总）、运营看板（单社区）、我的社区、调度员管理、调度员登录后的成员管理；移动端未变可不重截
+- `docs/todo-checklist.md`：更新已完成项
+
+【验收（两个账号 + 一个新注册账号走）】
+1. 两个前端 `npm run typecheck && npm run build` 通过
+2. 新注册 → 登录 → 进区域概览（1 个社区）→ 运营看板只有该社区、无 Top5 或 Top5 为空 → 我的社区可新建第 2 个社区 → 看板选择器出现两个社区 → 切单社区看板显示 Top5
+3. AREA_ADMIN 的「调度员管理」：只能建 DISPATCHER，社区下拉为绑定社区
+4. DISPATCHER 登录：无社区选择器；看板为本社区；菜单为「成员管理」；可建 WORKER/ELDER/FAMILY
+5. 绑定社区为 0 的账号：区域概览/看板不白屏、有引导文案
+6. 看板切换多次后无重复图表叠加；刷新后记住上次所选社区
+7. 角色权限页不可达（菜单不显示、直连被拦）
+8. 截图 v3 已产出并更新 INDEX.md
+
+【禁止】
+- 不改后端数据范围（39 的收口）；不放松 40 的建号层级校验
+- 不做社区删除/编辑、不做邀请链接注册
+- 不引入新依赖、不改移动端
+```
+
+---
+
 ## 执行顺序与验收节奏
 
 | 顺序 | 任务 | 产出验收 | 建议 |
