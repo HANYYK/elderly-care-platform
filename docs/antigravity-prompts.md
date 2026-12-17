@@ -2045,6 +2045,123 @@ ELDER / FAMILY / DISPATCHER 的导航不受影响。
 
 ---
 
+## 任务 39：角色体系与数据范围重构 —— 取消平台超管，引入区域管理员（绑定 N 社区）
+
+```text
+【先粘贴任务 0 的全部约束】
+
+【目标角色树】
+区域管理员 AREA_ADMIN（绑定 N 个社区，只看到这几个社区）
+  └─ 社区调度员 DISPATCHER（1 个社区）
+       ├─ 老人 ELDER
+       ├─ 家属 FAMILY（绑定老人）
+       └─ 护理员 WORKER
+
+本任务只做「角色替换 + 多社区数据范围 + 看板范围 + 权限裁剪 + 测试 + 文档」。
+**不做**：公开注册接口、上下级建号规则（任务 40）、社区新建/编辑、成员管理新页面（任务 41）。注册与建号仍沿用现有管理端"用户管理"。
+
+【步骤 1：角色与表结构迁移（新建 database/migration/V{n}__...，先看 migration 目录最大编号，当前应为 V8）】
+1. `sys_role`：把内置 `ADMIN` 行原地改为 AREA_ADMIN
+   UPDATE sys_role SET role_code='AREA_ADMIN', role_name='区域管理员', data_scope='COMMUNITY_SET',
+     description='区域管理员，管理绑定的多个社区及其下调度员与业务数据'
+   WHERE role_code='ADMIN' AND is_builtin=1;
+   （原地改，role_id 不变，sys_role_permission / sys_user_role 不需重绑）
+2. 新表 `sys_user_community`（用户-社区多对多绑定）：
+   字段 id, user_id, community_id, create_time；UNIQUE(user_id, community_id)；两外键分别指向 sys_user/community_info；含 deleted 采用逻辑删除（与主表一致）。
+3. `sys_user`：`UPDATE sys_user SET user_type='AREA_ADMIN' WHERE user_type='ADMIN'`。
+   说明：`sys_user.community_id` 仍给 DISPATCHER / WORKER 用，**不动其语义**；AREA_ADMIN 的社区范围来自 sys_user_community。
+4. 数据：把现有 admin 账号绑定到全部现有社区：
+   INSERT INTO sys_user_community(user_id, community_id) SELECT id, id FROM ... （按实际：admin 用户 id × community_info 全部 id）
+5. 同步 `database/init-data.sql` 的内置角色、admin 的 user_type、以及绑定表初始数据；
+   `docs/migration/README.md` 记录本次变更。
+
+【步骤 2：数据范围统一收口（关键，不许各 service 再自己 if/else）】
+1. `SecurityScopeUtils`：
+   - 删除/改名 `isAdmin`（不再有 ADMIN）；新增 `isAreaAdmin(loginUser)`
+   - 新增 `visibleCommunityIds(LoginUser)`：返回 `List<Long>`，语义：
+     · AREA_ADMIN → 该用户 sys_user_community 中的 community_id 列表（去重；为空返回空列表）
+     · DISPATCHER → 仅当 loginUser.communityId != null 返回单元素列表，否则空列表
+     · 其他角色不适用（调用方按 SELF 逻辑处理，不要在工具方法里返回 null 表示"全部"）
+   - 新增 `assertCommunityAllowed(LoginUser, Long communityId)`：不在可见集合内则抛 FORBIDDEN("无权访问该社区数据")
+   - 新增统一包装方法（名字自定，如 `applyCommunityScope(wrapper, loginUser, columnName)`）：集合为空时 `wrapper.apply("1 = 0")`；集合只有 1 个时用 eq；多个用 in；**严禁返回 null 代表"全部"**
+2. 改造下列 Service 中所有 `isAdmin ? null : communityId` 的写法与单值社区过滤（已 grep 出 16 个文件；改前自行再 grep 一遍 `isAdmin|communityId` 确认无漏）：
+   AuthService、ElderProfileService、FamilyRelationService、NeedAssessmentService、EmergencyEventService、
+   EvaluationService、ExecutionRecordService、OrderReviewService、OrderTimeoutTxService、ServiceOrderService、
+   ServiceItemService、StaffScheduleService、StaffService、BusinessDashboardService、SysRoleService、SysUserService
+   要求：
+   - 读查询：社区范围一律用 visibleCommunityIds / applyCommunityScope
+   - 写操作：创建/修改/删除目标实体时，目标 communityId 必须经 assertCommunityAllowed（AREA_ADMIN 不能操作非绑定社区）
+   - 跨社区的对象校验（如老人归属社区、订单社区）不得跳过
+   - **不要改变 ELDER / FAMILY / WORKER 的 SELF 过滤逻辑**
+3. `SysUserService`：建号/改号的社区校验仍保留（目标社区存在 + 必须在操作者可见社区内）。
+   （上下级可建的角色限制是任务 40，本任务只确保"目标社区属于可见集合"）
+4. `SysRoleService` / 权限相关：不删代码，但确保没有任何角色拥有写权限（见步骤 4）→ 接口自然 403。
+
+【步骤 3：看板按绑定社区聚合 + 单社区切换参数】
+1. `GET /api/v1/dashboard/business` 增加可选 query 参数 `communityId`：
+   - AREA_ADMIN：未传 → 按绑定社区集合聚合（KPI = 集合内合计，趋势/占比/满意度等同样按集合过滤）
+   - AREA_ADMIN：传了 → 必须在绑定集合内，否则 403；按该单社区返回
+   - DISPATCHER：永远本社区，忽略传入参数
+   - 其他角色：无权（现状如何处理保持不变）
+2. `communityComparison`：对 AREA_ADMIN 返回，且**仅包含绑定社区**；单社区视图下可比对绑定集合内的其他社区（可保留现有结构，仅过滤范围）
+3. 汇总视图的"人员负荷 Top5"（个人维度）不返回或置空——避免跨社区列人名；单社区视图保持显示
+4. `GET /api/v1/dashboard/overview`：改为"区域概览"——社区数=绑定数、用户数=绑定社区内用户、角色分布=绑定社区内用户、最近日志=绑定社区；不再统计未绑定社区
+5. 不改响应字段名与整体结构（前端只需加一个选择器，字段只增不删）
+
+【步骤 4：权限裁剪（防止区域管理员给自己提权/改体系）】
+1. 原 ADMIN 的权限通过 role_id 自动继承给 AREA_ADMIN —— 需要**删除**以下不该有的权限绑定（sys_role_permission）：
+   - system:role:create、system:role:update、system:role:assign、system:role:delete
+   - system:permission:view
+   - 其他仅属于"平台超管"的：自行核对 sys_permission 字典，列出并删除，在报告中说明
+   - **保留** system:role:list（用户管理页选角色下拉需要）
+2. 前端：无 role:assign 写权限的人不显示「角色权限」菜单（若菜单按 permission 过滤，确认 role:list 不致让整页可编辑；编辑按钮用写权限控制）；
+   若页面仍可达，页面内所有写操作按钮按权限隐藏、只读提示"角色为系统内置，不可修改"
+3. 保留 `system:user:*` 权限给 AREA_ADMIN（任务 40 再加层级限制）
+4. 确认：AREA_ADMIN 无法通过任何接口修改 sys_role / sys_role_permission / 给用户赋 ADMIN（已无 ADMIN）
+
+【步骤 5：前端最小同步（只做让系统跑起来的改造，新页面留给任务 41）】
+1. `frontend/shared/constants/enums.ts` 与各处 `RoleCode`：删除 `ADMIN`，新增 `AREA_ADMIN`；`RoleLabelMap`：AREA_ADMIN → 区域管理员
+2. `admin-web`：`ADMIN_PORTAL_ROLES` 改为 `[RoleCode.AREA_ADMIN, RoleCode.DISPATCHER]`；
+   `mobile-web`：`isPortalManager` 等引用 ADMIN 的地方改为 AREA_ADMIN；确保只有 AREA_ADMIN / DISPATCHER 能进管理端
+3. 顶栏文案/身份徽标：原「系统管理员/全平台」→「区域管理员 · N 个社区」（可先显示社区数，详细切换器放任务 41）
+4. 全局 grep `RoleCode.ADMIN|'ADMIN'|\"ADMIN\"` 清零（测试与迁移脚本除外）
+
+【步骤 6：测试】
+1. 修改现有用例：所有 `admin` 账号相关断言按新角色（用户名 admin 保留，角色为 AREA_ADMIN）；`AuthAndRbacIntegrationTest` 中关于 ADMIN 角色的断言同步
+2. 新增 `AreaAdminScopeIntegrationTest`：
+   - 准备：AREA_ADMIN 绑定社区 1、2（不绑 3）；社区 3 有一条老人/订单
+   - 老人列表只返回社区 1、2 的数据；按 id 查社区 3 的老人 → 403
+   - 订单列表、应急列表、排班列表同样只含 1、2
+   - 建用户时 communityId=3 → 403（或业务异常）
+   - `/dashboard/business` 不带参 → 合计只含 1、2；带 communityId=1 → 只含 1；带 communityId=3 → 403
+   - `communityComparison` 只含 1、2
+   - 绑定为空的新 AREA_ADMIN（直接库里造）→ 所有列表返回空（不是全量），看板不报 500（返回空/零值）
+   - DISPATCHER 传入 communityId=别社区 → 被忽略，仍返回本社区
+3. 原有 76 条用例全绿（除因角色改名而必须改的断言，**不许删用例**）
+
+【步骤 7：文档】
+- architecture.md：角色定义改五角色（AREA_ADMIN 替换 ADMIN）、Data Scope 图与权限矩阵（AREA_ADMIN 列 = 绑定社区集合）、设计演进说明加一段
+- requirements.md / README / database-design（新表 + 角色枚举） / api-design（dashboard 参数）
+- docs/todo-checklist.md 或 memory：记录任务 40/41 待办
+
+【验收】
+1. `mvn test` 全绿（改完的 76 条 + 新增 AreaAdminScope 用例）
+2. 前端 `npm run typecheck && build`（两个前端）通过
+3. admin 登录 → 是「区域管理员」，绑定全部现有社区；能看全部、能建号
+4. 造一个只绑社区 1 的 AREA_ADMIN：看板只看到社区 1；查社区 2 的老人/订单 403；建 communityId=2 的账号 403
+5. 原「系统管理员」角色不再存在（sys_role 无 ADMIN、sys_user 无 user_type=ADMIN）
+6. 全仓 grep 无 RoleCode.ADMIN 残留（除迁移脚本/历史注释）
+
+【禁止】
+- 不新增注册接口、不做"谁建谁"的角色层级限制（任务 40）
+- 不新增社区管理/成员管理前端页面（任务 41）
+- 不留 `null = 全部` 的半吊子语义在 visibleCommunityIds 里；不把 ALL 当兜底
+- 不删除 sys_role 等表或历史数据（原地更新，保留兼容）
+- 不跳过「集合为空 → 1=0」的边界
+```
+
+---
+
 ## 执行顺序与验收节奏
 
 | 顺序 | 任务 | 产出验收 | 建议 |
