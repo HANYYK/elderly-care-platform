@@ -17,6 +17,10 @@ import {
 
 const authStore = useAuthStore();
 const isAreaAdmin = computed(() => authStore.roles.includes(RoleCode.AREA_ADMIN));
+// 全局技能字典仅平台内置 admin 可维护，其余区域管理员只读查看
+const isBuiltinAdmin = computed(
+  () => isAreaAdmin.value && authStore.user?.username === 'admin',
+);
 const loading = ref(false);
 const submitting = ref(false);
 const keyword = ref('');
@@ -55,6 +59,8 @@ async function fetchSkills() {
       keyword: keyword.value.trim() || undefined,
     });
     tableData.value = res.data;
+  } catch {
+    // 统一由拦截器提示
   } finally {
     loading.value = false;
   }
@@ -145,7 +151,7 @@ onMounted(fetchSkills);
   <PageContainer title="技能字典" description="维护服务项目与服务人员共用的技能标签及资质要求">
     <template #actions>
       <el-button
-        v-if="isAreaAdmin"
+        v-if="isBuiltinAdmin"
         type="primary"
         :icon="Plus"
         @click="openCreateDialog"
@@ -194,7 +200,7 @@ onMounted(fetchSkills);
             <span class="num-tabular">{{ formatDateTime(row.updateTime) }}</span>
           </template>
         </el-table-column>
-        <el-table-column v-if="isAreaAdmin" label="操作" width="120" fixed="right">
+        <el-table-column v-if="isBuiltinAdmin" label="操作" width="120" fixed="right">
           <template #default="{ row }">
             <el-button
               link

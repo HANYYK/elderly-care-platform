@@ -51,10 +51,8 @@ public class LoginRateLimiter {
     }
 
     public void clearOnSuccess(String username, String clientIp) {
+        // 仅清除当前账号连续失败计数；IP 维度保留自然滑动过期，避免通过穿插正常登录无限绕过 IP 限流
         attemptMap.remove(buildUserKey(username));
-        if (StringUtils.hasText(clientIp)) {
-            attemptMap.remove(buildIpKey(clientIp));
-        }
     }
 
     public void clearAll() {

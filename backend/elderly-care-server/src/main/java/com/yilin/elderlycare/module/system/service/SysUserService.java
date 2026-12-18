@@ -1,12 +1,20 @@
 package com.yilin.elderlycare.module.system.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.yilin.elderlycare.common.api.PageResult;
 import com.yilin.elderlycare.common.api.ResultCode;
 import com.yilin.elderlycare.common.constant.RoleCode;
 import com.yilin.elderlycare.common.exception.BusinessException;
 import com.yilin.elderlycare.common.security.SecurityScopeUtils;
+import com.yilin.elderlycare.module.elder.entity.ElderProfile;
+import com.yilin.elderlycare.module.elder.mapper.ElderProfileMapper;
+import com.yilin.elderlycare.module.order.entity.OrderDispatch;
+import com.yilin.elderlycare.module.order.mapper.OrderDispatchMapper;
+import com.yilin.elderlycare.module.staff.entity.ServiceStaff;
+import com.yilin.elderlycare.module.staff.mapper.ServiceStaffMapper;
+import com.yilin.elderlycare.module.staff.mapper.StaffScheduleMapper;
 import com.yilin.elderlycare.module.system.dto.UserCreateRequest;
 import com.yilin.elderlycare.module.system.dto.UserUpdateRequest;
 import com.yilin.elderlycare.module.system.dto.UserVO;
@@ -15,6 +23,7 @@ import com.yilin.elderlycare.module.system.entity.SysPermission;
 import com.yilin.elderlycare.module.system.entity.SysRole;
 import com.yilin.elderlycare.module.system.entity.SysRolePermission;
 import com.yilin.elderlycare.module.system.entity.SysUser;
+import com.yilin.elderlycare.module.system.entity.SysUserCommunity;
 import com.yilin.elderlycare.module.system.entity.SysUserRole;
 import com.yilin.elderlycare.module.system.mapper.CommunityInfoMapper;
 import com.yilin.elderlycare.module.system.mapper.SysPermissionMapper;
@@ -34,6 +43,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.CollectionUtils;
 import org.springframework.util.StringUtils;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.HashSet;
@@ -77,6 +87,10 @@ public class SysUserService {
     private final SysPermissionMapper sysPermissionMapper;
     private final CommunityInfoMapper communityInfoMapper;
     private final SysUserCommunityMapper sysUserCommunityMapper;
+    private final ServiceStaffMapper serviceStaffMapper;
+    private final ElderProfileMapper elderProfileMapper;
+    private final OrderDispatchMapper orderDispatchMapper;
+    private final StaffScheduleMapper staffScheduleMapper;
     private final PasswordEncoder passwordEncoder;
 
     public PageResult<UserVO> pageUsers(long pageNum, long pageSize, String keyword, Integer status, String roleCode) {
@@ -272,29 +286,64 @@ public class SysUserService {
             throw new BusinessException(ResultCode.BAD_REQUEST, "账号业务分类必须与所选角色一致");
         }
 
-        user.setRealName(request.getRealName().trim());
-        user.setPhone(StringUtils.hasText(request.getPhone()) ? request.getPhone().trim() : null);
-        user.setGender(request.getGender() != null ? request.getGender() : 0);
-        user.setCommunityId(request.getCommunityId());
-        user.setUserType(userType);
-        boolean revokeExistingSessions = false;
-        if (request.getStatus() != null) {
-            if (Integer.valueOf(0).equals(request.getStatus())) {
-                revokeExistingSessions = true;
+        List<String> oldRoleCodes = sysUserMapper.selectRoleCodesByUserId(id);
+        Long oldCommunityId = user.getCommunityId();
+        boolean roleChanged = !Objects.equals(new HashSet<>(oldRoleCodes), Set.of(nextRole.getRoleCode()));
+        boolean communityChanged = !Objects.equals(oldCommunityId, request.getCommunityId());
+
+        // 若账号已绑定服务人员或老人档案，禁止直接跨角色变更或越过档案页修改社区，防割裂
+        ServiceStaff boundStaff = serviceStaffMapper.selectOne(
+                new LambdaQueryWrapper<ServiceStaff>().eq(ServiceStaff::getUserId, id).last("LIMIT 1"));
+        if (boundStaff != null) {
+            if (!RoleCode.WORKER.equals(nextRole.getRoleCode())) {
+                throw new BusinessException(ResultCode.CONFLICT, "该账号已绑定服务人员档案，无法变更角色");
             }
-            user.setStatus(request.getStatus());
+            if (communityChanged) {
+                throw new BusinessException(ResultCode.CONFLICT, "该账号已绑定服务人员档案，请通过服务人员管理页跨社区调岗");
+            }
         }
+        ElderProfile boundElder = elderProfileMapper.selectOne(
+                new LambdaQueryWrapper<ElderProfile>().eq(ElderProfile::getUserId, id).last("LIMIT 1"));
+        if (boundElder != null) {
+            if (!RoleCode.ELDER.equals(nextRole.getRoleCode())) {
+                throw new BusinessException(ResultCode.CONFLICT, "该账号已绑定老人档案，无法变更角色");
+            }
+            if (communityChanged) {
+                throw new BusinessException(ResultCode.CONFLICT, "该账号已绑定老人档案，请通过老人档案管理页跨社区迁移");
+            }
+        }
+
+        boolean revokeExistingSessions = roleChanged || communityChanged;
+        if (request.getStatus() != null && Integer.valueOf(0).equals(request.getStatus())) {
+            revokeExistingSessions = true;
+        }
+        String newPasswordHash = null;
         if (StringUtils.hasText(request.getPassword())) {
             if (!PASSWORD_STRENGTH_PATTERN.matcher(request.getPassword()).matches()) {
                 throw new BusinessException(ResultCode.BAD_REQUEST, "重置密码需为8-32位且同时包含字母和数字");
             }
-            user.setPasswordHash(passwordEncoder.encode(request.getPassword()));
+            newPasswordHash = passwordEncoder.encode(request.getPassword());
             revokeExistingSessions = true;
         }
-        if (revokeExistingSessions) {
-            user.setTokenVersion((user.getTokenVersion() != null ? user.getTokenVersion() : 0) + 1);
-        }
-        sysUserMapper.updateById(user);
+
+        String phoneOrNull = StringUtils.hasText(request.getPhone()) ? request.getPhone().trim() : null;
+        int nextVersion = revokeExistingSessions
+                ? (user.getTokenVersion() != null ? user.getTokenVersion() : 0) + 1
+                : (user.getTokenVersion() != null ? user.getTokenVersion() : 0);
+
+        // 使用 LambdaUpdateWrapper 显式更新含可置空字段（phone/communityId），避免 updateById 忽略 null
+        LambdaUpdateWrapper<SysUser> updateWrapper = new LambdaUpdateWrapper<SysUser>()
+                .eq(SysUser::getId, id)
+                .set(SysUser::getRealName, request.getRealName().trim())
+                .set(SysUser::getPhone, phoneOrNull)
+                .set(SysUser::getGender, request.getGender() != null ? request.getGender() : 0)
+                .set(SysUser::getCommunityId, request.getCommunityId())
+                .set(SysUser::getUserType, userType)
+                .set(request.getStatus() != null, SysUser::getStatus, request.getStatus())
+                .set(newPasswordHash != null, SysUser::getPasswordHash, newPasswordHash)
+                .set(revokeExistingSessions, SysUser::getTokenVersion, nextVersion)
+                .set(SysUser::getUpdateTime, LocalDateTime.now());
+        sysUserMapper.update(null, updateWrapper);
 
         sysUserRoleMapper.delete(new LambdaQueryWrapper<SysUserRole>().eq(SysUserRole::getUserId, id));
         bindUserRoles(id, request.getRoleIds());
@@ -345,6 +394,42 @@ public class SysUserService {
             throw new BusinessException("不能删除当前登录账号");
         }
         assertCanManageUser(operator, user);
+
+        ServiceStaff boundStaff = serviceStaffMapper.selectOne(
+                new LambdaQueryWrapper<ServiceStaff>().eq(ServiceStaff::getUserId, id).last("LIMIT 1"));
+        if (boundStaff != null) {
+            long pendingDispatch = orderDispatchMapper.selectCount(
+                    new LambdaQueryWrapper<OrderDispatch>()
+                            .eq(OrderDispatch::getStaffId, boundStaff.getId())
+                            .eq(OrderDispatch::getDispatchStatus, "PENDING_ACCEPT"));
+            if (pendingDispatch > 0
+                    || orderDispatchMapper.countActiveAcceptedDispatchesByStaffId(boundStaff.getId()) > 0
+                    || staffScheduleMapper.countFutureBookedSchedules(boundStaff.getId(), LocalDate.now()) > 0) {
+                throw new BusinessException(ResultCode.CONFLICT, "该账号关联的服务人员仍有待接单、在途订单或已占单排班，无法删除账号");
+            }
+        }
+
+        ElderProfile boundElder = elderProfileMapper.selectOne(
+                new LambdaQueryWrapper<ElderProfile>().eq(ElderProfile::getUserId, id).last("LIMIT 1"));
+        if (boundElder != null && elderProfileMapper.countActiveOrdersByElderId(boundElder.getId()) > 0) {
+            throw new BusinessException(ResultCode.CONFLICT, "该账号关联的老人档案存在进行中的服务订单，无法删除账号");
+        }
+
+        // 无在途业务时清理关联档案的 user_id 及多社区绑定，消除孤儿外键与索引占用
+        LocalDateTime now = LocalDateTime.now();
+        if (boundStaff != null) {
+            serviceStaffMapper.update(null, new LambdaUpdateWrapper<ServiceStaff>()
+                    .eq(ServiceStaff::getId, boundStaff.getId())
+                    .set(ServiceStaff::getUserId, null)
+                    .set(ServiceStaff::getUpdateTime, now));
+        }
+        if (boundElder != null) {
+            elderProfileMapper.update(null, new LambdaUpdateWrapper<ElderProfile>()
+                    .eq(ElderProfile::getId, boundElder.getId())
+                    .set(ElderProfile::getUserId, null)
+                    .set(ElderProfile::getUpdateTime, now));
+        }
+        sysUserCommunityMapper.delete(new LambdaQueryWrapper<SysUserCommunity>().eq(SysUserCommunity::getUserId, id));
         sysUserRoleMapper.delete(new LambdaQueryWrapper<SysUserRole>().eq(SysUserRole::getUserId, id));
         sysUserMapper.deleteById(id);
     }

@@ -1,6 +1,7 @@
 package com.yilin.elderlycare.module.serviceitem.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.yilin.elderlycare.common.api.PageResult;
 import com.yilin.elderlycare.common.api.ResultCode;
@@ -25,6 +26,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
+import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -131,9 +133,11 @@ public class ServiceItemService {
         entity.setDescription(trimOrNull(request.getDescription()));
         entity.setStatus(request.getStatus() != null ? request.getStatus() : 1);
 
+        int baseSeq = manualCode ? 0 : resolveNextItemSeq();
         int maxTries = manualCode ? 1 : MAX_ITEM_CODE_RETRIES;
         for (int attempt = 1; attempt <= maxTries; attempt++) {
-            entity.setItemCode(manualCode ? itemCode : generateItemCode());
+            // 同事务下直接递增序号避免 REPEATABLE READ 重复命中同一冲突编码
+            entity.setItemCode(manualCode ? itemCode : "SV" + String.format("%04d", baseSeq + attempt - 1));
             try {
                 serviceItemMapper.insert(entity);
                 return entity.getId();
@@ -153,33 +157,34 @@ public class ServiceItemService {
         String category = validateCategory(request.getCategory());
         String skillCode = validateSkillCode(request.getRequiredSkillCode());
 
+        Long nextCommunityId = existing.getCommunityId();
         if (isAreaAdmin(loginUser)) {
             if (request.getCommunityId() != null) {
                 validateCommunityExists(request.getCommunityId());
                 SecurityScopeUtils.assertCommunityAllowed(loginUser, request.getCommunityId());
-            } else if (SecurityScopeUtils.visibleCommunityIds(loginUser).isEmpty()) {
-                throw new BusinessException(ResultCode.FORBIDDEN, "无权访问该社区数据");
+            } else if (!SecurityScopeUtils.isBuiltinAdmin(loginUser)) {
+                throw new BusinessException(ResultCode.FORBIDDEN, "仅内置管理员可维护全平台通用服务项目，请选择所属社区");
             }
-            existing.setCommunityId(request.getCommunityId());
+            nextCommunityId = request.getCommunityId();
         } else if (request.getCommunityId() != null
                 && !Objects.equals(request.getCommunityId(), existing.getCommunityId())) {
             throw new BusinessException(ResultCode.FORBIDDEN, "无权操作其他社区数据");
         }
 
-        existing.setItemName(request.getItemName().trim());
-        existing.setCategory(category);
-        existing.setRequiredSkillCode(skillCode);
-        existing.setDurationMinutes(request.getDurationMinutes());
-        existing.setPrice(request.getPrice());
-        if (request.getSubsidyEligible() != null) {
-            existing.setSubsidyEligible(request.getSubsidyEligible());
-        }
-        existing.setDescription(trimOrNull(request.getDescription()));
-        if (request.getStatus() != null) {
-            existing.setStatus(request.getStatus());
-        }
-
-        serviceItemMapper.updateById(existing);
+        // 显式更新含可置空字段（requiredSkillCode、description、communityId），避免 updateById 忽略 null
+        LambdaUpdateWrapper<ServiceItem> updateWrapper = new LambdaUpdateWrapper<ServiceItem>()
+                .eq(ServiceItem::getId, id)
+                .set(ServiceItem::getCommunityId, nextCommunityId)
+                .set(ServiceItem::getItemName, request.getItemName().trim())
+                .set(ServiceItem::getCategory, category)
+                .set(ServiceItem::getRequiredSkillCode, skillCode)
+                .set(ServiceItem::getDurationMinutes, request.getDurationMinutes())
+                .set(ServiceItem::getPrice, request.getPrice())
+                .set(request.getSubsidyEligible() != null, ServiceItem::getSubsidyEligible, request.getSubsidyEligible())
+                .set(ServiceItem::getDescription, trimOrNull(request.getDescription()))
+                .set(request.getStatus() != null, ServiceItem::getStatus, request.getStatus())
+                .set(ServiceItem::getUpdateTime, LocalDateTime.now());
+        serviceItemMapper.update(null, updateWrapper);
     }
 
     @SchedulerOnly
@@ -222,8 +227,8 @@ public class ServiceItemService {
         if (isAreaAdmin(loginUser)) {
             if (entity.getCommunityId() != null) {
                 SecurityScopeUtils.assertCommunityAllowed(loginUser, entity.getCommunityId());
-            } else if (SecurityScopeUtils.visibleCommunityIds(loginUser).isEmpty()) {
-                throw new BusinessException(ResultCode.FORBIDDEN, "无权访问该社区数据");
+            } else if (!SecurityScopeUtils.isBuiltinAdmin(loginUser)) {
+                throw new BusinessException(ResultCode.FORBIDDEN, "仅内置管理员可维护全平台通用服务项目");
             }
         } else {
             Long staffCommunityId = requireStaffCommunityId(loginUser);
@@ -240,8 +245,8 @@ public class ServiceItemService {
             if (requestedCommunityId != null) {
                 validateCommunityExists(requestedCommunityId);
                 SecurityScopeUtils.assertCommunityAllowed(loginUser, requestedCommunityId);
-            } else if (SecurityScopeUtils.visibleCommunityIds(loginUser).isEmpty()) {
-                throw new BusinessException(ResultCode.FORBIDDEN, "无权访问该社区数据");
+            } else if (!SecurityScopeUtils.isBuiltinAdmin(loginUser)) {
+                throw new BusinessException(ResultCode.FORBIDDEN, "仅内置管理员可创建全平台通用服务项目，请选择所属社区");
             }
             return requestedCommunityId;
         }
@@ -277,17 +282,22 @@ public class ServiceItemService {
         return code;
     }
 
-    private String generateItemCode() {
-        String maxCode = serviceItemMapper.selectMaxSeqCode();
-        int nextSeq = 1;
-        if (StringUtils.hasText(maxCode) && maxCode.length() > 2) {
-            try {
-                nextSeq = Integer.parseInt(maxCode.substring(2)) + 1;
-            } catch (NumberFormatException ignored) {
-                nextSeq = 1;
+    private int resolveNextItemSeq() {
+        List<String> existingCodes = serviceItemMapper.selectCodesByPrefix("SV");
+        int maxSeq = 0;
+        for (String code : existingCodes) {
+            if (code != null && code.length() > 2) {
+                try {
+                    int seq = Integer.parseInt(code.substring(2));
+                    if (seq > maxSeq) {
+                        maxSeq = seq;
+                    }
+                } catch (NumberFormatException ignored) {
+                    // 忽略含非数字后缀的手工编号（如 SV_CUSTOM）
+                }
             }
         }
-        return "SV" + String.format("%04d", nextSeq);
+        return maxSeq + 1;
     }
 
     public List<ServiceItemVO> toVOList(List<ServiceItem> items) {

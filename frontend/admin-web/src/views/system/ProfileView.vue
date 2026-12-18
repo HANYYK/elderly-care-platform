@@ -116,6 +116,8 @@ async function handleSaveProfile() {
     });
     await authStore.fetchCurrentUser();
     ElMessage.success('个人资料已更新');
+  } catch {
+    // 统一由拦截器提示
   } finally {
     profileSubmitting.value = false;
   }
@@ -136,6 +138,8 @@ async function handleChangePassword() {
     ElMessage.success('密码已修改，请重新登录');
     authStore.clearSession();
     await router.replace('/login');
+  } catch {
+    // 统一由拦截器提示
   } finally {
     passwordSubmitting.value = false;
   }

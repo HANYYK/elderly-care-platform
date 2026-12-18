@@ -118,7 +118,21 @@ public interface StaffScheduleMapper extends BaseMapper<StaffSchedule> {
     int softDeleteIfIdleAtomically(@Param("id") Long id, @Param("version") Integer version);
 
     /**
-     * 跨社区调岗时同步更新人员未过期排班的所属社区ID
+     * 统计服务人员今天及以后尚有占单的排班数量（防止带占单跨社区调岗或删除账号）
+     */
+    @Select("""
+            SELECT COUNT(*)
+            FROM staff_schedule
+            WHERE staff_id = #{staffId}
+              AND work_date >= #{today}
+              AND booked_orders > 0
+              AND deleted = 0
+            """)
+    long countFutureBookedSchedules(@Param("staffId") Long staffId,
+                                    @Param("today") LocalDate today);
+
+    /**
+     * 跨社区调岗时同步更新人员未过期且无占单排班的所属社区ID
      */
     @Update("""
             UPDATE staff_schedule
@@ -126,6 +140,7 @@ public interface StaffScheduleMapper extends BaseMapper<StaffSchedule> {
                 update_time = NOW()
             WHERE staff_id = #{staffId}
               AND work_date >= #{today}
+              AND booked_orders = 0
               AND deleted = 0
             """)
     int updateFutureSchedulesCommunity(@Param("staffId") Long staffId,

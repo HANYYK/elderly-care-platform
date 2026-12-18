@@ -35,6 +35,7 @@ public class OrderTimeoutScheduledTask {
 
     public static final String REVIEW_TIMEOUT_TITLE = "预约待审核超时提醒";
     private static final int SCAN_BATCH_LIMIT = 200;
+    private static final int MAX_SCAN_BATCHES_PER_RUN = 50;
     private static final int EXPIRED_SCHEDULE_BATCH_LIMIT = 500;
 
     private final OrderTimeoutProperties properties;
@@ -82,71 +83,80 @@ public class OrderTimeoutScheduledTask {
         log.info("[定时任务] 开始执行审核超时提醒扫描，阈值={}小时，截止时间={}",
                 properties.getReviewTimeoutHours(), cutoff);
 
-        List<ServiceOrder> overdueOrders = serviceOrderMapper.selectList(
-                new LambdaQueryWrapper<ServiceOrder>()
-                        .eq(ServiceOrder::getOrderStatus, OrderStatus.PENDING_REVIEW.name())
-                        .lt(ServiceOrder::getCreateTime, cutoff)
-                        .orderByAsc(ServiceOrder::getId)
-                        .last("LIMIT " + SCAN_BATCH_LIMIT));
-
-        if (overdueOrders.isEmpty()) {
-            log.info("[定时任务] 审核超时提醒扫描结束，无超时订单，耗时={}ms", System.currentTimeMillis() - startMs);
-            return 0;
-        }
-
-        // 批量预加载各社区 DISPATCHER 列表，消除循环内 N+1 查询
         Map<Long, List<Long>> communityDispatchers = new HashMap<>();
-        Set<Long> allDispatcherIds = new HashSet<>();
-        Set<Long> overdueOrderIds = new HashSet<>();
-        for (ServiceOrder order : overdueOrders) {
-            overdueOrderIds.add(order.getId());
-            List<Long> dispatchers = communityDispatchers.computeIfAbsent(
-                    order.getCommunityId(),
-                    serviceOrderMapper::selectCommunityStaffUserIds);
-            allDispatcherIds.addAll(dispatchers);
-        }
-
-        // 批量预加载今日已发送通知键，消除内层循环逐条 selectCount
-        Set<String> sentTodayKeys = new HashSet<>();
-        if (!allDispatcherIds.isEmpty() && !overdueOrderIds.isEmpty()) {
-            List<SysNotification> existingList = sysNotificationMapper.selectList(
-                    new LambdaQueryWrapper<SysNotification>()
-                            .select(SysNotification::getReceiverUserId, SysNotification::getBizId)
-                            .in(SysNotification::getReceiverUserId, allDispatcherIds)
-                            .in(SysNotification::getBizId, overdueOrderIds)
-                            .eq(SysNotification::getTitle, REVIEW_TIMEOUT_TITLE)
-                            .ge(SysNotification::getCreateTime, todayStart));
-            for (SysNotification item : existingList) {
-                sentTodayKeys.add(item.getReceiverUserId() + ":" + item.getBizId());
-            }
-        }
-
+        int totalOverdue = 0;
         int notifiedCount = 0;
-        for (ServiceOrder order : overdueOrders) {
-            List<Long> staffUserIds = communityDispatchers.getOrDefault(order.getCommunityId(), List.of());
-            for (Long staffUserId : staffUserIds) {
-                String key = staffUserId + ":" + order.getId();
-                if (sentTodayKeys.contains(key)) {
-                    continue;
+        long lastId = 0L;
+
+        // 按主键游标分批扫全量，避免超过200笔后后续超时单被长期饥饿
+        for (int batch = 0; batch < MAX_SCAN_BATCHES_PER_RUN; batch++) {
+            List<ServiceOrder> overdueOrders = serviceOrderMapper.selectList(
+                    new LambdaQueryWrapper<ServiceOrder>()
+                            .eq(ServiceOrder::getOrderStatus, OrderStatus.PENDING_REVIEW.name())
+                            .lt(ServiceOrder::getCreateTime, cutoff)
+                            .gt(ServiceOrder::getId, lastId)
+                            .orderByAsc(ServiceOrder::getId)
+                            .last("LIMIT " + SCAN_BATCH_LIMIT));
+            if (overdueOrders.isEmpty()) {
+                break;
+            }
+            lastId = overdueOrders.get(overdueOrders.size() - 1).getId();
+            totalOverdue += overdueOrders.size();
+
+            Set<Long> allDispatcherIds = new HashSet<>();
+            Set<Long> overdueOrderIds = new HashSet<>();
+            for (ServiceOrder order : overdueOrders) {
+                overdueOrderIds.add(order.getId());
+                List<Long> dispatchers = communityDispatchers.computeIfAbsent(
+                        order.getCommunityId(),
+                        serviceOrderMapper::selectCommunityStaffUserIds);
+                allDispatcherIds.addAll(dispatchers);
+            }
+
+            Set<String> sentTodayKeys = new HashSet<>();
+            if (!allDispatcherIds.isEmpty() && !overdueOrderIds.isEmpty()) {
+                List<SysNotification> existingList = sysNotificationMapper.selectList(
+                        new LambdaQueryWrapper<SysNotification>()
+                                .select(SysNotification::getReceiverUserId, SysNotification::getBizId)
+                                .in(SysNotification::getReceiverUserId, allDispatcherIds)
+                                .in(SysNotification::getBizId, overdueOrderIds)
+                                .eq(SysNotification::getTitle, REVIEW_TIMEOUT_TITLE)
+                                .ge(SysNotification::getCreateTime, todayStart));
+                for (SysNotification item : existingList) {
+                    sentTodayKeys.add(item.getReceiverUserId() + ":" + item.getBizId());
                 }
-                SysNotification notify = new SysNotification();
-                notify.setReceiverUserId(staffUserId);
-                notify.setNotifyType("ORDER");
-                notify.setTitle(REVIEW_TIMEOUT_TITLE);
-                notify.setContent(String.format(
-                        "订单 %s 提交已超过 %d 小时仍处于待审核状态，请社区工作人员及时审核处理。",
-                        order.getOrderNo(), properties.getReviewTimeoutHours()));
-                notify.setBizId(order.getId());
-                notify.setIsRead(0);
-                sysNotificationMapper.insert(notify);
-                sentTodayKeys.add(key);
-                notifiedCount++;
+            }
+
+            for (ServiceOrder order : overdueOrders) {
+                List<Long> staffUserIds = communityDispatchers.getOrDefault(order.getCommunityId(), List.of());
+                for (Long staffUserId : staffUserIds) {
+                    String key = staffUserId + ":" + order.getId();
+                    if (sentTodayKeys.contains(key)) {
+                        continue;
+                    }
+                    SysNotification notify = new SysNotification();
+                    notify.setReceiverUserId(staffUserId);
+                    notify.setNotifyType("ORDER");
+                    notify.setTitle(REVIEW_TIMEOUT_TITLE);
+                    notify.setContent(String.format(
+                            "订单 %s 提交已超过 %d 小时仍处于待审核状态，请社区工作人员及时审核处理。",
+                            order.getOrderNo(), properties.getReviewTimeoutHours()));
+                    notify.setBizId(order.getId());
+                    notify.setIsRead(0);
+                    sysNotificationMapper.insert(notify);
+                    sentTodayKeys.add(key);
+                    notifiedCount++;
+                }
+            }
+
+            if (overdueOrders.size() < SCAN_BATCH_LIMIT) {
+                break;
             }
         }
 
         long costMs = System.currentTimeMillis() - startMs;
         log.info("[定时任务] 审核超时提醒扫描结束，超时订单数={}，新发通知数={}，耗时={}ms",
-                overdueOrders.size(), notifiedCount, costMs);
+                totalOverdue, notifiedCount, costMs);
         return notifiedCount;
     }
 
@@ -160,28 +170,44 @@ public class OrderTimeoutScheduledTask {
         log.info("[定时任务] 开始执行派单超时回退扫描，阈值={}小时，截止时间={}",
                 properties.getDispatchTimeoutHours(), cutoff);
 
-        List<OrderDispatch> overdueDispatches = orderDispatchMapper.selectList(
-                new LambdaQueryWrapper<OrderDispatch>()
-                        .eq(OrderDispatch::getDispatchStatus, "PENDING_ACCEPT")
-                        .lt(OrderDispatch::getDispatchedAt, cutoff)
-                        .orderByAsc(OrderDispatch::getId)
-                        .last("LIMIT " + SCAN_BATCH_LIMIT));
-
+        int totalCandidates = 0;
         int revertedCount = 0;
-        for (OrderDispatch dispatch : overdueDispatches) {
-            try {
-                if (orderTimeoutTxService.revertSingleOverdueDispatch(dispatch, now)) {
-                    revertedCount++;
+        long lastId = 0L;
+
+        // 使用主键游标翻页，防止异常/积压记录阻塞后续超时派单自动回退
+        for (int batch = 0; batch < MAX_SCAN_BATCHES_PER_RUN; batch++) {
+            List<OrderDispatch> overdueDispatches = orderDispatchMapper.selectList(
+                    new LambdaQueryWrapper<OrderDispatch>()
+                            .eq(OrderDispatch::getDispatchStatus, "PENDING_ACCEPT")
+                            .lt(OrderDispatch::getDispatchedAt, cutoff)
+                            .gt(OrderDispatch::getId, lastId)
+                            .orderByAsc(OrderDispatch::getId)
+                            .last("LIMIT " + SCAN_BATCH_LIMIT));
+            if (overdueDispatches.isEmpty()) {
+                break;
+            }
+            lastId = overdueDispatches.get(overdueDispatches.size() - 1).getId();
+            totalCandidates += overdueDispatches.size();
+
+            for (OrderDispatch dispatch : overdueDispatches) {
+                try {
+                    if (orderTimeoutTxService.revertSingleOverdueDispatch(dispatch, now)) {
+                        revertedCount++;
+                    }
+                } catch (Exception ex) {
+                    log.warn("[定时任务] 单条派单超时回退失败并已回滚：dispatchId={}，orderId={}，reason={}",
+                            dispatch.getId(), dispatch.getOrderId(), ex.getMessage());
                 }
-            } catch (Exception ex) {
-                log.warn("[定时任务] 单条派单超时回退失败并已回滚：dispatchId={}，orderId={}，reason={}",
-                        dispatch.getId(), dispatch.getOrderId(), ex.getMessage());
+            }
+
+            if (overdueDispatches.size() < SCAN_BATCH_LIMIT) {
+                break;
             }
         }
 
         long costMs = System.currentTimeMillis() - startMs;
         log.info("[定时任务] 派单超时回退扫描结束，候选超时派单={}，实际回退数={}，耗时={}ms",
-                overdueDispatches.size(), revertedCount, costMs);
+                totalCandidates, revertedCount, costMs);
         return revertedCount;
     }
 

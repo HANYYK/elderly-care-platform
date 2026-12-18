@@ -10,7 +10,12 @@ spring:
       connection-timeout: 15000
 
 server:
-  forward-headers-strategy: framework
+  forward-headers-strategy: native
+  tomcat:
+    remoteip:
+      internal-proxies: 127\.0\.0\.1|0:0:0:0:0:0:0:1|::1
+      remote-ip-header: x-forwarded-for
+      protocol-header: x-forwarded-proto
 
 springdoc:
   api-docs:

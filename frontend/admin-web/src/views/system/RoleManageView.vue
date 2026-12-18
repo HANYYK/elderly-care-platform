@@ -207,6 +207,8 @@ async function loadData() {
     const [rolesRes, permsRes] = await Promise.all([listRolesApi(), listPermissionsApi()]);
     roleList.value = rolesRes.data;
     permissionList.value = permsRes.data;
+  } catch {
+    // 统一由拦截器提示
   } finally {
     loading.value = false;
   }

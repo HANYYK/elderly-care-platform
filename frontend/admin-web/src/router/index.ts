@@ -277,7 +277,7 @@ router.beforeEach(async (to) => {
   const authStore = useAuthStore();
   updateDocumentTitle(to.path, to.meta.title as string | undefined, authStore);
 
-  if (to.path === '/login') {
+  if (to.path === '/login' || to.path === '/register') {
     if (authStore.isAuthenticated) {
       if (!authStore.profileLoaded) {
         try {

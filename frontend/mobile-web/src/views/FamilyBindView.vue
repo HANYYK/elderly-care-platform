@@ -227,7 +227,7 @@ onMounted(loadMyBindings);
                   plain
                   round
                   class="action-btn"
-                  @click="router.push('/booking')"
+                  @click="router.push({ path: '/booking', query: { elderId: String(item.elderId) } })"
                 >
                   为老人预约服务
                 </van-button>

@@ -146,10 +146,18 @@ export const EmergencySeverityLabelMap: Record<string, string> = {
   LOW: '一般求助',
 };
 
-/** 紧急事件处置状态 */
+/** 紧急事件处置状态（展示映射，含历史数据兼容） */
 export const EmergencyStatusLabelMap: Record<string, string> = {
   REPORTED: '待受理',
   DISPATCHED: '已分派',
+  PROCESSING: '处置中',
+  RESOLVED: '已结案',
+  FALSE_ALARM: '误报',
+};
+
+/** 紧急事件筛选状态（与后端 VALID_EVENT_STATUSES 保持严格一致） */
+export const EmergencyFilterStatusLabelMap: Record<string, string> = {
+  REPORTED: '待受理',
   PROCESSING: '处置中',
   RESOLVED: '已结案',
   FALSE_ALARM: '误报',

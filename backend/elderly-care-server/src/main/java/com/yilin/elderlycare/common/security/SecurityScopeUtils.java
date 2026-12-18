@@ -36,6 +36,15 @@ public final class SecurityScopeUtils {
     }
 
     /**
+     * 判断是否为平台内置区域管理员（仅内置 admin 账号允许维护全平台通用服务项目与全局技能字典）
+     */
+    public static boolean isBuiltinAdmin(LoginUser loginUser) {
+        return isAreaAdmin(loginUser)
+                && loginUser.getUsername() != null
+                && "admin".equalsIgnoreCase(loginUser.getUsername());
+    }
+
+    /**
      * 获取当前管理角色可见的社区 ID 列表；为空代表无可见社区，绝不返回 null
      */
     public static List<Long> visibleCommunityIds(LoginUser loginUser) {

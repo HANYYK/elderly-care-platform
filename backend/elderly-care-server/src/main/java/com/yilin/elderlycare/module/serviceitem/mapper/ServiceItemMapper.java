@@ -16,14 +16,14 @@ import java.util.List;
 public interface ServiceItemMapper extends BaseMapper<ServiceItem> {
 
     /**
-     * 查询 SV 开头4位流水号中的最大编码（含已逻辑删除记录，避免复用撞库）
+     * 查询指定前缀的已有项目编码列表（含已逻辑删除记录，Java 侧取纯数字最大值避免字典序截断）
      */
     @Select("""
-            SELECT MAX(item_code)
+            SELECT item_code
             FROM service_item
-            WHERE item_code LIKE 'SV____'
+            WHERE item_code LIKE CONCAT(#{prefix}, '%')
             """)
-    String selectMaxSeqCode();
+    List<String> selectCodesByPrefix(@Param("prefix") String prefix);
 
     /**
      * 按项目编码全表精确查重（含已逻辑删除记录）

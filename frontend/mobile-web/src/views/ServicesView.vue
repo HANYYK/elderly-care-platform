@@ -1,14 +1,18 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue';
-import { useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import {
   ServiceCategoryLabelMap,
+  type FamilyRelationVO,
   type ServiceCategorySummary,
   type ServiceItemVO,
 } from '@shared/index';
+import { listMyFamilyBindingsApi } from '@/api/familyBinding';
+import { listBookableEldersApi } from '@/api/order';
 import { listServiceCategoriesApi, listServiceItemsApi } from '@/api/service';
 import { useMobileAuthStore } from '@/stores/auth';
 
+const route = useRoute();
 const router = useRouter();
 const authStore = useMobileAuthStore();
 
@@ -29,14 +33,51 @@ const keyword = ref('');
 
 const detailVisible = ref(false);
 const activeItem = ref<ServiceItemVO | null>(null);
+const activeElderId = ref<number | undefined>(undefined);
 
 function categoryIcon(category: string): string {
   return CATEGORY_ICON_MAP[category] ?? 'apps-o';
 }
 
+async function resolveFamilyActiveElder() {
+  if (!authStore.isFamilyPort) return;
+  try {
+    const [elderRes, bindRes] = await Promise.all([
+      listBookableEldersApi(),
+      listMyFamilyBindingsApi().catch(() => ({ data: [] as FamilyRelationVO[] })),
+    ]);
+    const elders = elderRes.data.records;
+    if (elders.length === 0) return;
+    const queryId = Number(route.query.elderId);
+    if (queryId && elders.some((e) => e.id === queryId)) {
+      activeElderId.value = queryId;
+      return;
+    }
+    const savedId = Number(localStorage.getItem(`yilin_family_last_elder_${authStore.user?.id ?? 'anon'}`));
+    if (savedId && elders.some((e) => e.id === savedId)) {
+      activeElderId.value = savedId;
+      return;
+    }
+    const primary = (bindRes.data ?? []).find((b) => b.bindStatus === 'APPROVED' && b.isPrimary === 1);
+    if (primary && elders.some((e) => e.id === primary.elderId)) {
+      activeElderId.value = primary.elderId;
+      return;
+    }
+    activeElderId.value = elders[0].id;
+  } catch {
+    // 统一由拦截器提示
+  }
+}
+
 async function fetchCategories() {
-  const res = await listServiceCategoriesApi();
-  categories.value = res.data;
+  try {
+    const res = await listServiceCategoriesApi(
+      activeElderId.value ? { elderId: activeElderId.value } : undefined,
+    );
+    categories.value = res.data;
+  } catch {
+    // 统一由拦截器提示
+  }
 }
 
 async function fetchItems() {
@@ -45,8 +86,11 @@ async function fetchItems() {
     const res = await listServiceItemsApi({
       category: activeCategory.value || undefined,
       keyword: keyword.value.trim() || undefined,
+      elderId: activeElderId.value,
     });
     items.value = res.data;
+  } catch {
+    // 统一由拦截器提示
   } finally {
     loading.value = false;
   }
@@ -65,10 +109,19 @@ function openDetail(item: ServiceItemVO) {
 function handleBookService() {
   const itemId = activeItem.value?.id;
   detailVisible.value = false;
-  router.push(itemId ? { path: '/booking', query: { serviceItemId: String(itemId) } } : '/booking');
+  if (!itemId) {
+    router.push(activeElderId.value ? { path: '/booking', query: { elderId: String(activeElderId.value) } } : '/booking');
+    return;
+  }
+  const query: Record<string, string> = { serviceItemId: String(itemId) };
+  if (activeElderId.value) {
+    query.elderId = String(activeElderId.value);
+  }
+  router.push({ path: '/booking', query });
 }
 
 onMounted(async () => {
+  await resolveFamilyActiveElder();
   await Promise.all([fetchCategories(), fetchItems()]);
 });
 </script>

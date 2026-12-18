@@ -96,6 +96,9 @@ public class ServiceOrderService {
         if (elder == null) {
             throw new BusinessException(ResultCode.NOT_FOUND, "所选老人档案不存在");
         }
+        if (!Integer.valueOf(1).equals(elder.getStatus())) {
+            throw new BusinessException(ResultCode.BAD_REQUEST, "该老人档案已停用，无法预约服务");
+        }
         checkCreateElderPermission(elder, loginUser);
 
         ServiceItem item = serviceItemMapper.selectById(request.getServiceItemId());

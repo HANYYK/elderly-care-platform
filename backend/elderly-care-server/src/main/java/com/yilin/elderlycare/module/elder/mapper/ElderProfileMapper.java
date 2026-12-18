@@ -40,14 +40,14 @@ public interface ElderProfileMapper extends BaseMapper<ElderProfile> {
     int clearUserIdBeforeDelete(@Param("id") Long id);
 
     /**
-     * 查询指定前缀下的最大档案编号（包含已逻辑删除记录，避免复用撞库）
+     * 查询指定前缀的已有档案编号列表（包含已逻辑删除记录，Java 侧取纯数字最大值避免字典序截断）
      */
     @Select("""
-            SELECT MAX(elder_code)
+            SELECT elder_code
             FROM elder_profile
             WHERE elder_code LIKE CONCAT(#{prefix}, '%')
             """)
-    String selectMaxSeqCodeByPrefix(@Param("prefix") String prefix);
+    List<String> selectCodesByPrefix(@Param("prefix") String prefix);
 
     /**
      * 按档案编号精确查重（包含已逻辑删除记录，对齐数据库唯一约束）

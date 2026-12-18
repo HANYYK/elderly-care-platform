@@ -61,20 +61,22 @@ public class OperationLogService {
         long safePageSize = Math.min(100L, Math.max(1L, safeQuery.getPageSize()));
 
         LambdaQueryWrapper<SysOperationLog> wrapper = new LambdaQueryWrapper<>();
-        if (loginUser != null && SecurityScopeUtils.isAreaAdmin(loginUser)) {
-            List<Long> visibleCommunityIds = SecurityScopeUtils.visibleCommunityIds(loginUser);
-            if (visibleCommunityIds.isEmpty()) {
-                return new PageResult<>(0, safePageNum, safePageSize, Collections.emptyList());
-            }
-            Set<Long> scopedUserIds = resolveScopedUserIds(visibleCommunityIds);
-            if (loginUser.getUserId() != null) {
-                scopedUserIds.add(loginUser.getUserId());
-            }
-            if (scopedUserIds.isEmpty()) {
-                return new PageResult<>(0, safePageNum, safePageSize, Collections.emptyList());
-            }
-            wrapper.in(SysOperationLog::getUserId, scopedUserIds);
+        // 仅允许 AREA_ADMIN 查询所属绑定社区相关操作日志，非 AREA_ADMIN 或未传登录态一律返回空页兜底
+        if (loginUser == null || !SecurityScopeUtils.isAreaAdmin(loginUser)) {
+            return new PageResult<>(0, safePageNum, safePageSize, Collections.emptyList());
         }
+        List<Long> visibleCommunityIds = SecurityScopeUtils.visibleCommunityIds(loginUser);
+        if (visibleCommunityIds.isEmpty()) {
+            return new PageResult<>(0, safePageNum, safePageSize, Collections.emptyList());
+        }
+        Set<Long> scopedUserIds = resolveScopedUserIds(visibleCommunityIds);
+        if (loginUser.getUserId() != null) {
+            scopedUserIds.add(loginUser.getUserId());
+        }
+        if (scopedUserIds.isEmpty()) {
+            return new PageResult<>(0, safePageNum, safePageSize, Collections.emptyList());
+        }
+        wrapper.in(SysOperationLog::getUserId, scopedUserIds);
         if (StringUtils.hasText(safeQuery.getModule())) {
             wrapper.eq(SysOperationLog::getModule, safeQuery.getModule().trim());
         }

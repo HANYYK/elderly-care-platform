@@ -87,63 +87,13 @@ public class StaffRecommendService {
         if (order == null || staffId == null) {
             return BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
         }
-        ServiceStaff staff = serviceStaffMapper.selectById(staffId);
-        if (staff == null
-                || !"ACTIVE".equals(staff.getServiceStatus())
-                || !Objects.equals(staff.getCommunityId(), order.getCommunityId())) {
-            return BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
-        }
-        ServiceItem item = serviceItemMapper.selectById(order.getServiceItemId());
-        if (item == null) {
-            return BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
-        }
-        if (StringUtils.hasText(item.getRequiredSkillCode())) {
-            ServiceSkill requiredSkill = serviceSkillMapper.selectOne(
-                    new LambdaQueryWrapper<ServiceSkill>()
-                            .eq(ServiceSkill::getSkillCode, item.getRequiredSkillCode().trim())
-                            .eq(ServiceSkill::getStatus, 1)
-                            .last("LIMIT 1"));
-            if (requiredSkill == null) {
-                return BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
-            }
-            long relCount = staffSkillRelMapper.selectCount(
-                    new LambdaQueryWrapper<StaffSkillRel>()
-                            .eq(StaffSkillRel::getStaffId, staffId)
-                            .eq(StaffSkillRel::getSkillId, requiredSkill.getId()));
-            if (relCount <= 0) {
-                return BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+        // 直接复用候选人综合评分算法，保证推荐列表展示分与派单落库分完全一致
+        for (RecommendStaffVO candidate : computeCandidates(order)) {
+            if (Objects.equals(candidate.getStaffId(), staffId) && candidate.getRecommendScore() != null) {
+                return candidate.getRecommendScore().setScale(2, RoundingMode.HALF_UP);
             }
         }
-        StaffSchedule slotSched = staffScheduleMapper.selectOne(
-                new LambdaQueryWrapper<StaffSchedule>()
-                        .eq(StaffSchedule::getStaffId, staffId)
-                        .eq(StaffSchedule::getWorkDate, order.getAppointmentDate())
-                        .eq(StaffSchedule::getShiftSlot, order.getAppointmentSlot())
-                        .eq(StaffSchedule::getScheduleStatus, "AVAILABLE")
-                        .apply("booked_orders < max_orders")
-                        .last("LIMIT 1"));
-        if (slotSched == null) {
-            return BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
-        }
-        int todayCount = 0;
-        for (StaffSchedule sched : staffScheduleMapper.selectList(
-                new LambdaQueryWrapper<StaffSchedule>()
-                        .eq(StaffSchedule::getStaffId, staffId)
-                        .eq(StaffSchedule::getWorkDate, order.getAppointmentDate()))) {
-            todayCount += sched.getBookedOrders() != null ? sched.getBookedOrders() : 0;
-        }
-        BigDecimal avgRating = staff.getAvgRating() != null ? staff.getAvgRating() : new BigDecimal("5.00");
-        BigDecimal qualityScore = avgRating.divide(FIVE, 6, RoundingMode.HALF_UP)
-                .multiply(TEN)
-                .setScale(2, RoundingMode.HALF_UP);
-        BigDecimal loadScore = todayCount == 0 ? new BigDecimal("5.00")
-                : (todayCount == 1 ? new BigDecimal("3.00") : new BigDecimal("1.00"));
-        return WEIGHT_SKILL
-                .add(WEIGHT_COMMUNITY)
-                .add(WEIGHT_SCHEDULE)
-                .add(qualityScore)
-                .add(loadScore)
-                .setScale(2, RoundingMode.HALF_UP);
+        return BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
     }
 
     public List<RecommendStaffVO> computeCandidates(ServiceOrder order) {

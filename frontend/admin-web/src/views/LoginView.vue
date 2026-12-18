@@ -35,9 +35,18 @@ async function handleSubmit() {
     ElMessage.success('登录成功');
     const defaultTarget = resolveDefaultAdminRoute(authStore);
     const resolved = resolveSafeRedirect(route.query.redirect, defaultTarget);
-    // 防止上一管理员会话残留的 /platform 或 /system 重定向链接让非区域管理员账号误撞拦截
-    const isAdminOnlyTarget = resolved.startsWith('/platform') || resolved.startsWith('/system');
-    const finalTarget = isAdminOnlyTarget && !authStore.isAreaAdmin ? defaultTarget : resolved;
+    // 基于路由元数据逐级核验 adminOnly 与 permission，避免误拦调度员合法页或误放行无权页
+    const targetRoute = router.resolve(resolved);
+    const blockedNames = new Set(['NotFound', 'Forbidden', 'Login', 'Register']);
+    const canAccessTarget =
+      targetRoute.matched.length > 0 &&
+      !blockedNames.has(String(targetRoute.name ?? '')) &&
+      targetRoute.matched.every((r) => {
+        if (r.meta?.adminOnly && !authStore.isAreaAdmin) return false;
+        if (r.meta?.permission && !authStore.hasPermission(String(r.meta.permission))) return false;
+        return true;
+      });
+    const finalTarget = canAccessTarget ? resolved : defaultTarget;
     await router.replace(finalTarget);
   } catch (err) {
     const msg = err instanceof Error ? err.message : '登录失败，请检查账号和密码';

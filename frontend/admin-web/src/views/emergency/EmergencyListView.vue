@@ -8,6 +8,7 @@ import FilterCard from '@/components/FilterCard.vue';
 import DataTableCard from '@/components/DataTableCard.vue';
 import StatusDot from '@/components/StatusDot.vue';
 import {
+  EmergencyFilterStatusLabelMap,
   EmergencySeverityLabelMap,
   EmergencySeverityToneMap,
   EmergencyStatusLabelMap,
@@ -99,6 +100,8 @@ async function fetchEmergencies() {
     });
     tableData.value = res.data.records;
     total.value = res.data.total;
+  } catch {
+    // 统一由拦截器提示
   } finally {
     loading.value = false;
   }
@@ -249,7 +252,7 @@ onMounted(() => {
         @change="handleSearch"
       >
         <el-option
-          v-for="(label, code) in EmergencyStatusLabelMap"
+          v-for="(label, code) in EmergencyFilterStatusLabelMap"
           :key="code"
           :label="label"
           :value="code"

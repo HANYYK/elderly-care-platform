@@ -51,6 +51,14 @@ function getMonday(baseDate: Date): Date {
   return copy;
 }
 
+function disabledPastDate(date: Date): boolean {
+  return formatDate(date) < todayStr;
+}
+
+function clampToToday(dateStr: string): string {
+  return dateStr < todayStr ? todayStr : dateStr;
+}
+
 const todayStr = formatDate(new Date());
 const currentMonday = ref<Date>(getMonday(new Date()));
 
@@ -64,6 +72,7 @@ const weekDays = computed(() => {
       shortDate: fullDate.slice(5),
       weekday: WEEKDAY_NAMES[index],
       isToday: fullDate === todayStr,
+      isPast: fullDate < todayStr,
     };
   });
 });
@@ -78,6 +87,7 @@ const submitting = ref(false);
 const batchSubmitting = ref(false);
 const scheduleList = ref<StaffScheduleVO[]>([]);
 const staffOptions = ref<StaffVO[]>([]);
+const activeStaffOptions = ref<StaffVO[]>([]);
 const communityList = ref<CommunityInfo[]>([]);
 
 const query = reactive({
@@ -149,13 +159,38 @@ const batchRules: FormRules = {
   shiftSlots: [{ type: 'array', required: true, min: 1, message: '请至少选择一个班次', trigger: 'change' }],
 };
 
+async function loadActiveStaffOptions() {
+  try {
+    const res = await pageStaffApi({
+      pageNum: 1,
+      pageSize: 100,
+      serviceStatus: 'ACTIVE',
+      communityId: isAreaAdmin.value ? query.communityId : undefined,
+    });
+    activeStaffOptions.value = res.data.records;
+  } catch {
+    // 统一由拦截器提示
+  }
+}
+
 async function loadFilterOptions() {
-  const [staffRes, commRes] = await Promise.all([
-    pageStaffApi({ pageNum: 1, pageSize: 100 }),
-    listCommunitiesApi(),
-  ]);
-  staffOptions.value = staffRes.data.records;
-  communityList.value = commRes.data;
+  try {
+    const [staffRes, activeRes, commRes] = await Promise.all([
+      pageStaffApi({ pageNum: 1, pageSize: 100 }),
+      pageStaffApi({
+        pageNum: 1,
+        pageSize: 100,
+        serviceStatus: 'ACTIVE',
+        communityId: isAreaAdmin.value ? query.communityId : undefined,
+      }),
+      listCommunitiesApi(),
+    ]);
+    staffOptions.value = staffRes.data.records;
+    activeStaffOptions.value = activeRes.data.records;
+    communityList.value = commRes.data;
+  } catch {
+    // 统一由拦截器提示
+  }
 }
 
 async function fetchSchedules() {
@@ -191,16 +226,26 @@ function goThisWeek() {
   fetchSchedules();
 }
 
+function handleCommunityChange() {
+  loadActiveStaffOptions();
+  fetchSchedules();
+}
+
 function handleReset() {
   query.staffId = undefined;
   query.scheduleStatus = '';
   query.communityId = undefined;
+  loadActiveStaffOptions();
   fetchSchedules();
 }
 
 function openCreateDialog(presetDate?: string, presetSlot?: ShiftSlot) {
-  createForm.staffId = query.staffId ?? staffOptions.value[0]?.id;
-  createForm.workDate = presetDate || weekDays.value[0].date;
+  const selectedActive =
+    query.staffId && activeStaffOptions.value.some((s) => s.id === query.staffId)
+      ? query.staffId
+      : activeStaffOptions.value[0]?.id;
+  createForm.staffId = selectedActive;
+  createForm.workDate = clampToToday(presetDate || weekDays.value[0].date);
   createForm.shiftSlot = presetSlot || 'MORNING';
   createForm.maxOrders = 2;
   createDialogVisible.value = true;
@@ -276,10 +321,15 @@ async function handleDeleteSchedule() {
 }
 
 function openBatchDialog() {
-  batchForm.staffIds = query.staffId
-    ? [query.staffId]
-    : staffOptions.value.slice(0, 2).map((s) => s.id);
-  batchForm.dateRange = [weekDays.value[0].date, weekDays.value[6].date];
+  const defaultStaffIds =
+    query.staffId && activeStaffOptions.value.some((s) => s.id === query.staffId)
+      ? [query.staffId]
+      : activeStaffOptions.value.slice(0, 2).map((s) => s.id);
+  const start = clampToToday(weekDays.value[0].date);
+  const rawEnd = weekDays.value[6].date;
+  const end = rawEnd < start ? start : rawEnd;
+  batchForm.staffIds = defaultStaffIds;
+  batchForm.dateRange = [start, end];
   batchForm.shiftSlots = ['MORNING', 'AFTERNOON'];
   batchForm.maxOrders = 2;
   batchDialogVisible.value = true;
@@ -377,7 +427,7 @@ onMounted(async () => {
           placeholder="所属社区"
           clearable
           style="width: 150px"
-          @change="fetchSchedules"
+          @change="handleCommunityChange"
         >
           <el-option
             v-for="item in communityList"
@@ -439,7 +489,7 @@ onMounted(async () => {
               >
                 <div class="cell-header">
                   <button
-                    v-if="canWrite"
+                    v-if="canWrite && !day.isPast"
                     type="button"
                     class="cell-add-btn"
                     :title="`在 ${day.date} ${slot.title} 新增排班`"
@@ -479,9 +529,9 @@ onMounted(async () => {
     <el-dialog v-model="createDialogVisible" title="新增单条排班" width="460px" destroy-on-close>
       <el-form ref="createFormRef" :model="createForm" :rules="createRules" label-width="96px">
         <el-form-item label="服务人员" prop="staffId">
-          <el-select v-model="createForm.staffId" filterable placeholder="请选择服务人员" style="width: 100%">
+          <el-select v-model="createForm.staffId" filterable placeholder="请选择在岗服务人员" style="width: 100%">
             <el-option
-              v-for="st in staffOptions"
+              v-for="st in activeStaffOptions"
               :key="st.id"
               :label="`${st.staffName} (${st.staffCode} · ${st.communityName})`"
               :value="st.id"
@@ -493,6 +543,7 @@ onMounted(async () => {
             v-model="createForm.workDate"
             type="date"
             value-format="YYYY-MM-DD"
+            :disabled-date="disabledPastDate"
             placeholder="请选择排班日期"
             style="width: 100%"
           />
@@ -587,11 +638,11 @@ onMounted(async () => {
             v-model="batchForm.staffIds"
             multiple
             filterable
-            placeholder="请选择需要排班的服务人员"
+            placeholder="请选择需要排班的在岗服务人员"
             style="width: 100%"
           >
             <el-option
-              v-for="st in staffOptions"
+              v-for="st in activeStaffOptions"
               :key="st.id"
               :label="`${st.staffName} (${st.communityName})`"
               :value="st.id"
@@ -603,6 +654,7 @@ onMounted(async () => {
             v-model="batchForm.dateRange"
             type="daterange"
             value-format="YYYY-MM-DD"
+            :disabled-date="disabledPastDate"
             range-separator="至"
             start-placeholder="开始日期"
             end-placeholder="结束日期"

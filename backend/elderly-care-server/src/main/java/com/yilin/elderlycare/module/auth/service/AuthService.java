@@ -1,6 +1,7 @@
 package com.yilin.elderlycare.module.auth.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.yilin.elderlycare.common.api.ResultCode;
 import com.yilin.elderlycare.common.constant.RoleCode;
 import com.yilin.elderlycare.common.exception.BusinessException;
@@ -11,6 +12,10 @@ import com.yilin.elderlycare.module.auth.dto.RegisterAreaAdminRequest;
 import com.yilin.elderlycare.module.auth.dto.RegisterAreaAdminResponse;
 import com.yilin.elderlycare.module.auth.dto.UpdateProfileRequest;
 import com.yilin.elderlycare.module.auth.dto.UserProfileResponse;
+import com.yilin.elderlycare.module.elder.entity.ElderProfile;
+import com.yilin.elderlycare.module.elder.mapper.ElderProfileMapper;
+import com.yilin.elderlycare.module.staff.entity.ServiceStaff;
+import com.yilin.elderlycare.module.staff.mapper.ServiceStaffMapper;
 import com.yilin.elderlycare.module.system.entity.CommunityInfo;
 import com.yilin.elderlycare.module.system.entity.SysRole;
 import com.yilin.elderlycare.module.system.entity.SysUser;
@@ -72,6 +77,8 @@ public class AuthService {
     private final LoginRateLimiter loginRateLimiter;
     private final RegisterRateLimiter registerRateLimiter;
     private final CaptchaService captchaService;
+    private final ServiceStaffMapper serviceStaffMapper;
+    private final ElderProfileMapper elderProfileMapper;
 
     @Transactional(rollbackFor = Exception.class)
     public RegisterAreaAdminResponse registerAreaAdmin(RegisterAreaAdminRequest request, String clientIp) {
@@ -248,6 +255,7 @@ public class AuthService {
         SecurityContextHolder.clearContext();
     }
 
+    @Transactional(rollbackFor = Exception.class)
     public UserProfileResponse updateProfile(LoginUser loginUser, UpdateProfileRequest request) {
         if (loginUser == null) {
             throw new BusinessException(ResultCode.UNAUTHORIZED);
@@ -257,12 +265,28 @@ public class AuthService {
             throw new BusinessException(ResultCode.UNAUTHORIZED);
         }
 
+        String realName = request.getRealName().trim();
+        String phone = request.getPhone().trim();
+        LocalDateTime now = LocalDateTime.now();
+
         // 仅允许自助更新真实姓名和联系电话，忽略其他越权字段
         SysUser update = new SysUser();
         update.setId(user.getId());
-        update.setRealName(request.getRealName().trim());
-        update.setPhone(request.getPhone().trim());
+        update.setRealName(realName);
+        update.setPhone(phone);
         sysUserMapper.updateById(update);
+
+        // 同事务同步关联的 service_staff 与 elder_profile 姓名和手机号，保持两端展示一致
+        serviceStaffMapper.update(null, new LambdaUpdateWrapper<ServiceStaff>()
+                .eq(ServiceStaff::getUserId, user.getId())
+                .set(ServiceStaff::getStaffName, realName)
+                .set(ServiceStaff::getPhone, phone)
+                .set(ServiceStaff::getUpdateTime, now));
+        elderProfileMapper.update(null, new LambdaUpdateWrapper<ElderProfile>()
+                .eq(ElderProfile::getUserId, user.getId())
+                .set(ElderProfile::getName, realName)
+                .set(ElderProfile::getPhone, phone)
+                .set(ElderProfile::getUpdateTime, now));
 
         return getCurrentUserProfile();
     }

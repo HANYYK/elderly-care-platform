@@ -211,8 +211,12 @@ onMounted(initData);
         </div>
       </div>
 
-      <div v-if="communityContact" class="contact-box">
-        社区值班联系人：<strong>{{ communityContact.contactName }}</strong>（{{ communityContact.contactPhone }}）
+      <div
+        v-if="communityContact && (communityContact.contactName || communityContact.contactPhone)"
+        class="contact-box"
+      >
+        社区值班联系人：<strong>{{ communityContact.contactName || '社区工作人员' }}</strong
+        ><template v-if="communityContact.contactPhone">（{{ communityContact.contactPhone }}）</template>
       </div>
 
       <div class="receipt-actions">

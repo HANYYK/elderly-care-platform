@@ -162,9 +162,9 @@ function Resolve-JavaHome {
     $javaCmd = Get-Command java.exe -ErrorAction SilentlyContinue
     if ($javaCmd) {
         # <JAVA_HOME>\bin\java.exe -> 上两级
-        $binDir = Split-Path -Parent $javaCmd.Source
-        $home   = Split-Path -Parent $binDir
-        if (Test-Path -LiteralPath (Join-Path $home 'bin\java.exe')) { return $home }
+        $binDir      = Split-Path -Parent $javaCmd.Source
+        $javaHomeDir = Split-Path -Parent $binDir
+        if (Test-Path -LiteralPath (Join-Path $javaHomeDir 'bin\java.exe')) { return $javaHomeDir }
     }
     foreach ($base in @('C:\Program Files\Eclipse Adoptium', 'C:\Program Files\Java', 'D:\dev-tools')) {
         if (-not (Test-Path -LiteralPath $base)) { continue }

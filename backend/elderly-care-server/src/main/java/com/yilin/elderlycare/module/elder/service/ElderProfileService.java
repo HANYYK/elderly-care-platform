@@ -1,6 +1,7 @@
 package com.yilin.elderlycare.module.elder.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.yilin.elderlycare.common.api.PageResult;
 import com.yilin.elderlycare.common.api.ResultCode;
@@ -32,6 +33,7 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.io.OutputStreamWriter;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
@@ -235,9 +237,12 @@ public class ElderProfileService {
         entity.setEmergencyContactPhone(trimOrNull(request.getEmergencyContactPhone()));
         entity.setStatus(request.getStatus() != null ? request.getStatus() : 1);
 
+        String elderPrefix = String.format("SQ%03d", targetCommunityId);
+        int baseSeq = manualCode ? 0 : resolveNextElderSeq(elderPrefix);
         int maxTries = manualCode ? 1 : MAX_CODE_RETRIES;
         for (int attempt = 1; attempt <= maxTries; attempt++) {
-            entity.setElderCode(manualCode ? elderCode : generateElderCode(targetCommunityId));
+            // 同事务 REPEATABLE READ 下重试不能依赖重查旧快照，直接递增值避开并发冲突
+            entity.setElderCode(manualCode ? elderCode : elderPrefix + String.format("%04d", baseSeq + attempt - 1));
             try {
                 elderProfileMapper.insert(entity);
                 return entity.getId();
@@ -258,37 +263,65 @@ public class ElderProfileService {
         validateEnumAndIdCard(request.getLivingStatus(), request.getCareLevel(), request.getIdCardMasked());
 
         Long nextCommunityId = existing.getCommunityId();
+        boolean communityChanged = false;
         if (request.getCommunityId() != null && !Objects.equals(request.getCommunityId(), existing.getCommunityId())) {
             if (!isAreaAdmin(loginUser)) {
                 throw new BusinessException(ResultCode.FORBIDDEN, "无权操作其他社区数据");
             }
             validateCommunityExists(request.getCommunityId());
             SecurityScopeUtils.assertCommunityAllowed(loginUser, request.getCommunityId());
+            if (elderProfileMapper.countActiveOrdersByElderId(id) > 0) {
+                throw new BusinessException(ResultCode.CONFLICT, "该老人存在进行中的服务订单，暂不允许跨社区迁移");
+            }
             nextCommunityId = request.getCommunityId();
+            communityChanged = true;
         }
-        validateUserBinding(request.getUserId(), nextCommunityId);
 
-        existing.setUserId(request.getUserId());
-        existing.setCommunityId(nextCommunityId);
-        existing.setName(request.getName().trim());
-        existing.setGender(request.getGender());
-        existing.setBirthDate(request.getBirthDate());
-        existing.setIdCardMasked(trimOrNull(request.getIdCardMasked()));
-        existing.setPhone(trimOrNull(request.getPhone()));
-        existing.setAddress(request.getAddress().trim());
-        existing.setLivingStatus(request.getLivingStatus().trim());
-        existing.setCareLevel(request.getCareLevel().trim());
-        existing.setHealthTags(trimOrNull(request.getHealthTags()));
-        existing.setEmergencyContactName(trimOrNull(request.getEmergencyContactName()));
-        existing.setEmergencyContactPhone(trimOrNull(request.getEmergencyContactPhone()));
-        if (request.getStatus() != null) {
-            existing.setStatus(request.getStatus());
+        // 编辑表单未传 userId 时保留原绑定，避免误解绑
+        Long targetUserId = request.getUserId() != null ? request.getUserId() : existing.getUserId();
+        boolean userChanged = !Objects.equals(targetUserId, existing.getUserId());
+        if (targetUserId != null) {
+            if (communityChanged && !userChanged) {
+                validateElderUserRole(targetUserId);
+            } else {
+                validateUserBinding(targetUserId, nextCommunityId);
+            }
         }
+
+        LambdaUpdateWrapper<ElderProfile> updateWrapper = new LambdaUpdateWrapper<ElderProfile>()
+                .eq(ElderProfile::getId, id)
+                .set(ElderProfile::getUserId, targetUserId)
+                .set(ElderProfile::getCommunityId, nextCommunityId)
+                .set(ElderProfile::getName, request.getName().trim())
+                .set(ElderProfile::getGender, request.getGender())
+                .set(ElderProfile::getBirthDate, request.getBirthDate())
+                .set(ElderProfile::getIdCardMasked, trimOrNull(request.getIdCardMasked()))
+                .set(ElderProfile::getPhone, trimOrNull(request.getPhone()))
+                .set(ElderProfile::getAddress, request.getAddress().trim())
+                .set(ElderProfile::getLivingStatus, request.getLivingStatus().trim())
+                .set(ElderProfile::getCareLevel, request.getCareLevel().trim())
+                .set(ElderProfile::getHealthTags, trimOrNull(request.getHealthTags()))
+                .set(ElderProfile::getEmergencyContactName, trimOrNull(request.getEmergencyContactName()))
+                .set(ElderProfile::getEmergencyContactPhone, trimOrNull(request.getEmergencyContactPhone()))
+                .set(request.getStatus() != null, ElderProfile::getStatus, request.getStatus())
+                .set(ElderProfile::getUpdateTime, LocalDateTime.now());
 
         try {
-            elderProfileMapper.updateById(existing);
+            elderProfileMapper.update(null, updateWrapper);
         } catch (DuplicateKeyException ex) {
             throw translateDuplicateException(ex);
+        }
+
+        if (communityChanged && targetUserId != null) {
+            SysUser boundUser = sysUserMapper.selectById(targetUserId);
+            if (boundUser != null) {
+                int nextVersion = (boundUser.getTokenVersion() != null ? boundUser.getTokenVersion() : 0) + 1;
+                sysUserMapper.update(null, new LambdaUpdateWrapper<SysUser>()
+                        .eq(SysUser::getId, targetUserId)
+                        .set(SysUser::getCommunityId, nextCommunityId)
+                        .set(SysUser::getTokenVersion, nextVersion)
+                        .set(SysUser::getUpdateTime, LocalDateTime.now()));
+            }
         }
     }
 
@@ -353,17 +386,22 @@ public class ElderProfileService {
         if (userId == null) {
             return;
         }
+        SysUser user = validateElderUserRole(userId);
+        if (!Objects.equals(user.getCommunityId(), targetCommunityId)) {
+            throw new BusinessException(ResultCode.BAD_REQUEST, "关联登录账号所属社区与老人档案不一致");
+        }
+    }
+
+    private SysUser validateElderUserRole(Long userId) {
         SysUser user = sysUserMapper.selectById(userId);
         if (user == null) {
             throw new BusinessException(ResultCode.BAD_REQUEST, "关联登录账号不存在");
-        }
-        if (!Objects.equals(user.getCommunityId(), targetCommunityId)) {
-            throw new BusinessException(ResultCode.BAD_REQUEST, "关联登录账号所属社区与老人档案不一致");
         }
         List<String> roles = sysUserMapper.selectRoleCodesByUserId(userId);
         if (!roles.contains(RoleCode.ELDER)) {
             throw new BusinessException(ResultCode.BAD_REQUEST, "老人档案仅允许关联 ELDER 角色账号");
         }
+        return user;
     }
 
     private void validateCommunityExists(Long communityId) {
@@ -387,18 +425,22 @@ public class ElderProfileService {
         }
     }
 
-    private String generateElderCode(Long communityId) {
-        String prefix = String.format("SQ%03d", communityId);
-        String maxCode = elderProfileMapper.selectMaxSeqCodeByPrefix(prefix);
-        int nextSeq = 1;
-        if (StringUtils.hasText(maxCode) && maxCode.length() > prefix.length()) {
-            try {
-                nextSeq = Integer.parseInt(maxCode.substring(prefix.length())) + 1;
-            } catch (NumberFormatException ignored) {
-                nextSeq = 1;
+    private int resolveNextElderSeq(String prefix) {
+        List<String> existingCodes = elderProfileMapper.selectCodesByPrefix(prefix);
+        int maxSeq = 0;
+        for (String code : existingCodes) {
+            if (code != null && code.length() > prefix.length()) {
+                try {
+                    int seq = Integer.parseInt(code.substring(prefix.length()));
+                    if (seq > maxSeq) {
+                        maxSeq = seq;
+                    }
+                } catch (NumberFormatException ignored) {
+                    // 忽略含非数字后缀的手工编号，防止字典序最大值破坏自动流水生成
+                }
             }
         }
-        return prefix + String.format("%04d", nextSeq);
+        return maxSeq + 1;
     }
 
     private BusinessException translateDuplicateException(DuplicateKeyException ex) {

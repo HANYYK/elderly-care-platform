@@ -150,6 +150,7 @@ async function handleSubmitProfile() {
       phone: profileForm.phone.trim(),
     });
     await authStore.fetchCurrentUser();
+    await loadProfile();
     profilePopupOpen.value = false;
     showSuccessToast('个人资料已更新');
   } catch {

@@ -182,6 +182,9 @@ public class StaffScheduleService {
         if (booked >= maxOrders && "AVAILABLE".equals(nextStatus)) {
             throw new BusinessException(ResultCode.BAD_REQUEST, "当前班次已约满，状态不能设为可预约");
         }
+        if (booked < maxOrders && "FULL".equals(nextStatus)) {
+            throw new BusinessException(ResultCode.BAD_REQUEST, "当前班次尚未约满，不能手动设为已约满");
+        }
 
         // 严格只更新 maxOrders 与 scheduleStatus，绝不修改 bookedOrders
         existing.setMaxOrders(maxOrders);

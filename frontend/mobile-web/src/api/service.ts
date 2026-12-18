@@ -14,10 +14,10 @@ export function listCommunitiesApi() {
   return http.get<CommunityInfo[]>('/system/communities');
 }
 
-export function listServiceCategoriesApi() {
-  return http.get<ServiceCategorySummary[]>('/service-items/categories');
+export function listServiceCategoriesApi(params?: { elderId?: number }) {
+  return http.get<ServiceCategorySummary[]>('/service-items/categories', { params });
 }
 
-export function listServiceItemsApi(params?: { category?: string; keyword?: string }) {
+export function listServiceItemsApi(params?: { category?: string; keyword?: string; elderId?: number }) {
   return http.get<ServiceItemVO[]>('/service-items', { params });
 }

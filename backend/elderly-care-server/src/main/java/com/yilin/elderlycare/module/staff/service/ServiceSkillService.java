@@ -1,9 +1,11 @@
 package com.yilin.elderlycare.module.staff.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.yilin.elderlycare.common.api.ResultCode;
 import com.yilin.elderlycare.common.constant.RoleCode;
 import com.yilin.elderlycare.common.exception.BusinessException;
+import com.yilin.elderlycare.common.security.SecurityScopeUtils;
 import com.yilin.elderlycare.module.staff.dto.ServiceSkillCreateRequest;
 import com.yilin.elderlycare.module.staff.dto.ServiceSkillUpdateRequest;
 import com.yilin.elderlycare.module.staff.dto.ServiceSkillVO;
@@ -16,6 +18,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Locale;
 
@@ -51,7 +54,8 @@ public class ServiceSkillService {
     }
 
     @Transactional(rollbackFor = Exception.class)
-    public Long createSkill(ServiceSkillCreateRequest request) {
+    public Long createSkill(ServiceSkillCreateRequest request, LoginUser loginUser) {
+        assertCanManageSkills(loginUser);
         String code = request.getSkillCode().trim().toUpperCase(Locale.ROOT);
         if (serviceSkillMapper.countAllBySkillCode(code) > 0) {
             throw new BusinessException(ResultCode.CONFLICT, "技能编码已存在");
@@ -72,12 +76,14 @@ public class ServiceSkillService {
     }
 
     @Transactional(rollbackFor = Exception.class)
-    public void updateSkill(Long id, ServiceSkillUpdateRequest request) {
+    public void updateSkill(Long id, ServiceSkillUpdateRequest request, LoginUser loginUser) {
+        assertCanManageSkills(loginUser);
         ServiceSkill existing = serviceSkillMapper.selectById(id);
         if (existing == null) {
             throw new BusinessException(ResultCode.NOT_FOUND, "技能标签不存在");
         }
 
+        String targetCode = existing.getSkillCode();
         if (StringUtils.hasText(request.getSkillCode())) {
             String nextCode = request.getSkillCode().trim().toUpperCase(Locale.ROOT);
             if (!nextCode.equals(existing.getSkillCode())) {
@@ -87,28 +93,34 @@ public class ServiceSkillService {
                 if (serviceSkillMapper.countAllBySkillCodeExcludeId(nextCode, id) > 0) {
                     throw new BusinessException(ResultCode.CONFLICT, "技能编码已存在");
                 }
-                existing.setSkillCode(nextCode);
+                targetCode = nextCode;
             }
         }
 
         if (Integer.valueOf(0).equals(request.getStatus())
-                && serviceSkillMapper.countServiceItemRefsBySkillCode(existing.getSkillCode()) > 0) {
+                && serviceSkillMapper.countServiceItemRefsBySkillCode(targetCode) > 0) {
             throw new BusinessException(ResultCode.CONFLICT, "该技能已被服务项目引用，无法停用");
         }
 
-        existing.setSkillName(request.getSkillName().trim());
-        existing.setDescription(StringUtils.hasText(request.getDescription()) ? request.getDescription().trim() : null);
-        existing.setStatus(request.getStatus());
+        String desc = StringUtils.hasText(request.getDescription()) ? request.getDescription().trim() : null;
+        LambdaUpdateWrapper<ServiceSkill> updateWrapper = new LambdaUpdateWrapper<ServiceSkill>()
+                .eq(ServiceSkill::getId, id)
+                .set(ServiceSkill::getSkillCode, targetCode)
+                .set(ServiceSkill::getSkillName, request.getSkillName().trim())
+                .set(ServiceSkill::getDescription, desc)
+                .set(request.getStatus() != null, ServiceSkill::getStatus, request.getStatus())
+                .set(ServiceSkill::getUpdateTime, LocalDateTime.now());
 
         try {
-            serviceSkillMapper.updateById(existing);
+            serviceSkillMapper.update(null, updateWrapper);
         } catch (DuplicateKeyException ex) {
             throw new BusinessException(ResultCode.CONFLICT, "技能编码已存在");
         }
     }
 
     @Transactional(rollbackFor = Exception.class)
-    public void deleteSkill(Long id) {
+    public void deleteSkill(Long id, LoginUser loginUser) {
+        assertCanManageSkills(loginUser);
         ServiceSkill existing = serviceSkillMapper.selectById(id);
         if (existing == null) {
             throw new BusinessException(ResultCode.NOT_FOUND, "技能标签不存在");
@@ -119,6 +131,12 @@ public class ServiceSkillService {
             throw new BusinessException(ResultCode.CONFLICT, "该技能已被引用，无法删除");
         }
         serviceSkillMapper.deleteById(id);
+    }
+
+    private void assertCanManageSkills(LoginUser loginUser) {
+        if (!SecurityScopeUtils.isBuiltinAdmin(loginUser)) {
+            throw new BusinessException(ResultCode.FORBIDDEN, "仅内置管理员可维护全局技能字典");
+        }
     }
 
     private boolean hasSkillManageViewPermission(LoginUser loginUser) {

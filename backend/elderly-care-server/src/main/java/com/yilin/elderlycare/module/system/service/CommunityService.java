@@ -2,8 +2,11 @@ package com.yilin.elderlycare.module.system.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.yilin.elderlycare.common.api.ResultCode;
+import com.yilin.elderlycare.common.constant.RoleCode;
 import com.yilin.elderlycare.common.exception.BusinessException;
 import com.yilin.elderlycare.common.security.SecurityScopeUtils;
+import com.yilin.elderlycare.module.elder.entity.ElderProfile;
+import com.yilin.elderlycare.module.elder.mapper.ElderProfileMapper;
 import com.yilin.elderlycare.module.system.dto.CommunityCreateRequest;
 import com.yilin.elderlycare.module.system.dto.CommunityVO;
 import com.yilin.elderlycare.module.system.entity.CommunityInfo;
@@ -18,10 +21,13 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
  * 社区管理服务：支持按角色范围查询启用社区及区域管理员自主新增并绑定社区
@@ -32,10 +38,12 @@ public class CommunityService {
 
     private final CommunityInfoMapper communityInfoMapper;
     private final SysUserCommunityMapper sysUserCommunityMapper;
+    private final ElderProfileMapper elderProfileMapper;
 
     public List<CommunityVO> listEnabledCommunities(LoginUser loginUser) {
         boolean isAreaAdmin = SecurityScopeUtils.isAreaAdmin(loginUser);
-        boolean isManager = isAreaAdmin || SecurityScopeUtils.isDispatcher(loginUser);
+        boolean isDispatcher = SecurityScopeUtils.isDispatcher(loginUser);
+        boolean isManager = isAreaAdmin || isDispatcher;
         Long userCommunityId = loginUser != null ? loginUser.getCommunityId() : null;
 
         LambdaQueryWrapper<CommunityInfo> wrapper = new LambdaQueryWrapper<CommunityInfo>()
@@ -47,11 +55,37 @@ public class CommunityService {
                 return Collections.emptyList();
             }
             wrapper.in(CommunityInfo::getId, boundIds);
+        } else if (isDispatcher) {
+            // DISPATCHER 仅可见自己所属社区，隔离跨社区名称与值班联系人
+            if (userCommunityId == null) {
+                return Collections.emptyList();
+            }
+            wrapper.eq(CommunityInfo::getId, userCommunityId);
+        }
+
+        // 家属用户需能看到已审核绑定老人所属社区的值班联系人（支持跨社区应急求助回执）
+        Set<Long> boundElderCommunityIds = new HashSet<>();
+        if (loginUser != null && SecurityScopeUtils.hasRole(loginUser, RoleCode.FAMILY)
+                && loginUser.getUserId() != null) {
+            List<Long> elderIds = elderProfileMapper.selectApprovedElderIdsByFamilyUserId(loginUser.getUserId());
+            if (!elderIds.isEmpty()) {
+                boundElderCommunityIds.addAll(
+                        elderProfileMapper.selectList(
+                                        new LambdaQueryWrapper<ElderProfile>()
+                                                .select(ElderProfile::getCommunityId)
+                                                .in(ElderProfile::getId, elderIds))
+                                .stream()
+                                .map(ElderProfile::getCommunityId)
+                                .filter(Objects::nonNull)
+                                .collect(Collectors.toSet()));
+            }
         }
 
         return communityInfoMapper.selectList(wrapper)
                 .stream()
-                .map(c -> toVO(c, isManager || (userCommunityId != null && Objects.equals(c.getId(), userCommunityId))))
+                .map(c -> toVO(c, isManager
+                        || (userCommunityId != null && Objects.equals(c.getId(), userCommunityId))
+                        || boundElderCommunityIds.contains(c.getId())))
                 .toList();
     }
 

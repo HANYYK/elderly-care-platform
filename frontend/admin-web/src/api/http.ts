@@ -78,7 +78,7 @@ service.interceptors.response.use(
       }
     }
 
-    if (status === 401 && reqUrl.includes('/auth/login')) {
+    if (status === 401 && (reqUrl.includes('/auth/login') || reqUrl.includes('/auth/logout'))) {
       return Promise.reject(new Error(message));
     }
 

@@ -12,10 +12,13 @@ import com.yilin.elderlycare.module.system.dto.RoleVO;
 import com.yilin.elderlycare.module.system.entity.SysPermission;
 import com.yilin.elderlycare.module.system.entity.SysRole;
 import com.yilin.elderlycare.module.system.entity.SysRolePermission;
+import com.yilin.elderlycare.module.system.entity.SysUser;
 import com.yilin.elderlycare.module.system.entity.SysUserRole;
 import com.yilin.elderlycare.module.system.mapper.SysPermissionMapper;
 import com.yilin.elderlycare.module.system.mapper.SysRoleMapper;
 import com.yilin.elderlycare.module.system.mapper.SysRolePermissionMapper;
+import com.yilin.elderlycare.module.system.mapper.SysUserCommunityMapper;
+import com.yilin.elderlycare.module.system.mapper.SysUserMapper;
 import com.yilin.elderlycare.module.system.mapper.SysUserRoleMapper;
 import com.yilin.elderlycare.security.LoginUser;
 import lombok.RequiredArgsConstructor;
@@ -53,8 +56,14 @@ public class SysRoleService {
     private final SysPermissionMapper sysPermissionMapper;
     private final SysRolePermissionMapper sysRolePermissionMapper;
     private final SysUserRoleMapper sysUserRoleMapper;
+    private final SysUserMapper sysUserMapper;
+    private final SysUserCommunityMapper sysUserCommunityMapper;
 
     public List<RoleVO> listRoles() {
+        return listRoles(extractCurrentLoginUser());
+    }
+
+    public List<RoleVO> listRoles(LoginUser loginUser) {
         List<SysRole> roles = sysRoleMapper.selectList(
                 new LambdaQueryWrapper<SysRole>().orderByAsc(SysRole::getId));
         if (roles.isEmpty()) {
@@ -66,11 +75,42 @@ public class SysRoleService {
                         SysRolePermission::getRoleId,
                         Collectors.mapping(SysRolePermission::getPermissionId, Collectors.toList())));
         Map<Long, Long> roleUserCountMap = new HashMap<>();
-        for (Map<String, Object> row : sysUserRoleMapper.countUsersByRole()) {
-            Object roleIdObj = row.get("roleId");
-            Object countObj = row.get("userCount");
-            if (roleIdObj instanceof Number rId && countObj instanceof Number cnt) {
-                roleUserCountMap.put(rId.longValue(), cnt.longValue());
+        if (loginUser == null) {
+            for (Map<String, Object> row : sysUserRoleMapper.countUsersByRole()) {
+                Object roleIdObj = row.get("roleId");
+                Object countObj = row.get("userCount");
+                if (roleIdObj instanceof Number rId && countObj instanceof Number cnt) {
+                    roleUserCountMap.put(rId.longValue(), cnt.longValue());
+                }
+            }
+        } else {
+            // 按当前操作者可见社区隔离角色统计人数，防止暴露其他租户用户规模
+            List<Long> visibleIds = SecurityScopeUtils.visibleCommunityIds(loginUser);
+            if (!visibleIds.isEmpty()) {
+                LambdaQueryWrapper<SysUser> userWrapper = new LambdaQueryWrapper<SysUser>()
+                        .select(SysUser::getId);
+                if (SecurityScopeUtils.isAreaAdmin(loginUser)) {
+                    List<Long> areaUserIds = sysUserCommunityMapper.selectUserIdsByCommunityIds(visibleIds);
+                    userWrapper.and(w -> {
+                        w.in(SysUser::getCommunityId, visibleIds);
+                        if (!areaUserIds.isEmpty()) {
+                            w.or().in(SysUser::getId, areaUserIds);
+                        }
+                    });
+                } else {
+                    userWrapper.in(SysUser::getCommunityId, visibleIds);
+                }
+                List<Long> visibleUserIds = sysUserMapper.selectList(userWrapper).stream()
+                        .map(SysUser::getId)
+                        .toList();
+                if (!visibleUserIds.isEmpty()) {
+                    for (SysUserRole rel : sysUserRoleMapper.selectList(
+                            new LambdaQueryWrapper<SysUserRole>().in(SysUserRole::getUserId, visibleUserIds))) {
+                        if (rel.getRoleId() != null) {
+                            roleUserCountMap.merge(rel.getRoleId(), 1L, Long::sum);
+                        }
+                    }
+                }
             }
         }
 

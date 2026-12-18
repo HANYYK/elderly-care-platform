@@ -11,7 +11,6 @@ APP_DIR="${APP_DIR:-/opt/elderly-care}"
 ENV_FILE="${ENV_FILE:-${APP_DIR}/backend/.env}"
 BACKUP_ROOT="${BACKUP_ROOT:-${APP_DIR}/backups}"
 RETENTION_DAYS="${RETENTION_DAYS:-14}"
-UPLOAD_DIR="${UPLOAD_DIR:-${APP_DIR}/uploads}"
 
 if [[ ! -f "${ENV_FILE}" ]]; then
     echo "[backup] 缺少环境变量文件：${ENV_FILE}" >&2
@@ -30,6 +29,8 @@ chmod 700 "${BACKUP_ROOT}"
 set -a
 . "${ENV_FILE}"
 set +a
+
+UPLOAD_DIR="${UPLOAD_DIR:-${APP_UPLOAD_DIR:-${APP_DIR}/uploads}}"
 
 : "${DB_HOST:?DB_HOST 未配置}"
 : "${DB_USERNAME:?DB_USERNAME 未配置}"

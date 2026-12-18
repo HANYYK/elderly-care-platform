@@ -33,6 +33,7 @@ import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
@@ -409,16 +410,20 @@ class SecurityAndLogicHardeningTest {
         // 看板 staffLoadTop 仅计入活跃在途订单（赵春梅当前仅 order=2 IN_SERVICE，不包含历史 EVALUATED order=1）
         String adminToken = loginAndGetToken("admin", "Yilin@2026");
         MvcResult dashRes = mockMvc.perform(get("/api/v1/dashboard/business")
+                        .param("communityId", "1")
                         .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk())
                 .andReturn();
-        JsonNode staffTop = objectMapper.readTree(dashRes.getResponse().getContentAsString())
+        JsonNode staffTop = objectMapper.readTree(dashRes.getResponse().getContentAsString(StandardCharsets.UTF_8))
                 .path("data").path("staffLoadTop");
+        boolean foundZhao = false;
         for (JsonNode item : staffTop) {
             if ("赵春梅".equals(item.path("staffName").asText())) {
+                foundZhao = true;
                 assertEquals(1L, item.path("orderCount").asLong());
             }
         }
+        assertTrue(foundZhao, "看板 staffLoadTop 应包含赵春梅的活跃在途负荷");
     }
 
     @Test

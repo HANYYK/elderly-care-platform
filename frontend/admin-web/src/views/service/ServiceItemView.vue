@@ -28,6 +28,9 @@ import { useAuthStore } from '@/stores/auth';
 
 const authStore = useAuthStore();
 const isAreaAdmin = computed(() => authStore.roles.includes(RoleCode.AREA_ADMIN));
+const isBuiltinAdmin = computed(
+  () => isAreaAdmin.value && authStore.user?.username === 'admin',
+);
 
 const loading = ref(false);
 const submitting = ref(false);
@@ -63,7 +66,11 @@ const form = reactive({
 
 const dialogTitle = computed(() => (editingId.value ? '编辑服务项目' : '新增服务项目'));
 
-const formRules: FormRules = {
+const formRules = computed<FormRules>(() => ({
+  communityId:
+    isAreaAdmin.value && !isBuiltinAdmin.value
+      ? [{ required: true, message: '请选择所属社区', trigger: 'change' }]
+      : [],
   itemName: [{ required: true, message: '请输入服务项目名称', trigger: 'blur' }],
   category: [{ required: true, message: '请选择服务分类', trigger: 'change' }],
   durationMinutes: [
@@ -74,13 +81,17 @@ const formRules: FormRules = {
     { required: true, message: '请输入参考收费标准', trigger: 'blur' },
     { type: 'number', min: 0, message: '参考收费标准不能小于 0', trigger: 'blur' },
   ],
-};
+}));
 
 function canWriteRow(row: ServiceItemVO): boolean {
   if (!authStore.hasPermission('service:item:write')) return false;
+  if (row.communityId === null) {
+    // 全平台通用服务项目仅内置 admin 可维护
+    return isBuiltinAdmin.value;
+  }
   if (isAreaAdmin.value) return true;
-  // DISPATCHER 不能维护全平台通用项目或他社区项目
-  return row.communityId !== null && row.communityId === authStore.user?.communityId;
+  // DISPATCHER 不能维护他社区项目
+  return row.communityId === authStore.user?.communityId;
 }
 
 async function loadOptions() {
@@ -128,7 +139,11 @@ function openCreate() {
   editingId.value = null;
   Object.assign(form, {
     itemCode: '',
-    communityId: isAreaAdmin.value ? null : (authStore.user?.communityId ?? null),
+    communityId: isBuiltinAdmin.value
+      ? null
+      : isAreaAdmin.value
+        ? (communityList.value[0]?.id ?? null)
+        : (authStore.user?.communityId ?? null),
     itemName: '',
     category: 'MEAL',
     requiredSkillCode: '',
@@ -365,12 +380,12 @@ onMounted(async () => {
             </el-form-item>
           </el-col>
           <el-col :span="editingId ? 12 : 24">
-            <el-form-item label="适用社区">
+            <el-form-item label="适用社区" prop="communityId">
               <el-select
                 v-if="isAreaAdmin"
                 v-model="form.communityId"
-                clearable
-                placeholder="留空表示全平台通用项目"
+                :clearable="isBuiltinAdmin"
+                :placeholder="isBuiltinAdmin ? '留空表示全平台通用项目' : '请选择所属社区'"
                 style="width: 100%"
               >
                 <el-option

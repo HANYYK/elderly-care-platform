@@ -147,7 +147,7 @@ BEGIN
             SET v_requester_id = 5;
             SET v_reviewer_id = 3;
             SET v_address = CONCAT('翠湖雅苑', ((v_i % 6) + 1), '号楼', ((v_i % 4) + 1), '0', ((v_i % 3) + 1), '室');
-            SET v_phone = CONCAT('1391000010', ((v_i % 4) + 7));
+            SET v_phone = CONCAT('13910000', LPAD(107 + (v_i % 4), 3, '0'));
 
             -- 社区 2 覆盖 5 类服务项目（含社区 2 专属 REHAB，合并后覆盖全部 6 类）
             CASE (v_i % 10)

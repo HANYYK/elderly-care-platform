@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.yilin.elderlycare.module.order.entity.OrderDispatch;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.annotations.Update;
 
 import java.time.LocalDateTime;
@@ -29,4 +30,19 @@ public interface OrderDispatchMapper extends BaseMapper<OrderDispatch> {
             """)
     int markDispatchTimeoutReassigned(@Param("dispatchId") Long dispatchId,
                                       @Param("respondedAt") LocalDateTime respondedAt);
+
+    /**
+     * 统计服务人员当前仍在进行中的已接单派单数量（用于调岗与删号前置校验）
+     */
+    @Select("""
+            SELECT COUNT(*)
+            FROM order_dispatch d
+            INNER JOIN service_order o ON d.order_id = o.id
+            WHERE d.staff_id = #{staffId}
+              AND d.deleted = 0
+              AND d.dispatch_status = 'ACCEPTED'
+              AND o.deleted = 0
+              AND o.order_status NOT IN ('COMPLETED', 'EVALUATED', 'CANCELLED', 'REVIEW_REJECTED')
+            """)
+    long countActiveAcceptedDispatchesByStaffId(@Param("staffId") Long staffId);
 }

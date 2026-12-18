@@ -230,19 +230,23 @@ async function handleStatusChange(row: StaffVO, nextStatus: string) {
 
 async function openSkillDialog(row: StaffVO) {
   skillTargetStaff.value = row;
-  const [skillRes, detailRes] = await Promise.all([
-    listServiceSkillsApi({ includeDisabled: false }),
-    getStaffDetailApi(row.id),
-  ]);
-  enabledSkillList.value = skillRes.data;
-  const currentSkills = detailRes.data.skills ?? [];
-  selectedSkillIds.value = currentSkills.map((s) => s.skillId);
-  const nextMap: Record<number, string> = {};
-  for (const s of currentSkills) {
-    nextMap[s.skillId] = s.certLevel || 'STANDARD';
+  try {
+    const [skillRes, detailRes] = await Promise.all([
+      listServiceSkillsApi({ includeDisabled: false }),
+      getStaffDetailApi(row.id),
+    ]);
+    enabledSkillList.value = skillRes.data;
+    const currentSkills = detailRes.data.skills ?? [];
+    selectedSkillIds.value = currentSkills.map((s) => s.skillId);
+    const nextMap: Record<number, string> = {};
+    for (const s of currentSkills) {
+      nextMap[s.skillId] = s.certLevel || 'STANDARD';
+    }
+    skillCertLevelMap.value = nextMap;
+    skillDialogVisible.value = true;
+  } catch {
+    // 统一由拦截器提示
   }
-  skillCertLevelMap.value = nextMap;
-  skillDialogVisible.value = true;
 }
 
 function handleSkillSelectionChange(ids: number[]) {

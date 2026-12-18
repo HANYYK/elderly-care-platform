@@ -281,12 +281,10 @@ public class ExecutionRecordService {
                 }
             }
 
-            // 家属代下单时下单人也应收到通知（若非社工代建则合并去重）
+            // 老人本人作为下单人时合并去重推送；已解绑家属不再通过 requesterUserId 绕过审核绑定推送
             if (order.getRequesterUserId() != null && !receiverIds.contains(order.getRequesterUserId())) {
                 SysUser requester = sysUserMapper.selectById(order.getRequesterUserId());
-                if (requester != null
-                        && (RoleCode.FAMILY.equals(requester.getUserType())
-                        || RoleCode.ELDER.equals(requester.getUserType()))) {
+                if (requester != null && RoleCode.ELDER.equals(requester.getUserType())) {
                     receiverIds.add(requester.getId());
                 }
             }

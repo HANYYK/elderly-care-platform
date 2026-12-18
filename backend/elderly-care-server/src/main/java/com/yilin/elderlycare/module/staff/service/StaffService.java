@@ -1,6 +1,7 @@
 package com.yilin.elderlycare.module.staff.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.yilin.elderlycare.common.api.PageResult;
 import com.yilin.elderlycare.common.api.ResultCode;
@@ -154,8 +155,10 @@ public class StaffService {
         entity.setAvgRating(new BigDecimal("5.00"));
         entity.setServiceStatus(serviceStatus);
 
+        String staffPrefix = String.format("ST%03d", targetCommunityId);
+        int baseSeq = resolveNextStaffSeq(staffPrefix);
         for (int attempt = 1; attempt <= MAX_STAFF_CODE_RETRIES; attempt++) {
-            entity.setStaffCode(generateStaffCode(targetCommunityId));
+            entity.setStaffCode(staffPrefix + String.format("%03d", baseSeq + attempt - 1));
             try {
                 serviceStaffMapper.insert(entity);
                 return entity.getId();
@@ -175,49 +178,84 @@ public class StaffService {
         ServiceStaff existing = findAndCheckCommunityAccess(id, loginUser);
         Long nextCommunityId = existing.getCommunityId();
         boolean communityChanged = false;
+        LocalDate today = LocalDate.now();
         if (request.getCommunityId() != null && !Objects.equals(request.getCommunityId(), existing.getCommunityId())) {
             if (!isAreaAdmin(loginUser)) {
                 throw new BusinessException(ResultCode.FORBIDDEN, "无权跨社区迁移服务人员");
             }
             validateCommunityExists(request.getCommunityId());
             SecurityScopeUtils.assertCommunityAllowed(loginUser, request.getCommunityId());
-            long activeDispatchCount = orderDispatchMapper.selectCount(
+            long pendingDispatchCount = orderDispatchMapper.selectCount(
                     new LambdaQueryWrapper<OrderDispatch>()
                             .eq(OrderDispatch::getStaffId, id)
                             .eq(OrderDispatch::getDispatchStatus, "PENDING_ACCEPT"));
-            if (activeDispatchCount > 0) {
+            if (pendingDispatchCount > 0) {
                 throw new BusinessException(ResultCode.CONFLICT, "该人员仍有待接单派单，暂不允许跨社区调岗");
+            }
+            if (orderDispatchMapper.countActiveAcceptedDispatchesByStaffId(id) > 0) {
+                throw new BusinessException(ResultCode.CONFLICT, "该人员仍有进行中的服务订单，暂不允许跨社区调岗");
+            }
+            if (staffScheduleMapper.countFutureBookedSchedules(id, today) > 0) {
+                throw new BusinessException(ResultCode.CONFLICT, "该人员仍有已占单的未来排班，暂不允许跨社区调岗");
             }
             nextCommunityId = request.getCommunityId();
             communityChanged = true;
         }
-        validateUserBinding(request.getUserId(), nextCommunityId);
-        String serviceStatus = validateServiceStatus(request.getServiceStatus(), existing.getServiceStatus());
 
-        existing.setUserId(request.getUserId());
-        existing.setCommunityId(nextCommunityId);
-        existing.setStaffName(request.getStaffName().trim());
-        existing.setPhone(request.getPhone().trim());
-        if (request.getGender() != null) {
-            existing.setGender(request.getGender());
+        // 编辑表单未传 userId 时保留原绑定，避免误解绑
+        Long targetUserId = request.getUserId() != null ? request.getUserId() : existing.getUserId();
+        boolean userChanged = !Objects.equals(targetUserId, existing.getUserId());
+        if (targetUserId != null) {
+            if (communityChanged && !userChanged) {
+                validatePureWorkerUser(targetUserId);
+            } else {
+                validateUserBinding(targetUserId, nextCommunityId);
+            }
         }
-        if (StringUtils.hasText(request.getJobTitle())) {
-            existing.setJobTitle(request.getJobTitle().trim());
+
+        String serviceStatus = validateServiceStatus(request.getServiceStatus(), existing.getServiceStatus());
+        if ("INACTIVE".equals(serviceStatus) && !"INACTIVE".equals(existing.getServiceStatus())) {
+            long pendingAccept = orderDispatchMapper.selectCount(
+                    new LambdaQueryWrapper<OrderDispatch>()
+                            .eq(OrderDispatch::getStaffId, id)
+                            .eq(OrderDispatch::getDispatchStatus, "PENDING_ACCEPT"));
+            if (pendingAccept > 0) {
+                throw new BusinessException(ResultCode.CONFLICT, "该服务人员尚有待接单任务，请先处理后再设为离岗");
+            }
         }
-        if (request.getWorkYears() != null) {
-            existing.setWorkYears(request.getWorkYears());
-        }
-        existing.setServiceStatus(serviceStatus);
-        // 不修改 staffCode 与 avgRating
+
+        LambdaUpdateWrapper<ServiceStaff> updateWrapper = new LambdaUpdateWrapper<ServiceStaff>()
+                .eq(ServiceStaff::getId, id)
+                .set(ServiceStaff::getUserId, targetUserId)
+                .set(ServiceStaff::getCommunityId, nextCommunityId)
+                .set(ServiceStaff::getStaffName, request.getStaffName().trim())
+                .set(ServiceStaff::getPhone, request.getPhone().trim())
+                .set(request.getGender() != null, ServiceStaff::getGender, request.getGender())
+                .set(StringUtils.hasText(request.getJobTitle()), ServiceStaff::getJobTitle,
+                        request.getJobTitle() != null ? request.getJobTitle().trim() : null)
+                .set(request.getWorkYears() != null, ServiceStaff::getWorkYears, request.getWorkYears())
+                .set(ServiceStaff::getServiceStatus, serviceStatus)
+                .set(ServiceStaff::getUpdateTime, LocalDateTime.now());
 
         try {
-            serviceStaffMapper.updateById(existing);
+            serviceStaffMapper.update(null, updateWrapper);
         } catch (DuplicateKeyException ex) {
             throw translateDuplicateException(ex);
         }
 
         if (communityChanged) {
-            staffScheduleMapper.updateFutureSchedulesCommunity(id, nextCommunityId, LocalDate.now());
+            staffScheduleMapper.updateFutureSchedulesCommunity(id, nextCommunityId, today);
+            if (targetUserId != null) {
+                SysUser boundUser = sysUserMapper.selectById(targetUserId);
+                if (boundUser != null) {
+                    int nextVersion = (boundUser.getTokenVersion() != null ? boundUser.getTokenVersion() : 0) + 1;
+                    sysUserMapper.update(null, new LambdaUpdateWrapper<SysUser>()
+                            .eq(SysUser::getId, targetUserId)
+                            .set(SysUser::getCommunityId, nextCommunityId)
+                            .set(SysUser::getTokenVersion, nextVersion)
+                            .set(SysUser::getUpdateTime, LocalDateTime.now()));
+                }
+            }
         }
     }
 
@@ -354,12 +392,16 @@ public class StaffService {
         if (userId == null) {
             return;
         }
+        SysUser user = validatePureWorkerUser(userId);
+        if (!Objects.equals(user.getCommunityId(), targetCommunityId)) {
+            throw new BusinessException(ResultCode.BAD_REQUEST, "关联登录账号所属社区与服务人员不一致");
+        }
+    }
+
+    private SysUser validatePureWorkerUser(Long userId) {
         SysUser user = sysUserMapper.selectById(userId);
         if (user == null) {
             throw new BusinessException(ResultCode.BAD_REQUEST, "关联登录账号不存在");
-        }
-        if (!Objects.equals(user.getCommunityId(), targetCommunityId)) {
-            throw new BusinessException(ResultCode.BAD_REQUEST, "关联登录账号所属社区与服务人员不一致");
         }
         List<String> roleCodes = sysUserMapper.selectRoleCodesByUserId(userId);
         boolean isWorker = roleCodes.contains(RoleCode.WORKER);
@@ -367,6 +409,7 @@ public class StaffService {
         if (!isWorker || isPrivileged) {
             throw new BusinessException(ResultCode.BAD_REQUEST, "仅允许绑定纯粹的 WORKER 角色登录账号");
         }
+        return user;
     }
 
     private String validateServiceStatus(String rawStatus, String fallback) {
@@ -383,8 +426,7 @@ public class StaffService {
         return normalized;
     }
 
-    private String generateStaffCode(Long communityId) {
-        String prefix = String.format("ST%03d", communityId);
+    private int resolveNextStaffSeq(String prefix) {
         List<String> existingCodes = serviceStaffMapper.selectCodesByPrefix(prefix);
         int maxSeq = 0;
         for (String code : existingCodes) {
@@ -399,7 +441,7 @@ public class StaffService {
                 }
             }
         }
-        return prefix + String.format("%03d", maxSeq + 1);
+        return maxSeq + 1;
     }
 
     private BusinessException translateDuplicateException(DuplicateKeyException ex) {

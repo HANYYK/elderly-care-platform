@@ -115,22 +115,35 @@ function onCalendarConfirm(value: Date | Date[]) {
   calendarOpen.value = false;
 }
 
-function selectElder(elder: ElderProfileVO) {
+let serviceReqSeq = 0;
+
+async function loadServicesForElder(elderId?: number) {
+  const seq = ++serviceReqSeq;
+  try {
+    const res = await listServiceItemsApi(elderId ? { elderId } : undefined);
+    if (seq !== serviceReqSeq) return;
+    services.value = res.data;
+    if (!availableServices.value.some((s) => s.id === form.serviceItemId)) {
+      form.serviceItemId = availableServices.value[0]?.id ?? 0;
+    }
+  } catch {
+    // 统一由拦截器提示
+  }
+}
+
+async function selectElder(elder: ElderProfileVO) {
   form.elderId = elder.id;
   form.serviceAddress = elder.address || form.serviceAddress;
   form.contactPhone = authStore.user?.phone || elder.phone || form.contactPhone;
   if (isFamilyPort.value) {
     localStorage.setItem(lastElderStorageKey.value, String(elder.id));
   }
-  // 切换老人后若原选项目不适用该老人社区，则重置为首项
-  if (!availableServices.value.some((s) => s.id === form.serviceItemId)) {
-    form.serviceItemId = availableServices.value[0]?.id ?? 0;
-  }
+  await loadServicesForElder(elder.id);
 }
 
 function chooseElder(elder: ElderProfileVO) {
-  selectElder(elder);
   elderPickerOpen.value = false;
+  void selectElder(elder);
 }
 
 function chooseService(item: ServiceItemVO) {
@@ -164,25 +177,25 @@ function pickInitialElder(): ElderProfileVO | null {
 async function initBookingData() {
   loading.value = true;
   try {
-    const [elderRes, itemRes, bindRes] = await Promise.all([
+    const [elderRes, bindRes] = await Promise.all([
       listBookableEldersApi(),
-      listServiceItemsApi(),
       isFamilyPort.value
         ? listMyFamilyBindingsApi().catch(() => ({ data: [] as FamilyRelationVO[] }))
         : Promise.resolve({ data: [] as FamilyRelationVO[] }),
     ]);
     elders.value = elderRes.data.records;
-    services.value = itemRes.data;
     bindings.value = bindRes.data ?? [];
 
     const initialElder = pickInitialElder();
     if (initialElder) {
-      selectElder(initialElder);
+      await selectElder(initialElder);
+    } else {
+      await loadServicesForElder(undefined);
     }
     const queryItemId = Number(route.query.serviceItemId);
     if (queryItemId && availableServices.value.some((s) => s.id === queryItemId)) {
       form.serviceItemId = queryItemId;
-    } else if (availableServices.value.length > 0) {
+    } else if (availableServices.value.length > 0 && !availableServices.value.some((s) => s.id === form.serviceItemId)) {
       form.serviceItemId = availableServices.value[0].id;
     }
   } catch {
@@ -199,7 +212,7 @@ watch(
     if (!id || !isFamilyPort.value || elders.value.length === 0) return;
     const matched = elders.value.find((e) => e.id === id);
     if (matched) {
-      selectElder(matched);
+      void selectElder(matched);
     }
   },
 );

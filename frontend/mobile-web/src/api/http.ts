@@ -72,7 +72,10 @@ service.interceptors.response.use(
       }
     }
 
-    if (status === 401 && reqUrl.includes('/auth/login')) {
+    if (
+      (status === 401 && (reqUrl.includes('/auth/login') || reqUrl.includes('/auth/logout'))) ||
+      (status === 403 && reqUrl.includes('/auth/login'))
+    ) {
       return Promise.reject(new Error(message));
     }
 
@@ -87,7 +90,7 @@ service.interceptors.response.use(
         }, 1200);
       }
     } else if (status === 403) {
-      showFailToast('当前账号暂无权限查看');
+      showFailToast(message || '当前账号暂无权限查看');
     } else {
       showFailToast(message);
     }

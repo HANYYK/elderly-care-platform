@@ -25,6 +25,7 @@ import java.util.List;
 public class OrphanFileCleanupTask {
 
     private static final int BATCH_LIMIT = 200;
+    private static final int MAX_BATCHES_PER_RUN = 50;
 
     private final SysFileUploadMapper sysFileUploadMapper;
     private final FileStorageService fileStorageService;
@@ -34,17 +35,20 @@ public class OrphanFileCleanupTask {
         LocalDateTime cutoff = LocalDateTime.now().minusHours(24);
         Path uploadRoot = fileStorageService.resolveUploadRoot();
         int totalDeleted = 0;
+        long lastId = 0L;
 
-        while (true) {
+        for (int batch = 0; batch < MAX_BATCHES_PER_RUN; batch++) {
             List<SysFileUpload> orphans = sysFileUploadMapper.selectList(
                     new LambdaQueryWrapper<SysFileUpload>()
                             .isNull(SysFileUpload::getBizId)
                             .lt(SysFileUpload::getCreateTime, cutoff)
+                            .gt(SysFileUpload::getId, lastId)
                             .orderByAsc(SysFileUpload::getId)
                             .last("LIMIT " + BATCH_LIMIT));
             if (orphans.isEmpty()) {
                 break;
             }
+            lastId = orphans.get(orphans.size() - 1).getId();
             for (SysFileUpload record : orphans) {
                 try {
                     if (record.getRelativePath() != null) {
