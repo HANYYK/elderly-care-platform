@@ -6,12 +6,14 @@ import com.yilin.elderlycare.module.auth.dto.CaptchaResponse;
 import com.yilin.elderlycare.module.auth.dto.ChangePasswordRequest;
 import com.yilin.elderlycare.module.auth.dto.LoginRequest;
 import com.yilin.elderlycare.module.auth.dto.LoginResponse;
+import com.yilin.elderlycare.module.auth.dto.PublicCommunityContactVO;
 import com.yilin.elderlycare.module.auth.dto.RegisterAreaAdminRequest;
 import com.yilin.elderlycare.module.auth.dto.RegisterAreaAdminResponse;
 import com.yilin.elderlycare.module.auth.dto.UpdateProfileRequest;
 import com.yilin.elderlycare.module.auth.dto.UserProfileResponse;
 import com.yilin.elderlycare.module.auth.service.AuthService;
 import com.yilin.elderlycare.module.auth.service.CaptchaService;
+import com.yilin.elderlycare.module.system.service.CommunityService;
 import com.yilin.elderlycare.security.JwtAuthenticationFilter;
 import com.yilin.elderlycare.security.LoginUser;
 import io.swagger.v3.oas.annotations.Operation;
@@ -27,6 +29,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.List;
+
 /**
  * 认证授权接口
  */
@@ -38,6 +42,13 @@ public class AuthController {
 
     private final AuthService authService;
     private final CaptchaService captchaService;
+    private final CommunityService communityService;
+
+    @Operation(summary = "获取公开社区服务台联系方式（供登录帮助弹窗展示）")
+    @GetMapping("/community-contacts")
+    public Result<List<PublicCommunityContactVO>> communityContacts() {
+        return Result.success(communityService.listPublicCommunityContacts());
+    }
 
     @Operation(summary = "获取算术人机验证码")
     @GetMapping("/captcha")

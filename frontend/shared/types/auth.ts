@@ -62,3 +62,11 @@ export interface RegisterAreaAdminResponse {
   userId: number;
   communityId: number;
 }
+
+/** 公开社区服务台联系方式（未登录帮助弹窗用） */
+export interface PublicCommunityContactVO {
+  id: number;
+  communityName: string;
+  contactName: string;
+  contactPhone: string;
+}

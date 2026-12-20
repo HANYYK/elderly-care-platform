@@ -88,6 +88,7 @@ async function initData() {
 }
 
 async function handleSubmitReport() {
+  if (submitting.value) return;
   if (!form.elderId || !selectedElder.value) {
     showFailToast('请先选择需要求助的老人');
     return;
@@ -232,16 +233,24 @@ onMounted(initData);
     <!-- 上报表单 -->
     <van-skeleton v-else title :row="6" :loading="loading">
       <div v-if="elders.length === 0" class="elder-card empty-elder-box">
-        <p class="empty-title">暂未找到可上报的老人档案</p>
-        <p class="empty-desc">
-          家属账号需先完成老人绑定并由社区审核通过后，方可代为发起紧急求助上报。
-        </p>
-        <van-button type="primary" size="large" block round @click="router.push('/family')">
-          {{ authStore.isFamilyPort ? '去绑定' : '前往家属绑定' }}
-        </van-button>
+        <template v-if="authStore.isFamilyPort">
+          <p class="empty-title">暂未找到可上报的家人档案</p>
+          <p class="empty-desc">
+            家属账号需先完成老人绑定并由社区审核通过后，方可代为发起紧急求助上报。
+          </p>
+          <van-button type="primary" size="large" block round @click="router.push('/family')">
+            去绑定
+          </van-button>
+        </template>
+        <template v-else>
+          <p class="empty-title">暂未关联本人老人档案</p>
+          <p class="empty-desc">
+            当前账号尚未关联老人档案，请联系社区服务驿站完善档案后再发起紧急求助。如遇危及生命的紧急情况，请直接拨打 120。
+          </p>
+        </template>
       </div>
 
-      <form v-else class="report-form" @submit.prevent="handleSubmitReport">
+      <form v-else class="report-form" novalidate @submit.prevent="handleSubmitReport">
         <!-- 1. 涉事老人选择 -->
         <section class="elder-card form-section">
           <h2 class="elder-section-heading section-heading">
@@ -311,7 +320,6 @@ onMounted(initData);
             v-model="form.locationText"
             type="text"
             maxlength="255"
-            required
             class="large-input"
             placeholder="例如：阳光花园1号楼101室客厅"
           />
@@ -322,7 +330,6 @@ onMounted(initData);
             v-model="form.description"
             rows="3"
             maxlength="500"
-            required
             class="large-textarea"
             placeholder="请简要说明目前状况，或点击下方常用语句快速填入"
           />

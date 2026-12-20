@@ -15,6 +15,7 @@ import com.yilin.elderlycare.module.order.dto.OrderCancelRequest;
 import com.yilin.elderlycare.module.order.dto.OrderCreateRequest;
 import com.yilin.elderlycare.module.order.dto.OrderDetailVO;
 import com.yilin.elderlycare.module.order.dto.OrderQueryRequest;
+import com.yilin.elderlycare.module.order.dto.OrderReassignRequest;
 import com.yilin.elderlycare.module.order.dto.OrderVO;
 import com.yilin.elderlycare.module.order.dto.RecommendStaffVO;
 import com.yilin.elderlycare.module.order.dto.ReviewRequest;
@@ -131,6 +132,17 @@ public class OrderController {
                                                   @Valid @RequestBody DispatchRequest request,
                                                   @AuthenticationPrincipal LoginUser loginUser) {
         return Result.success("派单成功", dispatchService.dispatchOrder(id, request, loginUser));
+    }
+
+    @Operation(summary = "人工改派（将待接单订单退回待派单队列并释放原排班名额）")
+    @OperationLog(module = "服务订单", action = "人工改派退回待派单")
+    @PreAuthorize("hasAuthority('order:dispatch')")
+    @PostMapping("/{id}/dispatch/reassign")
+    public Result<Void> reassignDispatch(@PathVariable Long id,
+                                         @RequestBody(required = false) @Valid OrderReassignRequest request,
+                                         @AuthenticationPrincipal LoginUser loginUser) {
+        dispatchService.reassignDispatch(id, request, loginUser);
+        return Result.success("已退回待派单队列，请重新选择服务人员", null);
     }
 
     @Operation(summary = "服务人员接单")

@@ -4,6 +4,7 @@ import type {
   DispatchResultVO,
   EvaluationVO,
   ExecutionRecordVO,
+  OrderCancelRequest,
   OrderDetailVO,
   OrderQueryParams,
   OrderVO,
@@ -31,6 +32,14 @@ export function recommendStaffApi(id: number) {
 
 export function dispatchOrderApi(id: number, data: DispatchRequest) {
   return http.post<DispatchResultVO>(`/orders/${id}/dispatch`, data);
+}
+
+export function cancelOrderApi(id: number, data: OrderCancelRequest) {
+  return http.post<void>(`/orders/${id}/cancel`, data);
+}
+
+export function reassignDispatchApi(id: number, data?: { reason?: string }) {
+  return http.post<void>(`/orders/${id}/dispatch/reassign`, data ?? {});
 }
 
 export function getOrderExecutionApi(orderId: number) {

@@ -800,7 +800,7 @@ onUnmounted(() => {
               </span>
             </div>
             <div class="kpi-value">{{ dashboard?.kpi.pendingOrderCount ?? 0 }}</div>
-            <div class="kpi-foot">含待审核、待派单、服务中及待确认</div>
+            <div class="kpi-foot">含待审核、待派单、待接单、已接单、服务中及待确认</div>
           </div>
 
           <div class="kpi-card yilin-card" :class="{ 'is-refreshing': loading }">

@@ -11,6 +11,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -43,10 +44,12 @@ class StaffScheduleIntegrationTest {
     void batchGenerateAndSkipDuplicatesShouldWork() throws Exception {
         String adminToken = loginAndGetToken("admin", "Yilin@2026");
 
+        LocalDate batchFrom = LocalDate.now().plusDays(15);
+        LocalDate batchTo = batchFrom.plusDays(2);
         Map<String, Object> batchReq = Map.of(
                 "staffIds", List.of(1L, 2L),
-                "dateFrom", "2026-12-20",
-                "dateTo", "2026-12-22",
+                "dateFrom", batchFrom.toString(),
+                "dateTo", batchTo.toString(),
                 "shiftSlots", List.of("MORNING"),
                 "maxOrders", 3
         );
@@ -93,9 +96,10 @@ class StaffScheduleIntegrationTest {
     void singleCrudBookedProtectionAndRestoreShouldWork() throws Exception {
         String adminToken = loginAndGetToken("admin", "Yilin@2026");
 
+        String testWorkDate = LocalDate.now().plusDays(20).toString();
         Map<String, Object> createReq = Map.of(
                 "staffId", 1L,
-                "workDate", "2026-12-25",
+                "workDate", testWorkDate,
                 "shiftSlot", "EVENING",
                 "maxOrders", 2
         );
@@ -122,8 +126,8 @@ class StaffScheduleIntegrationTest {
 
         mockMvc.perform(get("/api/v1/staff/schedules")
                         .param("staffId", "1")
-                        .param("workDateFrom", "2026-12-25")
-                        .param("workDateTo", "2026-12-25")
+                        .param("workDateFrom", testWorkDate)
+                        .param("workDateTo", testWorkDate)
                         .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.total").value(1))
@@ -148,7 +152,7 @@ class StaffScheduleIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
                                 "staffId", 1L,
-                                "workDate", "2026-12-25",
+                                "workDate", testWorkDate,
                                 "shiftSlot", "EVENING",
                                 "maxOrders", 3
                         ))))
@@ -156,8 +160,8 @@ class StaffScheduleIntegrationTest {
 
         mockMvc.perform(get("/api/v1/staff/schedules")
                         .param("staffId", "1")
-                        .param("workDateFrom", "2026-12-25")
-                        .param("workDateTo", "2026-12-25")
+                        .param("workDateFrom", testWorkDate)
+                        .param("workDateTo", testWorkDate)
                         .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.records[0].maxOrders").value(3))
@@ -171,9 +175,11 @@ class StaffScheduleIntegrationTest {
         String staff01Token = loginAndGetToken("staff01", "Yilin@2026");
 
         // 种子数据中共6条排班：社区1有5条，社区2有1条(id=6)
+        LocalDate seedFrom = LocalDate.now().minusDays(2);
+        LocalDate seedTo = LocalDate.now().plusDays(3);
         mockMvc.perform(get("/api/v1/staff/schedules")
-                        .param("workDateFrom", "2026-12-07")
-                        .param("workDateTo", "2026-12-13")
+                        .param("workDateFrom", seedFrom.toString())
+                        .param("workDateTo", seedTo.toString())
                         .header("Authorization", "Bearer " + staff01Token))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.total").value(5));
@@ -184,7 +190,7 @@ class StaffScheduleIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
                                 "staffId", 3L,
-                                "workDate", "2026-12-20",
+                                "workDate", LocalDate.now().plusDays(15).toString(),
                                 "shiftSlot", "MORNING",
                                 "maxOrders", 2
                         ))))

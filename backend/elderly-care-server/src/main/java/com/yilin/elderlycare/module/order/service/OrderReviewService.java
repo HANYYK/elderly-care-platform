@@ -8,6 +8,7 @@ import com.yilin.elderlycare.common.security.SecurityScopeUtils;
 import com.yilin.elderlycare.module.order.dto.ReviewRequest;
 import com.yilin.elderlycare.module.order.entity.ServiceOrder;
 import com.yilin.elderlycare.module.order.mapper.ServiceOrderMapper;
+import com.yilin.elderlycare.module.system.service.SysNotificationService;
 import com.yilin.elderlycare.security.LoginUser;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -25,6 +26,7 @@ import java.util.Objects;
 public class OrderReviewService {
 
     private final ServiceOrderMapper serviceOrderMapper;
+    private final SysNotificationService sysNotificationService;
 
     @SchedulerOnly
     @Transactional(rollbackFor = Exception.class)
@@ -54,6 +56,20 @@ public class OrderReviewService {
         if (updated == 0) {
             throw new BusinessException(ResultCode.CONFLICT, "订单已被其他操作人修改，请刷新后重试");
         }
+
+        // 通知老人及已审批绑定家属审核结果
+        String title = pass ? "服务预约审核已通过" : "服务预约审核未通过";
+        String content = pass
+                ? String.format("您的服务订单 %s 已通过社区审核，正在为您安排服务人员（审核意见：%s）。",
+                order.getOrderNo(), order.getReviewRemark())
+                : String.format("您的服务订单 %s 未通过社区审核，驳回原因：%s。",
+                order.getOrderNo(), order.getReviewRemark());
+        sysNotificationService.sendNotifications(
+                sysNotificationService.resolveElderResidentReceivers(order.getElderId(), order.getRequesterUserId()),
+                "ORDER",
+                title,
+                content,
+                order.getId());
     }
 
     private void checkCommunityScope(ServiceOrder order, LoginUser loginUser) {

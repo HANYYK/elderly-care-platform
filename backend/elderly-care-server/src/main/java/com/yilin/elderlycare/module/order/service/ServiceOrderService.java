@@ -31,6 +31,7 @@ import com.yilin.elderlycare.module.system.entity.CommunityInfo;
 import com.yilin.elderlycare.module.system.entity.SysUser;
 import com.yilin.elderlycare.module.system.mapper.CommunityInfoMapper;
 import com.yilin.elderlycare.module.system.mapper.SysUserMapper;
+import com.yilin.elderlycare.module.system.service.SysNotificationService;
 import com.yilin.elderlycare.security.LoginUser;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
@@ -84,6 +85,7 @@ public class ServiceOrderService {
     private final ServiceItemMapper serviceItemMapper;
     private final CommunityInfoMapper communityInfoMapper;
     private final SysUserMapper sysUserMapper;
+    private final SysNotificationService sysNotificationService;
 
     @Transactional(rollbackFor = Exception.class)
     public Long createOrder(OrderCreateRequest request, LoginUser loginUser) {
@@ -127,6 +129,16 @@ public class ServiceOrderService {
             entity.setOrderNo(generateUniqueOrderNo());
             try {
                 serviceOrderMapper.insert(entity);
+                // 通知本社区调度员有新预约待审核
+                List<Long> dispatchers = serviceOrderMapper.selectCommunityStaffUserIds(elder.getCommunityId());
+                String slotText = formatSlotLabel(slot);
+                sysNotificationService.sendNotifications(
+                        dispatchers,
+                        "ORDER",
+                        "新服务预约待审核",
+                        String.format("老人 %s 预约了「%s」（%s %s，单号 %s），请及时审核。",
+                                elder.getName(), item.getItemName(), entity.getAppointmentDate(), slotText, entity.getOrderNo()),
+                        entity.getId());
                 return entity.getId();
             } catch (DuplicateKeyException ex) {
                 if (attempt == MAX_ORDER_NO_RETRIES) {
@@ -382,6 +394,38 @@ public class ServiceOrderService {
         }
         // 同步关闭关联未完成派单（若已有派单记录）
         serviceOrderMapper.cancelActiveDispatchesByOrderId(id);
+
+        // 取消通知：调度员代取消通知老人及家属，老人/家属取消通知本社区调度员
+        String reason = existing.getCancelReason();
+        if (hasRole(loginUser, RoleCode.DISPATCHER)) {
+            sysNotificationService.sendNotifications(
+                    sysNotificationService.resolveElderResidentReceivers(existing.getElderId(), existing.getRequesterUserId()),
+                    "ORDER",
+                    "服务订单已由社区取消",
+                    String.format("您的服务订单 %s 已由社区调度员取消，取消原因：%s。", existing.getOrderNo(), reason),
+                    existing.getId());
+        } else {
+            List<Long> dispatchers = serviceOrderMapper.selectCommunityStaffUserIds(existing.getCommunityId());
+            sysNotificationService.sendNotifications(
+                    dispatchers,
+                    "ORDER",
+                    "服务订单已被用户取消",
+                    String.format("订单 %s 已由下单方取消，取消原因：%s。", existing.getOrderNo(), reason),
+                    existing.getId());
+        }
+    }
+
+    private String formatSlotLabel(String slot) {
+        if ("MORNING".equals(slot)) {
+            return "上午";
+        }
+        if ("AFTERNOON".equals(slot)) {
+            return "下午";
+        }
+        if ("EVENING".equals(slot)) {
+            return "晚间";
+        }
+        return "预约时段";
     }
 
     private void checkCreateElderPermission(ElderProfile elder, LoginUser loginUser) {

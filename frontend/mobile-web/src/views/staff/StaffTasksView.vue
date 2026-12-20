@@ -25,7 +25,7 @@ const authStore = useMobileAuthStore();
 
 const activeTab = ref<StaffTaskTab>('DISPATCHED');
 const emptyDescription = computed(() =>
-  activeTab.value === 'COMPLETED' ? '还没有完成的服务' : '今日暂无待服务订单',
+  activeTab.value === 'COMPLETED' ? '还没有完成的服务' : '暂无待服务订单',
 );
 const loading = ref(false);
 const acceptingOrderId = ref<number | null>(null);
@@ -272,7 +272,7 @@ function openSubmitPopup(order: OrderVO) {
 }
 
 async function confirmSubmitExecution() {
-  if (!submitTarget.value) return;
+  if (submitSubmitting.value || !submitTarget.value) return;
   const summary = submitForm.serviceSummary.trim();
   if (summary.length < 10) {
     showFailToast('请填写不少于 10 个字的服务总结');
@@ -285,7 +285,8 @@ async function confirmSubmitExecution() {
       abnormalNote: submitForm.abnormalNote.trim() || undefined,
     });
     const mins = res.data.serviceMinutes ?? 0;
-    showSuccessToast(`完工记录已提交（约 ${mins} 分钟），待用户确认`);
+    const durationText = mins < 1 ? '不足 1 分钟' : `约 ${mins} 分钟`;
+    showSuccessToast(`完工记录已提交（${durationText}），待用户确认`);
     submitPopupVisible.value = false;
     activeTab.value = 'PENDING_CONFIRM';
     await fetchTasks();
@@ -400,9 +401,9 @@ onMounted(fetchTasks);
               type="primary"
               round
               class="task-btn"
-              @click="openCheckInPopup(item)"
+              @click="goDetail(item.id)"
             >
-              上门签到
+              去出发
             </van-button>
 
             <van-button

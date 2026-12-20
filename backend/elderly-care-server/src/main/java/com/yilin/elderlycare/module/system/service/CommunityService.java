@@ -5,6 +5,7 @@ import com.yilin.elderlycare.common.api.ResultCode;
 import com.yilin.elderlycare.common.constant.RoleCode;
 import com.yilin.elderlycare.common.exception.BusinessException;
 import com.yilin.elderlycare.common.security.SecurityScopeUtils;
+import com.yilin.elderlycare.module.auth.dto.PublicCommunityContactVO;
 import com.yilin.elderlycare.module.elder.entity.ElderProfile;
 import com.yilin.elderlycare.module.elder.mapper.ElderProfileMapper;
 import com.yilin.elderlycare.module.system.dto.CommunityCreateRequest;
@@ -135,6 +136,25 @@ public class CommunityService {
         sysUserCommunityMapper.insert(binding);
 
         return toVO(entity, true);
+    }
+
+    /**
+     * 公开只读社区服务台联系方式列表（供未登录状态移动端“忘记密码/联系社区”弹窗展示可拨号码）
+     */
+    public List<PublicCommunityContactVO> listPublicCommunityContacts() {
+        return communityInfoMapper.selectList(
+                        new LambdaQueryWrapper<CommunityInfo>()
+                                .eq(CommunityInfo::getStatus, 1)
+                                .orderByAsc(CommunityInfo::getId))
+                .stream()
+                .filter(c -> StringUtils.hasText(c.getContactPhone()))
+                .map(c -> PublicCommunityContactVO.builder()
+                        .id(c.getId())
+                        .communityName(c.getCommunityName())
+                        .contactName(StringUtils.hasText(c.getContactName()) ? c.getContactName() : "社区服务台")
+                        .contactPhone(c.getContactPhone().trim())
+                        .build())
+                .toList();
     }
 
     private String trimOrEmpty(String value) {

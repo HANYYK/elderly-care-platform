@@ -138,7 +138,7 @@ async function handleSubmit() {
           class="login-alert"
         />
 
-        <form class="login-form" @submit.prevent="handleSubmit">
+        <form class="login-form" novalidate @submit.prevent="handleSubmit">
           <div class="field-group">
             <label for="login-username" class="field-label">登录账号</label>
             <el-input
@@ -151,7 +151,6 @@ async function handleSubmit() {
               spellcheck="false"
               autocapitalize="off"
               autocorrect="off"
-              required
               :prefix-icon="User"
             />
           </div>
@@ -167,7 +166,6 @@ async function handleSubmit() {
               placeholder="请输入密码"
               autocomplete="current-password"
               show-password
-              required
               :prefix-icon="Lock"
             />
           </div>
@@ -188,7 +186,7 @@ async function handleSubmit() {
         </p>
 
         <div class="register-entry">
-          <span>还没有管理区？</span>
+          <span>还没有管理账号？</span>
           <el-button link type="primary" @click="router.push('/register')">注册区域管理员</el-button>
         </div>
       </div>

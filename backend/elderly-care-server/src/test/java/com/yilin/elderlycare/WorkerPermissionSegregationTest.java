@@ -567,7 +567,7 @@ class WorkerPermissionSegregationTest {
         order.setElderId(1L);
         order.setRequesterUserId(4L);
         order.setServiceItemId(1L);
-        order.setAppointmentDate(LocalDate.of(2026, 12, 9));
+        order.setAppointmentDate(LocalDate.now().plusDays(1));
         order.setAppointmentSlot("MORNING");
         order.setServiceAddress("阳光花园1号楼101室");
         order.setContactPhone("13800000004");

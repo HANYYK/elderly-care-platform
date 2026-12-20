@@ -57,6 +57,7 @@ async function loadMyBindings() {
 }
 
 async function handleSubmit() {
+  if (submitting.value) return;
   const code = form.elderCode.trim();
   if (!code) {
     showFailToast('请输入老人档案编号');

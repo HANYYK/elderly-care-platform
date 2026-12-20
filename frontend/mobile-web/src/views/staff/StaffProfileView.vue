@@ -231,6 +231,9 @@ onMounted(loadProfile);
 
       <section class="elder-card info-card">
         <h3 class="elder-section-heading card-heading">工作档案信息</h3>
+        <div v-if="!staffProfile" class="unbind-notice">
+          当前账号尚未关联社区服务人员档案，请联系本社区调度员在「服务人员管理」中关联您的登录账号后，即可正常接收与执行派单任务。
+        </div>
         <div class="kv-row">
           <span class="kv-key">姓名</span>
           <span class="kv-val strong">{{ displayName }}</span>
@@ -511,6 +514,17 @@ onMounted(loadProfile);
 
 .menu-card {
   padding: 0.2rem 0.25rem;
+}
+
+.unbind-notice {
+  margin-bottom: 0.75rem;
+  padding: 0.7rem 0.85rem;
+  border-radius: 10px;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  color: #92400e;
+  font-size: var(--elder-scale-small);
+  line-height: 1.55;
 }
 
 .sheet-wrap {

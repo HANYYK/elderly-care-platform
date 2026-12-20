@@ -1,6 +1,6 @@
 # 颐邻云 —— API 接口设计文档
 
-> **核实说明**：本文档接口清单依据 `backend/elderly-care-server/src/main/java/com/yilin/elderlycare/module/**/controller/*Controller.java` 中真实存在的 `@RequestMapping`、`@GetMapping` / `@PostMapping` / `@PutMapping` / `@PatchMapping` / `@DeleteMapping` 与 `@PreAuthorize` 注解逐条生成，共 **19 个 Controller、90 个已实现接口**。
+> **核实说明**：本文档接口清单依据 `backend/elderly-care-server/src/main/java/com/yilin/elderlycare/module/**/controller/*Controller.java` 中真实存在的 `@RequestMapping`、`@GetMapping` / `@PostMapping` / `@PutMapping` / `@PatchMapping` / `@DeleteMapping` 与 `@PreAuthorize` 注解逐条生成，共 **19 个 Controller、92 个已实现接口**。
 
 ## 1. 通用约定
 
@@ -27,12 +27,13 @@
 
 ---
 
-## 2. 已实现全量接口清单（19 个 Controller，90 个端点）
+## 2. 已实现全量接口清单（19 个 Controller，92 个端点）
 
-### 2.1 认证模块（`AuthController`，7 个）
+### 2.1 认证模块（`AuthController`，8 个）
 
 | 方法 | 路径 | 权限码 | 说明 | 状态 |
 | --- | --- | --- | --- | --- |
+| `GET` | `/api/v1/auth/community-contacts` | 公开 | 获取启用社区服务台公开联系方式（名称、联系人、电话），供移动端登录帮助弹窗拨号使用 | 已实现 |
 | `GET` | `/api/v1/auth/captcha` | 公开 | 获取算术图形验证码（返回 `captchaId`、`question`，2 分钟过期且一次性消费） | 已实现 |
 | `POST` | `/api/v1/auth/register-area-admin` | 公开 | 区域管理员自助注册（创建新社区与 `AREA_ADMIN` 账号并自动绑定；同 IP 每小时限 5 次） | 已实现 |
 | `POST` | `/api/v1/auth/login` | 公开 | 用户名密码登录，校验状态并签发 JWT | 已实现 |
@@ -151,7 +152,7 @@
 | `DELETE` | `/api/v1/staff/schedules/{id}` | `staff:schedule:write` | 删除无人预约的排班记录 | 已实现 |
 | `POST` | `/api/v1/staff/schedules/batch` | `staff:schedule:write` | 批量生成多日多班次排班 | 已实现 |
 
-### 2.12 服务订单、推荐派单、执行与评价闭环（`OrderController` & `ExecutionRecordController`，17 个）
+### 2.12 服务订单、推荐派单、执行与评价闭环（`OrderController` & `ExecutionRecordController`，18 个）
 
 | 方法 | 路径 | 权限码 | 说明 | 状态 |
 | --- | --- | --- | --- | --- |
@@ -161,11 +162,12 @@
 | `POST` | `/api/v1/orders/{id}/cancel` | `order:cancel` | 取消待审核或待派单订单 | 已实现 |
 | `PUT` | `/api/v1/orders/{id}/review` | `order:review` | 社区工作人员审核通过（`PENDING_DISPATCH`）或驳回（`REVIEW_REJECTED`；上门服务人员账号调用返回 403） | 已实现 |
 | `GET` | `/api/v1/orders/{id}/recommend-staff` | `order:dispatch` | 两阶段“约束筛选 + 排序”推荐候选服务人员及明细打分 | 已实现 |
-| `POST` | `/api/v1/orders/{id}/dispatch` | `order:dispatch` | 人工确认派单或改派（乐观锁占用排班名额；上门服务人员账号调用返回 403） | 已实现 |
+| `POST` | `/api/v1/orders/{id}/dispatch` | `order:dispatch` | 人工确认派单（乐观锁占用排班名额；上门服务人员账号调用返回 403） | 已实现 |
+| `POST` | `/api/v1/orders/{id}/dispatch/reassign` | `order:dispatch` | 人工改派退回待派单（原派单置 `REASSIGNED`、原子释放排班名额、通知原服务人员；防并发双成功） | 已实现 |
 | `POST` | `/api/v1/orders/{id}/dispatch/accept` | `order:execute` | 服务人员接单（`DISPATCHED` → `ACCEPTED`） | 已实现 |
 | `POST` | `/api/v1/orders/{id}/dispatch/reject` | `order:execute` | 服务人员拒单（释放排班名额并回退 `PENDING_DISPATCH`） | 已实现 |
 | `POST` | `/api/v1/orders/{id}/depart` | `order:execute` | 服务人员出发留痕（`ACCEPTED` 幂等记录 `depart_time` 与可选经纬度，向老人及已审批家属推送出发通知） | 已实现 |
-| `POST` | `/api/v1/orders/{orderId}/execution/check-in` | `order:execute` | 服务人员上门签到（`ACCEPTED` → `IN_SERVICE`；若已出发则推送到达通知并在查询详情时计算路程耗时） | 已实现 |
+| `POST` | `/api/v1/orders/{orderId}/execution/check-in` | `order:execute` | 服务人员上门签到（`ACCEPTED` → `IN_SERVICE`；缺失 `depart_time` 时自动补记并统一推送到达通知） | 已实现 |
 | `POST` | `/api/v1/orders/{orderId}/execution/submit` | `order:execute` | 提交服务总结并完工（`IN_SERVICE` → `PENDING_CONFIRM`） | 已实现 |
 | `GET` | `/api/v1/orders/{orderId}/execution` | `order:view` | 查询订单执行过程记录 | 已实现 |
 | `POST` | `/api/v1/orders/{id}/confirm` | `order:confirm` 或 `DISPATCHER` | 老人/家属/社区确认服务完工（`PENDING_CONFIRM` → `COMPLETED`） | 已实现 |

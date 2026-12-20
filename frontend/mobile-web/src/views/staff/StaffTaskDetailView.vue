@@ -273,6 +273,10 @@ function requestCheckInLocation() {
 }
 
 function openCheckInPopup() {
+  if (!detail.value?.departTime) {
+    showFailToast('请先点击「我已出发」后再上门签到');
+    return;
+  }
   uploaderFiles.value = [];
   checkInPhotoKey.value = '';
   checkInPopupVisible.value = true;
@@ -298,7 +302,7 @@ async function handlePhotoAfterRead(items: UploaderFileListItem | UploaderFileLi
 }
 
 async function confirmCheckIn() {
-  if (!detail.value) return;
+  if (checkInSubmitting.value || !detail.value) return;
   if (!checkInPhotoKey.value) {
     showFailToast('请上传签到照片');
     return;
@@ -321,7 +325,7 @@ async function confirmCheckIn() {
 }
 
 async function confirmSubmitExecution() {
-  if (!detail.value) return;
+  if (submitSubmitting.value || !detail.value) return;
   const summary = submitForm.serviceSummary.trim();
   if (summary.length < 10) {
     showFailToast('请填写不少于 10 个字的服务总结');
@@ -329,11 +333,13 @@ async function confirmSubmitExecution() {
   }
   submitSubmitting.value = true;
   try {
-    await submitOrderExecutionApi(detail.value.id, {
+    const res = await submitOrderExecutionApi(detail.value.id, {
       serviceSummary: summary,
       abnormalNote: submitForm.abnormalNote.trim() || undefined,
     });
-    showSuccessToast('完工记录已提交，待用户确认');
+    const mins = res.data.serviceMinutes ?? 0;
+    const durationText = mins < 1 ? '不足 1 分钟' : `约 ${mins} 分钟`;
+    showSuccessToast(`完工记录已提交（${durationText}），待用户确认`);
     submitPopupVisible.value = false;
     await loadDetail();
   } catch {
@@ -486,7 +492,7 @@ onBeforeUnmount(() => {
                   }}
                 </div>
                 <div v-if="execution.serviceMinutes !== null && execution.serviceMinutes !== undefined" class="step-desc">
-                  服务时长：<strong>{{ execution.serviceMinutes }} 分钟</strong>
+                  服务时长：<strong>{{ execution.serviceMinutes < 1 ? '不足 1 分钟' : `${execution.serviceMinutes} 分钟` }}</strong>
                 </div>
                 <div v-if="execution.serviceSummary" class="step-note">
                   服务总结：{{ execution.serviceSummary }}
@@ -561,12 +567,13 @@ onBeforeUnmount(() => {
             <van-button
               :type="detail.departTime ? 'primary' : 'default'"
               :plain="!detail.departTime"
+              :disabled="!detail.departTime"
               size="large"
               block
               round
               @click="openCheckInPopup"
             >
-              上门签到
+              {{ detail.departTime ? '上门签到' : '请先点击「我已出发」后再签到' }}
             </van-button>
           </template>
 
@@ -586,6 +593,13 @@ onBeforeUnmount(() => {
           </van-button>
         </div>
       </template>
+
+      <div v-else class="elder-card empty-detail-card">
+        <van-empty description="任务不存在或已失效" />
+        <van-button type="primary" size="large" block round @click="router.push('/staff/tasks')">
+          返回我的待服务
+        </van-button>
+      </div>
     </van-skeleton>
 
     <van-popup v-model:show="checkInPopupVisible" position="bottom" round closeable>

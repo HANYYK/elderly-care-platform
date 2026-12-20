@@ -5,7 +5,6 @@ import type {
   DashboardOverview,
   HealthStatus,
   PageResult,
-  PermissionVO,
   RoleVO,
   UserCreateRequest,
   UserUpdateRequest,
@@ -58,14 +57,6 @@ export function deleteUserApi(id: number) {
 
 export function listRolesApi() {
   return http.get<RoleVO[]>('/system/roles');
-}
-
-export function assignRolePermissionsApi(roleId: number, permissionIds: number[]) {
-  return http.put<void>(`/system/roles/${roleId}/permissions`, { permissionIds });
-}
-
-export function listPermissionsApi() {
-  return http.get<PermissionVO[]>('/system/permissions');
 }
 
 export function listCommunitiesApi() {

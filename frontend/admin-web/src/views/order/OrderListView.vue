@@ -2,7 +2,18 @@
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
-import { Check, Download, Promotion, Refresh, Search, Stamp, View } from '@element-plus/icons-vue';
+import {
+  Calendar,
+  Check,
+  Close,
+  Download,
+  Promotion,
+  Refresh,
+  RefreshRight,
+  Search,
+  Stamp,
+  View,
+} from '@element-plus/icons-vue';
 import PageContainer from '@/components/PageContainer.vue';
 import FilterCard from '@/components/FilterCard.vue';
 import DataTableCard from '@/components/DataTableCard.vue';
@@ -26,6 +37,7 @@ import {
   type StaffVO,
 } from '@shared/index';
 import {
+  cancelOrderApi,
   confirmOrderApi,
   dispatchOrderApi,
   exportOrdersCsvApi,
@@ -33,6 +45,7 @@ import {
   getOrderEvaluationApi,
   getOrderExecutionApi,
   pageOrdersApi,
+  reassignDispatchApi,
   recommendStaffApi,
   reviewOrderApi,
 } from '@/api/order';
@@ -48,6 +61,7 @@ const isAreaAdmin = computed(() => authStore.roles.includes(RoleCode.AREA_ADMIN)
 const canReview = computed(() => authStore.hasPermission('order:review'));
 const canDispatch = computed(() => authStore.hasPermission('order:dispatch'));
 const canConfirm = computed(() => authStore.hasPermission('order:confirm'));
+const canCancel = computed(() => authStore.hasPermission('order:cancel'));
 
 const loading = ref(false);
 const exporting = ref(false);
@@ -270,6 +284,82 @@ async function handleConfirmOrder(row: OrderVO) {
   }
 }
 
+async function handleCancelOrder(row: OrderVO) {
+  try {
+    const { value } = await ElMessageBox.prompt(
+      `确定取消订单「${row.orderNo}」吗？请输入取消原因（将同步通知老人与家属）：`,
+      '调度代取消订单',
+      {
+        confirmButtonText: '确认取消',
+        cancelButtonText: '再想想',
+        type: 'warning',
+        inputPlaceholder: '例如：老人改期或社区协调取消',
+        inputValidator: (val: string) => {
+          const text = (val ?? '').trim();
+          if (!text) return '请填写取消原因';
+          if (text.length > 255) return '取消原因不能超过255字';
+          return true;
+        },
+      },
+    );
+    await cancelOrderApi(row.id, { cancelReason: value.trim() });
+    ElMessage.success('订单已取消');
+    await fetchOrders();
+  } catch {
+    // 用户取消或拦截器提示
+  }
+}
+
+async function handleReassignOrder(row: OrderVO) {
+  try {
+    const { value } = await ElMessageBox.prompt(
+      `将订单「${row.orderNo}」退回待派单并释放原服务人员排班名额，退回后将自动打开推荐派单抽屉。`,
+      '人工改派',
+      {
+        confirmButtonText: '确认改派',
+        cancelButtonText: '取消',
+        type: 'warning',
+        inputPlaceholder: '选填改派原因（默认：调度员发起改派）',
+        inputValidator: (val: string) => {
+          if ((val ?? '').trim().length > 255) return '改派原因不能超过255字';
+          return true;
+        },
+      },
+    );
+    await reassignDispatchApi(row.id, {
+      reason: (value ?? '').trim() || undefined,
+    });
+    ElMessage.success('已退回待派单队列，请重新选择服务人员');
+    await fetchOrders();
+    const refreshed = tableData.value.find((item) => item.id === row.id) ?? {
+      ...row,
+      orderStatus: 'PENDING_DISPATCH',
+    };
+    await openDispatchDrawer(refreshed);
+  } catch {
+    // 用户取消或拦截器提示
+  }
+}
+
+function goScheduleForDispatch() {
+  if (!dispatchTarget.value) return;
+  const target = dispatchTarget.value;
+  dispatchDrawerVisible.value = false;
+  const staffIds = manualStaffOptions.value.map((s) => s.id).join(',');
+  router.push({
+    path: '/staff/schedules',
+    query: {
+      dateFrom: target.appointmentDate,
+      dateTo: target.appointmentDate,
+      shiftSlot: target.appointmentSlot,
+      communityId: String(target.communityId),
+      staffIds: staffIds || undefined,
+      openBatch: '1',
+      returnTo: `/orders?openDispatchOrderId=${target.id}`,
+    },
+  });
+}
+
 function openReviewDialog(row: OrderVO) {
   reviewTarget.value = row;
   reviewForm.reviewPass = true;
@@ -355,6 +445,24 @@ watch(
 onMounted(async () => {
   applyRouteQuery();
   await Promise.all([loadCommunities(), fetchOrders()]);
+  const openDispatchOrderId = Number(route.query.openDispatchOrderId);
+  if (Number.isInteger(openDispatchOrderId) && openDispatchOrderId > 0) {
+    let target = tableData.value.find((item) => item.id === openDispatchOrderId);
+    if (!target) {
+      try {
+        const detailRes = await getOrderDetailApi(openDispatchOrderId);
+        target = detailRes.data;
+      } catch {
+        // 忽略无法自动恢复的订单 ID
+      }
+    }
+    const nextQuery = { ...route.query };
+    delete nextQuery.openDispatchOrderId;
+    router.replace({ path: '/orders', query: nextQuery });
+    if (target && target.orderStatus === 'PENDING_DISPATCH' && canDispatch.value) {
+      await openDispatchDrawer(target);
+    }
+  }
 });
 
 onUnmounted(() => {
@@ -490,7 +598,7 @@ onUnmounted(() => {
           />
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="165" fixed="right">
+      <el-table-column label="操作" width="220" fixed="right">
           <template #default="{ row }">
             <div class="action-links">
               <el-button link type="primary" :icon="View" @click="openDetailDrawer(row)">
@@ -515,6 +623,15 @@ onUnmounted(() => {
                 推荐派单
               </el-button>
               <el-button
+                v-else-if="canDispatch && row.orderStatus === 'DISPATCHED'"
+                link
+                type="warning"
+                :icon="RefreshRight"
+                @click="handleReassignOrder(row)"
+              >
+                改派
+              </el-button>
+              <el-button
                 v-else-if="canConfirm && row.orderStatus === 'PENDING_CONFIRM'"
                 link
                 type="primary"
@@ -522,6 +639,18 @@ onUnmounted(() => {
                 @click="handleConfirmOrder(row)"
               >
                 代确认
+              </el-button>
+              <el-button
+                v-if="
+                  canCancel &&
+                  (row.orderStatus === 'PENDING_REVIEW' || row.orderStatus === 'PENDING_DISPATCH')
+                "
+                link
+                type="danger"
+                :icon="Close"
+                @click="handleCancelOrder(row)"
+              >
+                取消
               </el-button>
             </div>
           </template>
@@ -719,6 +848,7 @@ onUnmounted(() => {
             </div>
           </div>
         </template>
+        <el-empty v-else-if="!detailLoading" description="订单不存在或加载失败" />
       </div>
     </el-drawer>
 
@@ -772,8 +902,18 @@ onUnmounted(() => {
         </div>
 
         <h4 class="section-subtitle">系统推荐候选 Top 3</h4>
-        <div v-if="recommendList.length === 0" class="empty-sub">
-          当前预约时段暂无同时满足资质与空闲排班的推荐人员，可在下方手动指定
+        <div v-if="recommendList.length === 0" class="empty-sub empty-schedule-guide">
+          <div class="empty-schedule-text">
+            该日期/班次尚未排班或暂无可用空闲人员，请先前往排班管理为服务人员补齐该时段排班。
+          </div>
+          <el-button
+            type="primary"
+            size="small"
+            :icon="Calendar"
+            @click="goScheduleForDispatch"
+          >
+            去排班管理补排班
+          </el-button>
         </div>
 
         <div v-else class="recommend-cards">
@@ -862,6 +1002,22 @@ onUnmounted(() => {
 .bold-text {
   font-weight: 600;
   color: var(--yilin-text-primary);
+}
+
+.empty-schedule-guide {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: 8px;
+  background: #f8fafc;
+  border: 1px dashed #cbd5e1;
+}
+
+.empty-schedule-text {
+  line-height: 1.6;
+  color: var(--yilin-text-secondary);
 }
 
 .sub-text {

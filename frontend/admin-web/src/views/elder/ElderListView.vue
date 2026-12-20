@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus';
 import { Download, Plus, Refresh, Search } from '@element-plus/icons-vue';
 import PageContainer from '@/components/PageContainer.vue';
@@ -16,6 +16,7 @@ import {
   type ElderProfileCreateRequest,
   type ElderProfileUpdateRequest,
   type ElderProfileVO,
+  type UserVO,
 } from '@shared/index';
 import {
   createElderApi,
@@ -24,7 +25,7 @@ import {
   pageEldersApi,
   updateElderApi,
 } from '@/api/elder';
-import { listCommunitiesApi } from '@/api/system';
+import { listCommunitiesApi, pageUsersApi } from '@/api/system';
 import { useAuthStore } from '@/stores/auth';
 
 const authStore = useAuthStore();
@@ -48,10 +49,14 @@ const query = reactive({
 
 const dialogVisible = ref(false);
 const editingId = ref<number | null>(null);
+const editingOriginalUserId = ref<number | null>(null);
 const formRef = ref<FormInstance>();
+const elderUserLoading = ref(false);
+const elderUserOptions = ref<UserVO[]>([]);
 
 const form = reactive({
   elderCode: '',
+  userId: null as number | null,
   communityId: null as number | null,
   name: '',
   gender: 1,
@@ -134,6 +139,49 @@ async function loadCommunities() {
   }
 }
 
+async function loadBindableElderUsers(communityId: number | null, currentBoundUserId: number | null) {
+  elderUserLoading.value = true;
+  try {
+    const [usersRes, eldersRes] = await Promise.all([
+      pageUsersApi({
+        pageNum: 1,
+        pageSize: 100,
+        roleCode: RoleCode.ELDER,
+        communityId: isAreaAdmin.value ? (communityId ?? undefined) : undefined,
+      }),
+      pageEldersApi({
+        pageNum: 1,
+        pageSize: 100,
+        communityId: isAreaAdmin.value ? (communityId ?? undefined) : undefined,
+      }),
+    ]);
+    const occupiedUserIds = new Set<number>();
+    for (const item of eldersRes.data.records) {
+      if (item.userId != null && item.userId !== currentBoundUserId) {
+        occupiedUserIds.add(item.userId);
+      }
+    }
+    elderUserOptions.value = usersRes.data.records.filter(
+      (u) =>
+        (communityId == null || u.communityId === communityId) &&
+        !occupiedUserIds.has(u.id),
+    );
+  } catch {
+    elderUserOptions.value = [];
+  } finally {
+    elderUserLoading.value = false;
+  }
+}
+
+watch(
+  () => form.communityId,
+  (nextCommId, prevCommId) => {
+    if (!dialogVisible.value || nextCommId === prevCommId) return;
+    form.userId = null;
+    loadBindableElderUsers(nextCommId, editingOriginalUserId.value);
+  },
+);
+
 async function fetchElders() {
   loading.value = true;
   try {
@@ -199,11 +247,14 @@ async function handleExportCsv() {
 
 function openCreate() {
   editingId.value = null;
+  editingOriginalUserId.value = null;
+  const defaultCommunityId = isAreaAdmin.value
+    ? (communityList.value[0]?.id ?? null)
+    : (authStore.user?.communityId ?? null);
   Object.assign(form, {
     elderCode: '',
-    communityId: isAreaAdmin.value
-      ? (communityList.value[0]?.id ?? null)
-      : (authStore.user?.communityId ?? null),
+    userId: null,
+    communityId: defaultCommunityId,
     name: '',
     gender: 1,
     birthDate: '',
@@ -218,12 +269,15 @@ function openCreate() {
     status: 1,
   });
   dialogVisible.value = true;
+  loadBindableElderUsers(defaultCommunityId, null);
 }
 
 function openEdit(row: ElderProfileVO) {
   editingId.value = row.id;
+  editingOriginalUserId.value = row.userId ?? null;
   Object.assign(form, {
     elderCode: row.elderCode,
+    userId: row.userId ?? null,
     communityId: row.communityId,
     name: row.name,
     gender: row.gender,
@@ -239,6 +293,7 @@ function openEdit(row: ElderProfileVO) {
     status: row.status,
   });
   dialogVisible.value = true;
+  loadBindableElderUsers(row.communityId, row.userId ?? null);
 }
 
 async function handleSubmit() {
@@ -249,7 +304,10 @@ async function handleSubmit() {
   submitting.value = true;
   try {
     if (editingId.value) {
+      const shouldClearUserId = form.userId == null && editingOriginalUserId.value != null;
       const payload: ElderProfileUpdateRequest = {
+        userId: form.userId ?? null,
+        clearUserId: shouldClearUserId || undefined,
         communityId: isAreaAdmin.value ? form.communityId : undefined,
         name: form.name.trim(),
         gender: form.gender,
@@ -268,6 +326,7 @@ async function handleSubmit() {
       ElMessage.success('更新老人档案成功');
     } else {
       const payload: ElderProfileCreateRequest = {
+        userId: form.userId ?? null,
         communityId: isAreaAdmin.value ? form.communityId : undefined,
         name: form.name.trim(),
         gender: form.gender,
@@ -512,6 +571,25 @@ onMounted(async () => {
           <el-col :span="12">
             <el-form-item label="联系电话" prop="phone">
               <el-input v-model="form.phone" placeholder="选填，11位手机号" />
+            </el-form-item>
+          </el-col>
+          <el-col :span="24">
+            <el-form-item label="关联登录账号">
+              <el-select
+                v-model="form.userId"
+                clearable
+                filterable
+                :loading="elderUserLoading"
+                placeholder="选填，绑定同社区未关联档案的老人账号"
+                style="width: 100%"
+              >
+                <el-option
+                  v-for="u in elderUserOptions"
+                  :key="u.id"
+                  :label="`${u.realName || u.username}（${u.username}${u.phone ? ' · ' + u.phone : ''}）`"
+                  :value="u.id"
+                />
+              </el-select>
             </el-form-item>
           </el-col>
           <el-col :span="24">

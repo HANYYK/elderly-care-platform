@@ -21,6 +21,7 @@ import com.yilin.elderlycare.module.system.entity.CommunityInfo;
 import com.yilin.elderlycare.module.system.entity.SysUser;
 import com.yilin.elderlycare.module.system.mapper.CommunityInfoMapper;
 import com.yilin.elderlycare.module.system.mapper.SysUserMapper;
+import com.yilin.elderlycare.module.system.service.SysNotificationService;
 import com.yilin.elderlycare.security.LoginUser;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DuplicateKeyException;
@@ -65,6 +66,12 @@ public class EmergencyEventService {
             "OTHER", "其他紧急求助"
     );
 
+    private static final Map<String, String> SEVERITY_LABELS = Map.of(
+            SEVERITY_HIGH, "高危紧急",
+            SEVERITY_MEDIUM, "中度紧急",
+            SEVERITY_LOW, "一般求助"
+    );
+
     private static final Set<String> VALID_SEVERITY_LEVELS = Set.of(SEVERITY_LOW, SEVERITY_MEDIUM, SEVERITY_HIGH);
     private static final Set<String> VALID_EVENT_STATUSES = Set.of(
             STATUS_REPORTED, STATUS_PROCESSING, STATUS_RESOLVED, STATUS_FALSE_ALARM
@@ -73,6 +80,7 @@ public class EmergencyEventService {
 
     private final EmergencyEventMapper emergencyEventMapper;
     private final FamilyRelationService familyRelationService;
+    private final SysNotificationService sysNotificationService;
     private final ElderProfileMapper elderProfileMapper;
     private final SysUserMapper sysUserMapper;
     private final CommunityInfoMapper communityInfoMapper;
@@ -130,11 +138,12 @@ public class EmergencyEventService {
             throw new BusinessException(ResultCode.INTERNAL_ERROR, "生成事件编号失败，请重试");
         }
 
-        // 直接批量写入社区全部在岗 DISPATCHER 的站内紧急通知
+        // 直接批量写入社区全部在岗 DISPATCHER 的站内紧急通知（全中文，不暴露英文枚举）
+        String severityLabel = SEVERITY_LABELS.getOrDefault(severityLevel, "一般求助");
         String notifyTitle = "紧急事件待受理：" + eventTypeLabel;
         String notifyContent = String.format(
                 "老人 %s（%s）在 %s 上报%s（编号 %s，紧急程度：%s），请立即受理核查！",
-                elder.getName(), elder.getElderCode(), locationText, eventTypeLabel, entity.getEventNo(), severityLevel);
+                elder.getName(), elder.getElderCode(), locationText, eventTypeLabel, entity.getEventNo(), severityLabel);
         emergencyEventMapper.insertEmergencyNotificationsForCommunityStaff(
                 elder.getCommunityId(), notifyTitle, notifyContent, entity.getId());
 
@@ -236,7 +245,16 @@ public class EmergencyEventService {
         }
 
         EmergencyEvent fresh = emergencyEventMapper.selectById(id);
-        return assembleVOList(List.of(fresh != null ? fresh : event)).get(0);
+        EmergencyEvent target = fresh != null ? fresh : event;
+        String eventTypeLabel = EVENT_TYPE_LABELS.getOrDefault(target.getEventType(), "紧急求助");
+        sysNotificationService.sendNotifications(
+                sysNotificationService.resolveElderResidentReceivers(target.getElderId(), target.getReporterUserId()),
+                "EMERGENCY",
+                "紧急求助已由社区受理",
+                String.format("您上报的%s（编号 %s）已由社区调度员受理跟进，工作人员正尽快核查处置。",
+                        eventTypeLabel, target.getEventNo()),
+                target.getId());
+        return assembleVOList(List.of(target)).get(0);
     }
 
     /**
@@ -270,7 +288,17 @@ public class EmergencyEventService {
         }
 
         EmergencyEvent fresh = emergencyEventMapper.selectById(id);
-        return assembleVOList(List.of(fresh != null ? fresh : event)).get(0);
+        EmergencyEvent target = fresh != null ? fresh : event;
+        String eventTypeLabel = EVENT_TYPE_LABELS.getOrDefault(target.getEventType(), "紧急求助");
+        String resultLabel = STATUS_FALSE_ALARM.equals(resultStatus) ? "核查为误报" : "已处置结案";
+        sysNotificationService.sendNotifications(
+                sysNotificationService.resolveElderResidentReceivers(target.getElderId(), target.getReporterUserId()),
+                "EMERGENCY",
+                "紧急求助已结案（" + resultLabel + "）",
+                String.format("您上报的%s（编号 %s）已完成社区处置（%s）：%s",
+                        eventTypeLabel, target.getEventNo(), resultLabel, handleResult),
+                target.getId());
+        return assembleVOList(List.of(target)).get(0);
     }
 
     private EmergencyEvent requireExistingEvent(Long id) {

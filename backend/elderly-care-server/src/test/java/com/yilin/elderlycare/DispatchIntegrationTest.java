@@ -244,8 +244,10 @@ class DispatchIntegrationTest {
                         .content(objectMapper.writeValueAsString(Map.of("reviewPass", true))))
                 .andExpect(status().isOk());
 
-        // 若测试机器当日恰好不是 2026-12-08，则在事务内将订单预约日对齐到已满排班日 2026-12-08
-        jdbcTemplate.update("UPDATE service_order SET appointment_date = '2026-12-08' WHERE id = ?", fullTestOrderId);
+        // 动态对齐到种子已满排班 id=3 的工作日期
+        jdbcTemplate.update(
+                "UPDATE service_order SET appointment_date = (SELECT work_date FROM staff_schedule WHERE id = 3) WHERE id = ?",
+                fullTestOrderId);
 
         mockMvc.perform(post("/api/v1/orders/" + fullTestOrderId + "/dispatch")
                         .header("Authorization", "Bearer " + staff01Token)

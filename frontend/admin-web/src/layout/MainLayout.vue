@@ -16,7 +16,6 @@ import {
   Document,
   Expand,
   Fold,
-  Key,
   List,
   Medal,
   Monitor,
@@ -62,7 +61,6 @@ const ICON_MAP: Record<string, Component> = {
   OfficeBuilding,
   User,
   UserFilled,
-  Key,
   Setting,
 };
 

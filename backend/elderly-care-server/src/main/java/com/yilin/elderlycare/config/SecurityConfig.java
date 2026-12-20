@@ -51,6 +51,7 @@ public class SecurityConfig {
                                     "/api/v1/auth/login",
                                     "/api/v1/auth/captcha",
                                     "/api/v1/auth/register-area-admin",
+                                    "/api/v1/auth/community-contacts",
                                     "/api/v1/health",
                                     "/favicon.ico"
                             ).permitAll();

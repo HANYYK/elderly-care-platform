@@ -1,8 +1,13 @@
 <script setup lang="ts">
 import { reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { showDialog, showFailToast, showSuccessToast } from 'vant';
-import { resolveSafeRedirect } from '@shared/index';
+import { showFailToast, showSuccessToast } from 'vant';
+import {
+  resolveSafeRedirect,
+  sanitizeTel,
+  type PublicCommunityContactVO,
+} from '@shared/index';
+import { getPublicCommunityContactsApi } from '@/api/auth';
 import { useMobileAuthStore } from '@/stores/auth';
 
 const route = useRoute();
@@ -12,20 +17,29 @@ const authStore = useMobileAuthStore();
 const loading = ref(false);
 const showPassword = ref(false);
 const errorHint = ref('');
+const helpDialogOpen = ref(false);
+const contactsLoading = ref(false);
+const communityContacts = ref<PublicCommunityContactVO[]>([]);
 
 const form = reactive({
   username: '',
   password: '',
 });
 
-function handleContactCommunity() {
-  showDialog({
-    title: '联系社区服务驿站',
-    message:
-      '如您忘记账号密码、需要协助开通长辈账号或绑定家属关系，请联系所在社区网格员或拨打社区便民服务热线。\n\n工作时间：每日 08:00 - 18:00',
-    confirmButtonText: '我知道了',
-    confirmButtonColor: '#0f766e',
-  });
+async function handleContactCommunity() {
+  helpDialogOpen.value = true;
+  if (communityContacts.value.length > 0 || contactsLoading.value) {
+    return;
+  }
+  contactsLoading.value = true;
+  try {
+    const res = await getPublicCommunityContactsApi();
+    communityContacts.value = res.data ?? [];
+  } catch {
+    communityContacts.value = [];
+  } finally {
+    contactsLoading.value = false;
+  }
 }
 
 async function handleSubmit() {
@@ -113,7 +127,7 @@ async function handleSubmit() {
         {{ errorHint }}
       </div>
 
-      <form class="elder-form" @submit.prevent="handleSubmit">
+      <form class="elder-form" novalidate @submit.prevent="handleSubmit">
         <div class="form-field">
           <label for="mobile-username" class="field-label">您的账号</label>
           <input
@@ -128,7 +142,6 @@ async function handleSubmit() {
             autocapitalize="off"
             autocorrect="off"
             enterkeyhint="next"
-            required
           />
         </div>
 
@@ -144,7 +157,6 @@ async function handleSubmit() {
               placeholder="请输入密码"
               autocomplete="current-password"
               enterkeyhint="done"
-              required
             />
             <button
               type="button"
@@ -177,6 +189,39 @@ async function handleSubmit() {
         </button>
       </div>
     </section>
+
+    <van-dialog
+      v-model:show="helpDialogOpen"
+      title="联系社区服务驿站"
+      confirm-button-text="我知道了"
+      confirm-button-color="#0f766e"
+    >
+      <div class="help-dialog-body">
+        <p class="help-dialog-desc">
+          如您忘记账号密码、需要协助开通长辈账号或绑定家属关系，请联系所在社区值班服务台（每日 08:00 - 18:00）：
+        </p>
+        <div v-if="contactsLoading" class="help-loading">正在获取社区服务电话…</div>
+        <ul v-else-if="communityContacts.length > 0" class="help-contact-list">
+          <li v-for="c in communityContacts" :key="c.id" class="help-contact-item">
+            <div class="help-comm-name">{{ c.communityName }}</div>
+            <div class="help-comm-person">
+              <span>联系人：{{ c.contactName }}</span>
+              <a
+                v-if="sanitizeTel(c.contactPhone)"
+                :href="`tel:${sanitizeTel(c.contactPhone)}`"
+                class="help-tel-link"
+              >
+                <van-icon name="phone-o" size="15" aria-hidden="true" />
+                {{ c.contactPhone }}
+              </a>
+            </div>
+          </li>
+        </ul>
+        <p v-else class="help-fallback">
+          暂未获取到社区值班电话，请前往所在社区居委会服务台或联系网格员协助重置密码。
+        </p>
+      </div>
+    </van-dialog>
   </div>
 </template>
 
@@ -188,6 +233,63 @@ async function handleSubmit() {
   flex-direction: column;
   justify-content: center;
   gap: 1.25rem;
+}
+
+.help-dialog-body {
+  padding: 0.75rem 1.25rem 1rem;
+  text-align: left;
+  font-size: var(--elder-scale-small);
+  line-height: 1.6;
+  color: var(--elder-text-secondary);
+}
+
+.help-dialog-desc {
+  margin: 0 0 0.75rem;
+}
+
+.help-loading,
+.help-fallback {
+  margin: 0;
+  color: var(--elder-text-muted);
+}
+
+.help-contact-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.help-contact-item {
+  padding: 0.6rem 0.75rem;
+  border-radius: 10px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+}
+
+.help-comm-name {
+  font-weight: 700;
+  color: var(--elder-text-primary);
+  margin-bottom: 0.25rem;
+}
+
+.help-comm-person {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+
+.help-tel-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  color: #0f766e;
+  font-weight: 700;
+  text-decoration: none;
 }
 
 .hero-header {

@@ -2,6 +2,7 @@ import type {
   ChangePasswordRequest,
   LoginRequest,
   LoginResponse,
+  PublicCommunityContactVO,
   UpdateProfileRequest,
   UserProfile,
 } from '@shared/index';
@@ -25,4 +26,8 @@ export function changePasswordApi(data: ChangePasswordRequest) {
 
 export function updateProfileApi(data: UpdateProfileRequest) {
   return http.put<UserProfile>('/auth/profile', data);
+}
+
+export function getPublicCommunityContactsApi() {
+  return http.get<PublicCommunityContactVO[]>('/auth/community-contacts');
 }

@@ -185,7 +185,8 @@ async function fetchUsers() {
       pageSize: query.pageSize,
       keyword: query.keyword.trim() || undefined,
       status: query.status,
-      roleCode: query.roleCode || undefined,
+      // 区域管理员在「调度员管理」视图仅列 DISPATCHER，避免混列不可维护的角色账号
+      roleCode: isAreaAdmin.value ? 'DISPATCHER' : query.roleCode || undefined,
     });
     tableData.value = res.data.records;
     total.value = res.data.total;
@@ -367,7 +368,13 @@ onMounted(async () => {
         style="width: 220px"
         @keyup.enter="handleSearch"
       />
-      <el-select v-model="query.roleCode" placeholder="全部角色" clearable style="width: 150px">
+      <el-select
+        v-if="!isAreaAdmin"
+        v-model="query.roleCode"
+        placeholder="全部角色"
+        clearable
+        style="width: 150px"
+      >
         <el-option
           v-for="r in filterRoleOptions"
           :key="r.id"

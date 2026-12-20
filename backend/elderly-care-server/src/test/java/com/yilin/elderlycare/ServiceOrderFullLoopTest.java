@@ -160,7 +160,7 @@ class ServiceOrderFullLoopTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data", hasSize(1)));
 
-        String targetDate = "2026-12-20";
+        String targetDate = java.time.LocalDate.now().plusDays(10).toString();
         mockMvc.perform(post("/api/v1/staff/schedules/batch")
                         .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)

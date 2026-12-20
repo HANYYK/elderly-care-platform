@@ -13,6 +13,7 @@ import { listMyFamilyBindingsApi } from '@/api/familyBinding';
 import { getUnreadCountApi, pageNotificationsApi } from '@/api/notification';
 import { pageOrdersApi } from '@/api/order';
 import { useMobileAuthStore } from '@/stores/auth';
+import { useMobileNotificationStore } from '@/stores/notification';
 
 interface ElderOverviewCard {
   elderId: number;
@@ -42,7 +43,8 @@ const loading = ref(false);
 const bindings = ref<FamilyRelationVO[]>([]);
 const orders = ref<OrderVO[]>([]);
 const notifications = ref<NotificationVO[]>([]);
-const unreadCount = ref(0);
+const notificationStore = useMobileNotificationStore();
+const unreadCount = computed(() => notificationStore.unreadCount);
 
 const user = computed(() => authStore.user);
 const roleLabel = computed(() => RoleLabelMap.FAMILY ?? '家属用户');
@@ -110,7 +112,7 @@ async function loadFamilyOverview() {
     ]);
     bindings.value = bindRes.data ?? [];
     orders.value = orderRes.data?.records ?? [];
-    unreadCount.value = Number(unreadRes.data ?? 0);
+    notificationStore.setUnreadCount(Number(unreadRes.data ?? 0));
     notifications.value = notifyRes.data?.records ?? [];
   } catch {
     // 统一由拦截器提示
@@ -229,7 +231,7 @@ onMounted(loadFamilyOverview);
                 <div class="elder-identity">
                   <div class="elder-name-line">
                     <h3 class="elder-name">{{ card.elderName }}</h3>
-                    <van-tag type="primary" plain size="medium">{{ card.relationLabel }}</van-tag>
+                    <van-tag type="primary" plain size="medium">我是TA的{{ card.relationLabel }}</van-tag>
                     <van-tag v-if="card.isPrimary" type="success" plain size="medium">主联系人</van-tag>
                   </div>
                   <p class="elder-community">{{ card.communityName }}</p>

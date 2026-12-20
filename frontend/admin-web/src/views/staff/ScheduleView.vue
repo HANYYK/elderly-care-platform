@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus';
 import { ArrowLeft, ArrowRight, Calendar, Plus, Refresh } from '@element-plus/icons-vue';
 import PageContainer from '@/components/PageContainer.vue';
 import {
+  resolveSafeRedirect,
   RoleCode,
   ScheduleStatusLabelMap,
   ShiftSlotLabelMap,
@@ -24,9 +26,12 @@ import { pageStaffApi } from '@/api/staff';
 import { listCommunitiesApi } from '@/api/system';
 import { useAuthStore } from '@/stores/auth';
 
+const route = useRoute();
+const router = useRouter();
 const authStore = useAuthStore();
 const isAreaAdmin = computed(() => authStore.roles.includes(RoleCode.AREA_ADMIN));
 const canWrite = computed(() => authStore.hasPermission('staff:schedule:write'));
+const returnToPath = ref<string | null>(null);
 
 const SHIFT_SLOTS: { code: ShiftSlot; title: string; timeRange: string }[] = [
   { code: 'MORNING', title: '上午班', timeRange: '08:00 - 12:00' },
@@ -362,6 +367,11 @@ async function handleBatchSubmit() {
     );
     batchDialogVisible.value = false;
     await fetchSchedules();
+    if (returnToPath.value) {
+      const targetPath = returnToPath.value;
+      returnToPath.value = null;
+      await router.push(targetPath);
+    }
   } catch {
     // 统一由拦截器提示
   } finally {
@@ -369,8 +379,57 @@ async function handleBatchSubmit() {
   }
 }
 
+function applyRoutePreFill() {
+  const rawReturnTo = typeof route.query.returnTo === 'string' ? route.query.returnTo : '';
+  returnToPath.value = rawReturnTo ? resolveSafeRedirect(rawReturnTo, '') || null : null;
+
+  const qCommId = Number(route.query.communityId);
+  if (isAreaAdmin.value && Number.isInteger(qCommId) && qCommId > 0) {
+    query.communityId = qCommId;
+  }
+
+  const rawDateFrom = typeof route.query.dateFrom === 'string' ? route.query.dateFrom.trim() : '';
+  const rawDateTo = typeof route.query.dateTo === 'string' ? route.query.dateTo.trim() : '';
+  const isYmd = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s);
+  if (isYmd(rawDateFrom)) {
+    const [y, m, d] = rawDateFrom.split('-').map(Number);
+    currentMonday.value = getMonday(new Date(y, m - 1, d));
+  }
+
+  if (route.query.openBatch === '1' && canWrite.value) {
+    const start = isYmd(rawDateFrom) ? clampToToday(rawDateFrom) : clampToToday(weekDays.value[0].date);
+    const endCandidate = isYmd(rawDateTo) ? clampToToday(rawDateTo) : start;
+    const end = endCandidate < start ? start : endCandidate;
+
+    const rawSlot = typeof route.query.shiftSlot === 'string' ? route.query.shiftSlot.trim() : '';
+    const validSlot = SHIFT_SLOTS.some((s) => s.code === rawSlot)
+      ? ([rawSlot] as ShiftSlot[])
+      : (['MORNING', 'AFTERNOON'] as ShiftSlot[]);
+
+    const rawStaffIds = typeof route.query.staffIds === 'string' ? route.query.staffIds : '';
+    const parsedStaffIds = rawStaffIds
+      .split(',')
+      .map((s) => Number(s.trim()))
+      .filter((id) => Number.isInteger(id) && activeStaffOptions.value.some((st) => st.id === id));
+
+    const fallbackStaffIds =
+      parsedStaffIds.length > 0
+        ? parsedStaffIds
+        : activeStaffOptions.value
+            .filter((s) => !query.communityId || s.communityId === query.communityId)
+            .map((s) => s.id);
+
+    batchForm.staffIds = fallbackStaffIds;
+    batchForm.dateRange = [start, end];
+    batchForm.shiftSlots = validSlot;
+    batchForm.maxOrders = 2;
+    batchDialogVisible.value = true;
+  }
+}
+
 onMounted(async () => {
   await loadFilterOptions();
+  applyRoutePreFill();
   await fetchSchedules();
 });
 </script>

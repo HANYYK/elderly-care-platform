@@ -218,6 +218,7 @@ watch(
 );
 
 async function handleSubmit() {
+  if (submitting.value) return;
   if (!form.elderId) {
     showFailToast('请先选择服务对象');
     return;
@@ -287,9 +288,11 @@ onMounted(initBookingData);
         <!-- 家属端：固定顶部显示正在为谁预约与切换入口；老年端完全隐藏选人UI -->
         <section v-if="isFamilyPort && selectedElder" class="elder-card family-elder-bar">
           <div class="family-elder-info">
-            <span class="family-bar-label">正在为</span>
+            <span v-if="selectedElderRelation" class="family-bar-label">
+              正在以「{{ selectedElderRelation }}」身份为
+            </span>
+            <span v-else class="family-bar-label">正在为</span>
             <strong class="family-bar-name">{{ selectedElder.name }}</strong>
-            <span v-if="selectedElderRelation" class="family-bar-rel">（{{ selectedElderRelation }}）</span>
             <span class="family-bar-label">预约</span>
           </div>
           <button type="button" class="link-btn switch-elder-btn touch-target" @click="elderPickerOpen = true">
@@ -384,6 +387,9 @@ onMounted(initBookingData);
               <span class="slot-time">{{ slot.timeText }}</span>
             </button>
           </div>
+          <p class="slot-schedule-tip">
+            温馨提示：若所选时段暂未开放排班，您仍可直接提交，社区审核后将统筹安排服务人员。
+          </p>
         </section>
 
         <!-- 3. 地址电话与备注 -->
@@ -469,7 +475,7 @@ onMounted(initBookingData);
               <span class="select-name">
                 {{ elder.name }}
                 <template v-if="elderRelationMap.get(elder.id)">
-                  （{{ elderRelationMap.get(elder.id) }}）
+                  （我是TA的{{ elderRelationMap.get(elder.id) }}）
                 </template>
               </span>
               <span class="select-tag">{{ elder.communityName }}</span>
@@ -766,6 +772,13 @@ onMounted(initBookingData);
   color: var(--elder-text-muted);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+.slot-schedule-tip {
+  margin: 0.65rem 0 0;
+  font-size: var(--elder-scale-small);
+  line-height: 1.5;
+  color: var(--elder-text-muted);
 }
 
 .field-label {

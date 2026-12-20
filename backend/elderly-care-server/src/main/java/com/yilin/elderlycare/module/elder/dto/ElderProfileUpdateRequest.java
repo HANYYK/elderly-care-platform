@@ -18,6 +18,9 @@ public class ElderProfileUpdateRequest {
 
     private Long userId;
 
+    /** 显式清空关联登录账号（前端清空下拉时传 true，不传时保留原绑定以兼容局部更新） */
+    private Boolean clearUserId;
+
     private Long communityId;
 
     @NotBlank(message = "老人姓名不能为空")

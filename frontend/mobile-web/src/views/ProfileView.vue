@@ -7,15 +7,17 @@ import { changePasswordApi, updateProfileApi } from '@/api/auth';
 import { getUnreadCountApi } from '@/api/notification';
 import { listCommunitiesApi } from '@/api/service';
 import { useMobileAuthStore } from '@/stores/auth';
+import { useMobileNotificationStore } from '@/stores/notification';
 
 const PASSWORD_STRENGTH_RE = /^(?=.*[A-Za-z])(?=.*\d)\S{8,32}$/;
 const PHONE_RE = /^1[3-9]\d{9}$/;
 
 const router = useRouter();
 const authStore = useMobileAuthStore();
+const notificationStore = useMobileNotificationStore();
 
 const community = ref<CommunityInfo | null>(null);
-const unreadCount = ref(0);
+const unreadCount = computed(() => notificationStore.unreadCount);
 const profilePopupOpen = ref(false);
 const profileSubmitting = ref(false);
 const passwordPopupOpen = ref(false);
@@ -124,7 +126,7 @@ async function loadCommunityDetail() {
     ]);
     const commId = user.value?.communityId;
     community.value = res.data.find((c) => c.id === commId) ?? res.data[0] ?? null;
-    unreadCount.value = Number(unreadRes.data ?? 0);
+    notificationStore.setUnreadCount(Number(unreadRes.data ?? 0));
   } catch {
     community.value = null;
   }

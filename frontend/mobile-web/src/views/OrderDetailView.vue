@@ -114,14 +114,20 @@ const progressNodes = computed<ProgressNode[]>(() => {
   const travelExtra =
     d.travelMinutes !== null && d.travelMinutes !== undefined ? `路程 ${d.travelMinutes} 分钟` : undefined;
 
-  return [
+  const nodes: ProgressNode[] = [
     { key: 'ACCEPTED', label: '已接单', time: acceptedTime, done: reached.has('ACCEPTED') },
-    { key: 'DEPARTED', label: '已出发', time: departTime, done: reached.has('DEPARTED') },
+  ];
+  // 防御历史无 departTime 但已到达的数据：不渲染“已出发 暂未到达此节点”的矛盾节点
+  if (departTime || !reached.has('ARRIVED')) {
+    nodes.push({ key: 'DEPARTED', label: '已出发', time: departTime, done: reached.has('DEPARTED') });
+  }
+  nodes.push(
     { key: 'ARRIVED', label: '已到达', time: checkInTime, extra: travelExtra, done: reached.has('ARRIVED') },
     { key: 'IN_SERVICE', label: '服务中', time: checkInTime, done: reached.has('IN_SERVICE') },
     { key: 'PENDING_CONFIRM', label: '待确认', time: checkOutTime, done: reached.has('PENDING_CONFIRM') },
     { key: 'COMPLETED', label: '已完成', time: confirmedAt, done: reached.has('COMPLETED') },
-  ];
+  );
+  return nodes;
 });
 
 function revokeCheckInPhoto() {
@@ -178,7 +184,7 @@ async function fetchDetail() {
 }
 
 async function handleConfirmOrder() {
-  if (!detail.value) return;
+  if (confirmSubmitting.value || !detail.value) return;
   try {
     await showConfirmDialog({
       title: '确认服务完成',
@@ -203,7 +209,7 @@ async function handleConfirmOrder() {
 }
 
 async function handleSubmitEvaluation() {
-  if (!detail.value) return;
+  if (evalSubmitting.value || !detail.value) return;
   evalSubmitting.value = true;
   try {
     await submitEvaluationApi(detail.value.id, {
@@ -222,7 +228,7 @@ async function handleSubmitEvaluation() {
 }
 
 async function submitCancel() {
-  if (!detail.value) return;
+  if (cancelSubmitting.value || !detail.value) return;
   if (!cancelReason.value.trim()) {
     showFailToast('请填写取消原因');
     return;
@@ -511,6 +517,13 @@ onBeforeUnmount(() => {
           </van-button>
         </div>
       </template>
+
+      <div v-else class="elder-card empty-detail-card">
+        <van-empty description="订单不存在或已失效" />
+        <van-button type="primary" size="large" block round @click="router.push('/orders')">
+          {{ isFamilyPort ? '返回服务记录' : '返回我的订单' }}
+        </van-button>
+      </div>
     </van-skeleton>
 
     <van-popup v-model:show="cancelDialogOpen" position="bottom" round closeable>

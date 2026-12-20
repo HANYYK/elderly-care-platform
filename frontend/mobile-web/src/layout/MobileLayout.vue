@@ -24,28 +24,28 @@ const showBack = computed(() => Boolean(route.meta.showBack) && !isFamilyMainTab
 const hideTabbar = computed(
   () => !authStore.isWorker && Boolean(route.meta.hideTabbar) && !isFamilyMainTab.value,
 );
-const workerMessageBadge = computed<number | string | undefined>(() => {
+const unreadBadge = computed<number | string | undefined>(() => {
   const count = notificationStore.unreadCount;
   if (count <= 0) return undefined;
   return count > 99 ? '99+' : count;
 });
 
-function syncWorkerUnreadBadge() {
-  if (authStore.isAuthenticated && authStore.isWorker) {
+function syncUnreadBadge() {
+  if (authStore.isAuthenticated) {
     notificationStore.refreshUnreadCount();
   } else {
     notificationStore.resetUnread();
   }
 }
 
-onMounted(syncWorkerUnreadBadge);
+onMounted(syncUnreadBadge);
 
 watch(
   () => [authStore.isAuthenticated, authStore.isWorker, route.path] as const,
-  ([authed, isWorker]) => {
-    if (authed && isWorker) {
+  ([authed]) => {
+    if (authed) {
       notificationStore.refreshUnreadCount();
-    } else if (!authed || !isWorker) {
+    } else {
       notificationStore.resetUnread();
     }
   },
@@ -91,7 +91,7 @@ function handleBack() {
     >
       <van-tabbar-item replace to="/staff/tasks" icon="todo-list-o">待服务</van-tabbar-item>
       <van-tabbar-item replace to="/staff/schedule" icon="calendar-o">排班</van-tabbar-item>
-      <van-tabbar-item replace to="/staff/messages" icon="chat-o" :badge="workerMessageBadge">
+      <van-tabbar-item replace to="/staff/messages" icon="chat-o" :badge="unreadBadge">
         消息
       </van-tabbar-item>
       <van-tabbar-item replace to="/staff/profile" icon="user-o">我的</van-tabbar-item>
@@ -108,7 +108,7 @@ function handleBack() {
       <van-tabbar-item replace to="/home" icon="friends-o">总览</van-tabbar-item>
       <van-tabbar-item replace to="/booking" icon="calendar-o">预约</van-tabbar-item>
       <van-tabbar-item replace to="/orders" icon="notes-o">记录</van-tabbar-item>
-      <van-tabbar-item replace to="/profile" icon="user-o">我的</van-tabbar-item>
+      <van-tabbar-item replace to="/profile" icon="user-o" :badge="unreadBadge">我的</van-tabbar-item>
     </van-tabbar>
 
     <van-tabbar
@@ -122,7 +122,7 @@ function handleBack() {
       <van-tabbar-item replace to="/home" icon="wap-home-o">首页</van-tabbar-item>
       <van-tabbar-item replace to="/services" icon="apps-o">服务分类</van-tabbar-item>
       <van-tabbar-item replace to="/orders" icon="orders-o">我的订单</van-tabbar-item>
-      <van-tabbar-item replace to="/profile" icon="user-o">我的</van-tabbar-item>
+      <van-tabbar-item replace to="/profile" icon="user-o" :badge="unreadBadge">我的</van-tabbar-item>
     </van-tabbar>
   </div>
 </template>

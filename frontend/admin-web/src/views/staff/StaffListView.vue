@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { ElMessage, type FormInstance, type FormRules } from 'element-plus';
 import { ArrowDown, Plus, Refresh, Search, StarFilled } from '@element-plus/icons-vue';
 import PageContainer from '@/components/PageContainer.vue';
@@ -17,6 +17,7 @@ import {
   type StaffSkillVO,
   type StaffUpdateRequest,
   type StaffVO,
+  type UserVO,
 } from '@shared/index';
 import {
   createStaffApi,
@@ -27,7 +28,7 @@ import {
   updateStaffApi,
   updateStaffStatusApi,
 } from '@/api/staff';
-import { listCommunitiesApi } from '@/api/system';
+import { listCommunitiesApi, pageUsersApi } from '@/api/system';
 import { useAuthStore } from '@/stores/auth';
 
 const authStore = useAuthStore();
@@ -53,9 +54,13 @@ const query = reactive({
 
 const dialogVisible = ref(false);
 const editingId = ref<number | null>(null);
+const editingOriginalUserId = ref<number | null>(null);
 const formRef = ref<FormInstance>();
+const workerUserLoading = ref(false);
+const workerUserOptions = ref<UserVO[]>([]);
 
 const form = reactive({
+  userId: null as number | null,
   communityId: undefined as number | undefined,
   staffName: '',
   phone: '',
@@ -112,6 +117,52 @@ async function loadOptions() {
   enabledSkillList.value = skillRes.data;
 }
 
+async function loadBindableWorkerUsers(
+  communityId: number | undefined,
+  currentBoundUserId: number | null,
+) {
+  workerUserLoading.value = true;
+  try {
+    const [usersRes, staffRes] = await Promise.all([
+      pageUsersApi({
+        pageNum: 1,
+        pageSize: 100,
+        roleCode: RoleCode.WORKER,
+        communityId: isAreaAdmin.value ? communityId : undefined,
+      }),
+      pageStaffApi({
+        pageNum: 1,
+        pageSize: 100,
+        communityId: isAreaAdmin.value ? communityId : undefined,
+      }),
+    ]);
+    const occupiedUserIds = new Set<number>();
+    for (const item of staffRes.data.records) {
+      if (item.userId != null && item.userId !== currentBoundUserId) {
+        occupiedUserIds.add(item.userId);
+      }
+    }
+    workerUserOptions.value = usersRes.data.records.filter(
+      (u) =>
+        (communityId == null || u.communityId === communityId) &&
+        !occupiedUserIds.has(u.id),
+    );
+  } catch {
+    workerUserOptions.value = [];
+  } finally {
+    workerUserLoading.value = false;
+  }
+}
+
+watch(
+  () => form.communityId,
+  (nextCommId, prevCommId) => {
+    if (!dialogVisible.value || nextCommId === prevCommId) return;
+    form.userId = null;
+    loadBindableWorkerUsers(nextCommId, editingOriginalUserId.value);
+  },
+);
+
 async function fetchStaffList() {
   loading.value = true;
   try {
@@ -148,10 +199,13 @@ function handleReset() {
 
 function openCreateDialog() {
   editingId.value = null;
+  editingOriginalUserId.value = null;
+  const defaultCommunityId = isAreaAdmin.value
+    ? communityList.value[0]?.id
+    : (authStore.user?.communityId ?? undefined);
   Object.assign(form, {
-    communityId: isAreaAdmin.value
-      ? communityList.value[0]?.id
-      : (authStore.user?.communityId ?? undefined),
+    userId: null,
+    communityId: defaultCommunityId,
     staffName: '',
     phone: '',
     gender: 2,
@@ -160,11 +214,14 @@ function openCreateDialog() {
     serviceStatus: 'ACTIVE',
   });
   dialogVisible.value = true;
+  loadBindableWorkerUsers(defaultCommunityId, null);
 }
 
 function openEditDialog(row: StaffVO) {
   editingId.value = row.id;
+  editingOriginalUserId.value = row.userId ?? null;
   Object.assign(form, {
+    userId: row.userId ?? null,
     communityId: row.communityId,
     staffName: row.staffName,
     phone: row.phone,
@@ -174,6 +231,7 @@ function openEditDialog(row: StaffVO) {
     serviceStatus: row.serviceStatus,
   });
   dialogVisible.value = true;
+  loadBindableWorkerUsers(row.communityId, row.userId ?? null);
 }
 
 async function handleSubmit() {
@@ -183,7 +241,10 @@ async function handleSubmit() {
   submitting.value = true;
   try {
     if (editingId.value) {
+      const shouldClearUserId = form.userId == null && editingOriginalUserId.value != null;
       const payload: StaffUpdateRequest = {
+        userId: form.userId ?? null,
+        clearUserId: shouldClearUserId || undefined,
         communityId: isAreaAdmin.value ? form.communityId : undefined,
         staffName: form.staffName.trim(),
         phone: form.phone.trim(),
@@ -196,6 +257,7 @@ async function handleSubmit() {
       ElMessage.success('服务人员档案已更新');
     } else {
       const payload: StaffCreateRequest = {
+        userId: form.userId ?? null,
         communityId: isAreaAdmin.value ? form.communityId : authStore.user?.communityId,
         staffName: form.staffName.trim(),
         phone: form.phone.trim(),
@@ -496,6 +558,25 @@ onMounted(async () => {
                   :key="item.id"
                   :label="item.communityName"
                   :value="item.id"
+                />
+              </el-select>
+            </el-form-item>
+          </el-col>
+          <el-col :span="24">
+            <el-form-item label="关联登录账号">
+              <el-select
+                v-model="form.userId"
+                clearable
+                filterable
+                :loading="workerUserLoading"
+                placeholder="选填，绑定同社区未关联档案的上门服务人员账号"
+                style="width: 100%"
+              >
+                <el-option
+                  v-for="u in workerUserOptions"
+                  :key="u.id"
+                  :label="`${u.realName || u.username}（${u.username}${u.phone ? ' · ' + u.phone : ''}）`"
+                  :value="u.id"
                 />
               </el-select>
             </el-form-item>

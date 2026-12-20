@@ -22,6 +22,7 @@ import com.yilin.elderlycare.module.staff.entity.ServiceStaff;
 import com.yilin.elderlycare.module.staff.mapper.ServiceStaffMapper;
 import com.yilin.elderlycare.module.system.entity.SysUser;
 import com.yilin.elderlycare.module.system.mapper.SysUserMapper;
+import com.yilin.elderlycare.module.system.service.SysNotificationService;
 import com.yilin.elderlycare.security.LoginUser;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DuplicateKeyException;
@@ -46,6 +47,7 @@ public class EvaluationService {
     private final ServiceStaffMapper serviceStaffMapper;
     private final ElderProfileMapper elderProfileMapper;
     private final SysUserMapper sysUserMapper;
+    private final SysNotificationService sysNotificationService;
 
     @SchedulerOnly
     @Transactional(rollbackFor = Exception.class)
@@ -78,6 +80,17 @@ public class EvaluationService {
         int updated = serviceOrderMapper.updateById(order);
         if (updated == 0) {
             throw new BusinessException(ResultCode.CONFLICT, "订单状态已变更，请刷新后重试");
+        }
+
+        // 通知执行服务人员订单已获确认完成
+        ServiceStaff staff = serviceStaffMapper.selectById(record.getStaffId());
+        if (staff != null && staff.getUserId() != null) {
+            sysNotificationService.sendNotification(
+                    staff.getUserId(),
+                    "ORDER",
+                    "服务已确认完成",
+                    String.format("您执行的订单 %s 已获用户确认完成，感谢您的辛勤服务。", order.getOrderNo()),
+                    order.getId());
         }
     }
 
@@ -139,6 +152,17 @@ public class EvaluationService {
         int updated = serviceOrderMapper.updateById(order);
         if (updated == 0) {
             throw new BusinessException(ResultCode.CONFLICT, "订单状态已变更，请刷新后重试");
+        }
+
+        // 通知被评价服务人员收到新评价
+        if (staff.getUserId() != null) {
+            sysNotificationService.sendNotification(
+                    staff.getUserId(),
+                    "ORDER",
+                    "收到新的服务评价",
+                    String.format("您服务的订单 %s 收到用户评价（综合评分 %d 分），综合服务评分已同步更新。",
+                            order.getOrderNo(), evaluation.getOverallScore()),
+                    order.getId());
         }
 
         return toVO(evaluation);

@@ -10,10 +10,12 @@ import {
 } from '@shared/index';
 import { listCommunitiesApi, listServiceItemsApi } from '@/api/service';
 import { useMobileAuthStore } from '@/stores/auth';
+import { useMobileNotificationStore } from '@/stores/notification';
 import FamilyHomeView from '@/views/FamilyHomeView.vue';
 
 const router = useRouter();
 const authStore = useMobileAuthStore();
+const notificationStore = useMobileNotificationStore();
 
 const loading = ref(false);
 const featuredServices = ref<ServiceItemVO[]>([]);
@@ -48,6 +50,13 @@ async function loadHomeData() {
 function goToServices() {
   detailVisible.value = false;
   router.push('/services');
+}
+
+function goBookSelectedService() {
+  if (!selectedService.value) return;
+  const serviceItemId = String(selectedService.value.id);
+  detailVisible.value = false;
+  router.push({ path: '/booking', query: { serviceItemId } });
 }
 
 function openServiceDetail(item: ServiceItemVO) {
@@ -93,6 +102,19 @@ onMounted(() => {
         <span class="role-badge">{{ roleLabel }}</span>
       </div>
     </section>
+
+    <button
+      v-if="notificationStore.unreadCount > 0"
+      type="button"
+      class="elder-unread-strip touch-target"
+      @click="router.push('/notifications')"
+    >
+      <span class="unread-strip-left">
+        <van-icon name="bell-o" size="22" aria-hidden="true" />
+        <span>您有 {{ notificationStore.unreadCount }} 条未读服务通知，点击查看</span>
+      </span>
+      <van-icon name="arrow" size="18" aria-hidden="true" />
+    </button>
 
     <section class="emergency-hero-wrap" aria-label="一键紧急求助">
       <button
@@ -195,7 +217,10 @@ onMounted(() => {
           <span>{{ selectedService.durationMinutes }} 分钟</span>
         </div>
         <p class="popup-desc">{{ selectedService.description || '暂无补充说明' }}</p>
-        <van-button type="primary" size="large" block round @click="goToServices">
+        <van-button type="primary" size="large" block round @click="goBookSelectedService">
+          立即预约
+        </van-button>
+        <van-button type="primary" plain size="large" block round @click="goToServices">
           前往服务分类浏览全部
         </van-button>
       </div>
@@ -273,6 +298,29 @@ onMounted(() => {
   border-top: 1px solid #e2e8f0;
   font-size: var(--elder-scale-small);
   color: var(--elder-text-secondary);
+}
+
+.elder-unread-strip {
+  width: 100%;
+  padding: 0.8rem 1rem;
+  border-radius: 14px;
+  border: 1px solid #99f6e4;
+  background: #f0fdfa;
+  color: #0f5f59;
+  font-size: var(--elder-scale-body);
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.unread-strip-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
 }
 
 .emergency-hero-wrap {

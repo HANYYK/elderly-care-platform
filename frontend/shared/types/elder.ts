@@ -52,7 +52,9 @@ export interface ElderProfileCreateRequest {
 }
 
 /** 修改老人档案请求体 */
-export type ElderProfileUpdateRequest = Omit<ElderProfileCreateRequest, 'elderCode'>;
+export type ElderProfileUpdateRequest = Omit<ElderProfileCreateRequest, 'elderCode'> & {
+  clearUserId?: boolean;
+};
 
 /** 老人与家属绑定关系展示对象 */
 export interface FamilyRelationVO {

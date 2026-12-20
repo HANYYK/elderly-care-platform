@@ -173,18 +173,6 @@ const routes: RouteRecordRaw[] = [
         },
       },
       {
-        path: 'system/roles',
-        name: 'SystemRoles',
-        component: () => import('@/views/system/RoleManageView.vue'),
-        meta: {
-          title: '角色权限',
-          permission: 'system:role:assign',
-          icon: 'Key',
-          group: '系统管理',
-          requiresAuth: true,
-        },
-      },
-      {
         path: 'system/logs',
         name: 'SystemLogs',
         component: () => import('@/views/system/OperationLogView.vue'),

@@ -32,6 +32,23 @@ public interface OrderDispatchMapper extends BaseMapper<OrderDispatch> {
                                       @Param("respondedAt") LocalDateTime respondedAt);
 
     /**
+     * 调度员人工改派原子条件更新（仅 PENDING_ACCEPT 可置为 REASSIGNED，保障并发改派/接单安全）
+     */
+    @Update("""
+            UPDATE order_dispatch
+            SET dispatch_status = 'REASSIGNED',
+                responded_at = #{respondedAt},
+                reject_reason = #{reason},
+                update_time = NOW()
+            WHERE id = #{dispatchId}
+              AND dispatch_status = 'PENDING_ACCEPT'
+              AND deleted = 0
+            """)
+    int markDispatchManualReassigned(@Param("dispatchId") Long dispatchId,
+                                     @Param("respondedAt") LocalDateTime respondedAt,
+                                     @Param("reason") String reason);
+
+    /**
      * 统计服务人员当前仍在进行中的已接单派单数量（用于调岗与删号前置校验）
      */
     @Select("""

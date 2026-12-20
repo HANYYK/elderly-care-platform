@@ -6,10 +6,6 @@ import com.yilin.elderlycare.common.constant.OrderStatus;
 import com.yilin.elderlycare.common.constant.RoleCode;
 import com.yilin.elderlycare.common.exception.BusinessException;
 import com.yilin.elderlycare.common.security.SecurityScopeUtils;
-import com.yilin.elderlycare.module.elder.entity.ElderProfile;
-import com.yilin.elderlycare.module.elder.entity.FamilyRelation;
-import com.yilin.elderlycare.module.elder.mapper.ElderProfileMapper;
-import com.yilin.elderlycare.module.elder.mapper.FamilyRelationMapper;
 import com.yilin.elderlycare.module.file.service.FileStorageService;
 import com.yilin.elderlycare.module.order.dto.CheckInRequest;
 import com.yilin.elderlycare.module.order.dto.DepartRequest;
@@ -24,10 +20,9 @@ import com.yilin.elderlycare.module.order.mapper.ServiceExecutionRecordMapper;
 import com.yilin.elderlycare.module.order.mapper.ServiceOrderMapper;
 import com.yilin.elderlycare.module.staff.entity.ServiceStaff;
 import com.yilin.elderlycare.module.staff.mapper.ServiceStaffMapper;
-import com.yilin.elderlycare.module.system.entity.SysNotification;
 import com.yilin.elderlycare.module.system.entity.SysUser;
-import com.yilin.elderlycare.module.system.mapper.SysNotificationMapper;
 import com.yilin.elderlycare.module.system.mapper.SysUserMapper;
+import com.yilin.elderlycare.module.system.service.SysNotificationService;
 import com.yilin.elderlycare.security.LoginUser;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -40,7 +35,6 @@ import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -69,10 +63,8 @@ public class ExecutionRecordService {
     private final OrderDispatchMapper orderDispatchMapper;
     private final ServiceExecutionRecordMapper executionRecordMapper;
     private final ServiceStaffMapper serviceStaffMapper;
-    private final ElderProfileMapper elderProfileMapper;
-    private final FamilyRelationMapper familyRelationMapper;
-    private final SysNotificationMapper sysNotificationMapper;
     private final SysUserMapper sysUserMapper;
+    private final SysNotificationService sysNotificationService;
     private final FileStorageService fileStorageService;
 
     /**
@@ -143,7 +135,7 @@ public class ExecutionRecordService {
                 request.getCheckInPhotoKey(), loginUser.getUserId());
         validateCoordinates(request.getLng(), request.getLat());
 
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS);
         ServiceExecutionRecord record = new ServiceExecutionRecord();
         record.setOrderId(orderId);
         record.setStaffId(acceptedDispatch.getStaffId());
@@ -162,16 +154,18 @@ public class ExecutionRecordService {
         // 同步原子回填 sys_file_upload.biz_id，持久化文件与订单单次归属绑定
         fileStorageService.bindFileToOrder(normalizedPhotoKey, orderId, loginUser.getUserId());
 
+        // 若接口调用跳过出发直接签到，自动补记 departTime 以保证时间线连续并统一推送到达通知
+        if (order.getDepartTime() == null) {
+            order.setDepartTime(now);
+        }
         order.setOrderStatus(OrderStatus.IN_SERVICE.name());
         int updated = serviceOrderMapper.updateById(order);
         if (updated == 0) {
             throw new BusinessException(ResultCode.CONFLICT, "订单状态已变更，请刷新后重试");
         }
 
-        // 若该订单已记录出发，则在签到后向老人及已审批家属推送“已到达”通知（异常隔离不回滚主流程）
-        if (order.getDepartTime() != null) {
-            pushOrderProgressNotifications(order, ARRIVE_NOTIFY_TITLE, ARRIVE_NOTIFY_CONTENT);
-        }
+        // 签到后向老人及已审批家属推送“已到达”通知（异常隔离不回滚主流程）
+        pushOrderProgressNotifications(order, ARRIVE_NOTIFY_TITLE, ARRIVE_NOTIFY_CONTENT);
 
         return toVO(record);
     }
@@ -215,6 +209,12 @@ public class ExecutionRecordService {
         if (updated == 0) {
             throw new BusinessException(ResultCode.CONFLICT, "订单状态已变更，请刷新后重试");
         }
+
+        // 完工后通知老人及已审批家属确认验收
+        pushOrderProgressNotifications(
+                order,
+                "服务已完工，请确认验收",
+                String.format("您的服务订单 %s 已由服务人员提交完工记录，请在订单详情中核对并确认完成。", order.getOrderNo()));
 
         return toVO(record);
     }
@@ -264,44 +264,9 @@ public class ExecutionRecordService {
      * 通知失败仅记录错误日志，绝不回滚出发/签到留痕主事务。
      */
     private void pushOrderProgressNotifications(ServiceOrder order, String title, String content) {
-        try {
-            Set<Long> receiverIds = new LinkedHashSet<>();
-            ElderProfile elder = elderProfileMapper.selectById(order.getElderId());
-            if (elder != null && elder.getUserId() != null) {
-                receiverIds.add(elder.getUserId());
-            }
-
-            List<FamilyRelation> approvedRelations = familyRelationMapper.selectList(
-                    new LambdaQueryWrapper<FamilyRelation>()
-                            .eq(FamilyRelation::getElderId, order.getElderId())
-                            .eq(FamilyRelation::getBindStatus, "APPROVED"));
-            for (FamilyRelation rel : approvedRelations) {
-                if (rel.getFamilyUserId() != null) {
-                    receiverIds.add(rel.getFamilyUserId());
-                }
-            }
-
-            // 老人本人作为下单人时合并去重推送；已解绑家属不再通过 requesterUserId 绕过审核绑定推送
-            if (order.getRequesterUserId() != null && !receiverIds.contains(order.getRequesterUserId())) {
-                SysUser requester = sysUserMapper.selectById(order.getRequesterUserId());
-                if (requester != null && RoleCode.ELDER.equals(requester.getUserType())) {
-                    receiverIds.add(requester.getId());
-                }
-            }
-
-            for (Long receiverId : receiverIds) {
-                SysNotification notification = new SysNotification();
-                notification.setReceiverUserId(receiverId);
-                notification.setNotifyType("ORDER");
-                notification.setTitle(title);
-                notification.setContent(content);
-                notification.setBizId(order.getId());
-                notification.setIsRead(0);
-                sysNotificationMapper.insert(notification);
-            }
-        } catch (Exception ex) {
-            log.error("推送订单出发/到达节点通知失败, orderId={}, title={}", order.getId(), title, ex);
-        }
+        Set<Long> receiverIds = sysNotificationService.resolveElderResidentReceivers(
+                order.getElderId(), order.getRequesterUserId());
+        sysNotificationService.sendNotifications(receiverIds, "ORDER", title, content, order.getId());
     }
 
     public void checkExecutorPermission(ServiceOrder order, Long assignedStaffId, LoginUser loginUser) {

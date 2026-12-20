@@ -5,7 +5,7 @@
 ### 1.1 后端自动化集成测试（JUnit 5 + MockMvc 直连 MySQL 8）
 所有业务集成测试均通过 `@SpringBootTest` + `@AutoConfigureMockMvc` **直连本地真实 MySQL 8（`elderly_care_db`）** 执行，使用 `@Transactional` 在每个测试用例结束后自动回滚，不使用 H2 内存库或对 Mapper 做 Mock 替身。
 
-当前仓库共包含 **27 个活跃集成测试类（91 条用例）** 与 **2 个 `@Disabled` 离线实验/压测类**（共 29 个测试类；常规 `mvn test` 执行 27 个活跃类 91 条用例，离线实验类自动跳过）：
+当前仓库共包含 **31 个活跃集成测试类（105 条用例）** 与 **2 个 `@Disabled` 离线实验/压测类**（共 33 个测试文件；常规 `mvn test` 执行 31 个活跃类 105 条用例，跳过 1 条离线仿真，`Tests run: 106, Failures: 0, Errors: 0, Skipped: 1`）：
 
 | 序号 | 测试类 | 用例数 | 覆盖模块与核心验证点 |
 | --- | --- | ---: | --- |
@@ -36,6 +36,10 @@
 | 25 | `RoleBoundaryRegressionTest` | 3 | ADMIN/DISPATCHER 调用居民侧与一线执行接口 403、WORKER 水平/垂直越权看板/他人执行记录/评价/凭证照片拦截、5 类内置角色权限矩阵与内置 admin 防锁死保护 |
 | 26 | `SecurityAndLogicHardeningTest` | 8 | `token_version` 全局吊销（改密/重置/禁用立即失效旧 JWT）、登录连续失败 5 次后 429、防提权与跨社区账号绑定拦截、文件上传 RBAC 与 fileKey 单次绑定防劫持、家属解绑即时回收订单访问权、派单超时原子回退等 |
 | 27 | `WorkerPermissionSegregationTest` | 5 | WORKER 越权调用审核/派单/建档/排班/应急受理 403 且数据未变；DISPATCHER 管理与一线执行权限边界；ADMIN 管理保留、执行与居民侧禁用；`StaffIdentityGuard` 双角色/绑定档案拦截；回退开关 `segregate-worker-permissions=false` 放行验证 |
+| 28 | `BugfixRegressionIntegrationTest` | 6 | 全代码库 P1/P2/P3 缺陷回归验证（含人员调岗保留 `userId`、解绑家属即时屏蔽订单通知、跨社区校验等） |
+| 29 | `AccountProfileBindingIntegrationTest` | 2 | 任务 42：调度员建 `ELDER`/`WORKER` 账号并绑定档案→下单/紧急求助/接单签到全闭环、`clearUserId` 显式解绑与局部更新保底 |
+| 30 | `FullLifecycleNotificationIntegrationTest` | 2 | 任务 43：订单全节点（预约/审核/派单/拒单/接单/出发/签到/完工/确认/评价）与应急上报/受理/结案全中文通知校验（无 `HIGH` 枚举泄漏）及短窗口防重 |
+| 31 | `OrderCancelAndReassignIntegrationTest` | 4 | 任务 45/46/47：调度员代取消与 RBAC 403、人工改派释放满排班与原人员通知、6 线程并发改派严格 1 成功 5 冲突、直调签到自动补记 `depart_time` 与到达通知、公开社区联系接口匿名 200 |
 | — | `DispatchAlgorithmComparisonTest`（`@Disabled`） | 1（跳过） | 派单算法五策略 × 六指标离线仿真对照（含 60% 常规与 30% 极端缺员场景，不参与常规 `mvn test`） |
 | — | `ApiBenchmark`（`@Disabled`） | 1（跳过） | 关键接口 50/100/200 并发压测工具（不参与常规 `mvn test`） |
 

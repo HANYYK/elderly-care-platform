@@ -45,6 +45,7 @@ export interface StaffCreateRequest {
 
 export interface StaffUpdateRequest {
   userId?: number | null;
+  clearUserId?: boolean;
   communityId?: number | null;
   staffName: string;
   phone: string;

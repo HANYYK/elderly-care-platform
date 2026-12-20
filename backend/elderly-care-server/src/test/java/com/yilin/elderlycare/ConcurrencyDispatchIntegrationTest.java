@@ -261,6 +261,7 @@ class ConcurrencyDispatchIntegrationTest {
         // 按外键依赖逆序清理：order_dispatch -> service_order -> staff_schedule -> staff_skill_rel -> service_staff -> sys_operation_log
         if (!orderIds.isEmpty()) {
             String inPlaceholders = String.join(",", Collections.nCopies(orderIds.size(), "?"));
+            jdbcTemplate.update("DELETE FROM sys_notification WHERE biz_id IN (" + inPlaceholders + ")", orderIds.toArray());
             jdbcTemplate.update("DELETE FROM order_dispatch WHERE order_id IN (" + inPlaceholders + ")", orderIds.toArray());
         }
         if (scheduleId != null) {

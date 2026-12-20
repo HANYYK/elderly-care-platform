@@ -11,6 +11,7 @@ import com.yilin.elderlycare.common.security.StaffIdentityGuard;
 import com.yilin.elderlycare.module.order.dto.DispatchRejectRequest;
 import com.yilin.elderlycare.module.order.dto.DispatchRequest;
 import com.yilin.elderlycare.module.order.dto.DispatchResultVO;
+import com.yilin.elderlycare.module.order.dto.OrderReassignRequest;
 import com.yilin.elderlycare.module.order.entity.OrderDispatch;
 import com.yilin.elderlycare.module.order.entity.ServiceOrder;
 import com.yilin.elderlycare.module.order.mapper.OrderDispatchMapper;
@@ -25,6 +26,7 @@ import com.yilin.elderlycare.module.staff.mapper.ServiceSkillMapper;
 import com.yilin.elderlycare.module.staff.mapper.ServiceStaffMapper;
 import com.yilin.elderlycare.module.staff.mapper.StaffScheduleMapper;
 import com.yilin.elderlycare.module.staff.mapper.StaffSkillRelMapper;
+import com.yilin.elderlycare.module.system.service.SysNotificationService;
 import com.yilin.elderlycare.security.LoginUser;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -33,6 +35,7 @@ import org.springframework.util.StringUtils;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Objects;
 
 /**
@@ -51,6 +54,7 @@ public class DispatchService {
     private final StaffSkillRelMapper staffSkillRelMapper;
     private final StaffRecommendService staffRecommendService;
     private final StaffIdentityGuard staffIdentityGuard;
+    private final SysNotificationService sysNotificationService;
 
     @SchedulerOnly
     @Transactional(rollbackFor = Exception.class)
@@ -111,6 +115,17 @@ public class DispatchService {
             throw new BusinessException(ResultCode.CONFLICT, "订单状态已变更，请刷新后重试");
         }
 
+        // 通知被派服务人员及时接单
+        if (staff.getUserId() != null) {
+            sysNotificationService.sendNotification(
+                    staff.getUserId(),
+                    "DISPATCH",
+                    "新服务派单待接单",
+                    String.format("社区已将订单 %s（预约日期 %s）指派给您，请及时在移动端确认接单。",
+                            order.getOrderNo(), order.getAppointmentDate()),
+                    order.getId());
+        }
+
         DispatchResultVO result = new DispatchResultVO();
         result.setDispatchId(dispatch.getId());
         result.setOrderId(order.getId());
@@ -149,6 +164,25 @@ public class DispatchService {
         if (updated == 0) {
             throw new BusinessException(ResultCode.CONFLICT, "订单状态已变更，请刷新后重试");
         }
+
+        // 接单后通知本社区调度员与老人/已审批绑定家属
+        ServiceStaff staff = serviceStaffMapper.selectById(dispatch.getStaffId());
+        String staffName = staff != null ? staff.getStaffName() : "服务人员";
+        List<Long> dispatchers = serviceOrderMapper.selectCommunityStaffUserIds(order.getCommunityId());
+        sysNotificationService.sendNotifications(
+                dispatchers,
+                "DISPATCH",
+                "服务人员已确认接单",
+                String.format("服务人员 %s 已接单（订单 %s，预约日期 %s）。",
+                        staffName, order.getOrderNo(), order.getAppointmentDate()),
+                order.getId());
+        sysNotificationService.sendNotifications(
+                sysNotificationService.resolveElderResidentReceivers(order.getElderId(), order.getRequesterUserId()),
+                "ORDER",
+                "服务人员已接单",
+                String.format("服务人员 %s 已确认接单（订单 %s），将按预约时间上门为您服务。",
+                        staffName, order.getOrderNo()),
+                order.getId());
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -183,6 +217,85 @@ public class DispatchService {
         int updated = serviceOrderMapper.updateById(order);
         if (updated == 0) {
             throw new BusinessException(ResultCode.CONFLICT, "订单状态已变更，请刷新后重试");
+        }
+
+        // 拒单后通知调度员重新派单，并告知老人/已审批家属
+        ServiceStaff staff = serviceStaffMapper.selectById(dispatch.getStaffId());
+        String staffName = staff != null ? staff.getStaffName() : "服务人员";
+        String reason = dispatch.getRejectReason();
+        List<Long> dispatchers = serviceOrderMapper.selectCommunityStaffUserIds(order.getCommunityId());
+        sysNotificationService.sendNotifications(
+                dispatchers,
+                "DISPATCH",
+                "服务人员已拒单，请重新派单",
+                String.format("服务人员 %s 拒绝了订单 %s，拒单原因：%s。订单已退回待派单队列。",
+                        staffName, order.getOrderNo(), reason),
+                order.getId());
+        sysNotificationService.sendNotifications(
+                sysNotificationService.resolveElderResidentReceivers(order.getElderId(), order.getRequesterUserId()),
+                "ORDER",
+                "服务订单正在重新安排人员",
+                String.format("您的服务订单 %s 因原安排人员临时不便已退回调度，社区将尽快为您重新指派服务人员。",
+                        order.getOrderNo()),
+                order.getId());
+    }
+
+    /**
+     * 调度员对已派单未接单（DISPATCHED）的订单发起人工改派：
+     * 原子将订单退回 PENDING_DISPATCH、原派单置为 REASSIGNED、释放原排班名额并通知原被派服务人员。
+     */
+    @SchedulerOnly
+    @Transactional(rollbackFor = Exception.class)
+    public void reassignDispatch(Long orderId, OrderReassignRequest request, LoginUser loginUser) {
+        staffIdentityGuard.assertSchedulerOnly(loginUser);
+        ServiceOrder order = serviceOrderMapper.selectById(orderId);
+        if (order == null) {
+            throw new BusinessException(ResultCode.NOT_FOUND, "服务订单不存在");
+        }
+        checkDispatcherCommunityScope(order, loginUser, "无权改派其他社区订单");
+
+        if (!OrderStatus.DISPATCHED.name().equals(order.getOrderStatus())) {
+            throw new BusinessException(ResultCode.CONFLICT, "仅已派单待接单的订单支持人工改派");
+        }
+
+        OrderDispatch pendingDispatch = orderDispatchMapper.selectOne(
+                new LambdaQueryWrapper<OrderDispatch>()
+                        .eq(OrderDispatch::getOrderId, orderId)
+                        .eq(OrderDispatch::getDispatchStatus, "PENDING_ACCEPT")
+                        .orderByDesc(OrderDispatch::getId)
+                        .last("LIMIT 1"));
+        if (pendingDispatch == null) {
+            throw new BusinessException(ResultCode.CONFLICT, "未找到待接单的派单记录，请刷新后重试");
+        }
+
+        String reason = (request != null && StringUtils.hasText(request.getReason()))
+                ? request.getReason().trim()
+                : "调度员发起改派";
+
+        // 原子条件更新订单与派单状态，确保并发改派或并发接单竞争下严格仅成功一次
+        int revertedOrder = serviceOrderMapper.revertDispatchedOrderToPending(orderId);
+        if (revertedOrder == 0) {
+            throw new BusinessException(ResultCode.CONFLICT, "订单状态已变更，请刷新后重试");
+        }
+        int markedDispatch = orderDispatchMapper.markDispatchManualReassigned(
+                pendingDispatch.getId(), LocalDateTime.now(), reason);
+        if (markedDispatch == 0) {
+            throw new BusinessException(ResultCode.CONFLICT, "派单记录状态已变更，请刷新后重试");
+        }
+
+        if (pendingDispatch.getScheduleId() != null) {
+            staffScheduleMapper.decrementBookedOrdersAtomically(pendingDispatch.getScheduleId());
+        }
+
+        ServiceStaff originalStaff = serviceStaffMapper.selectById(pendingDispatch.getStaffId());
+        if (originalStaff != null && originalStaff.getUserId() != null) {
+            sysNotificationService.sendNotification(
+                    originalStaff.getUserId(),
+                    "DISPATCH",
+                    "派单已由社区改派取消",
+                    String.format("订单 %s 已由社区调度员改派给其他人员（原因：%s），原派单已取消，无需前往。",
+                            order.getOrderNo(), reason),
+                    order.getId());
         }
     }
 
@@ -238,7 +351,7 @@ public class DispatchService {
                         .eq(StaffSchedule::getShiftSlot, order.getAppointmentSlot())
                         .last("LIMIT 1"));
         if (schedule == null) {
-            throw new BusinessException(ResultCode.CONFLICT, "该人员在预约时段暂无可用排班");
+            throw new BusinessException(ResultCode.CONFLICT, "该人员在预约时段暂无可用排班，请先为该人员在该时段排班");
         }
         return schedule;
     }

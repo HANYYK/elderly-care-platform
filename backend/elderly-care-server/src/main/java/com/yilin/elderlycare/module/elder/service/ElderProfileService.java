@@ -277,8 +277,15 @@ public class ElderProfileService {
             communityChanged = true;
         }
 
-        // 编辑表单未传 userId 时保留原绑定，避免误解绑
-        Long targetUserId = request.getUserId() != null ? request.getUserId() : existing.getUserId();
+        // 显式清空时解绑；未传 userId 且未声明清空时保留原绑定，避免误解绑
+        Long targetUserId;
+        if (request.getUserId() != null) {
+            targetUserId = request.getUserId();
+        } else if (Boolean.TRUE.equals(request.getClearUserId())) {
+            targetUserId = null;
+        } else {
+            targetUserId = existing.getUserId();
+        }
         boolean userChanged = !Objects.equals(targetUserId, existing.getUserId());
         if (targetUserId != null) {
             if (communityChanged && !userChanged) {

@@ -122,14 +122,14 @@ VALUES
 INSERT INTO `sys_user`
 (`id`, `username`, `password_hash`, `real_name`, `phone`, `gender`, `avatar_url`, `community_id`, `user_type`, `status`, `last_login_time`)
 VALUES
-(1, 'admin',    '$2a$10$AU3lY/AbaC0d0cnJm3OeJe.RFfW80Lo6yLZzfvyqH5PQf3UdhDH0C', '区域管理员', '13800000001', 1, NULL, NULL, 'AREA_ADMIN', 1, '2026-12-08 09:00:00'),
-(2, 'staff01',  '$2a$10$AU3lY/AbaC0d0cnJm3OeJe.RFfW80Lo6yLZzfvyqH5PQf3UdhDH0C', '陈晨',       '13800000002', 2, NULL, 1,    'DISPATCHER', 1, '2026-12-08 08:45:00'),
-(3, 'staff02',  '$2a$10$AU3lY/AbaC0d0cnJm3OeJe.RFfW80Lo6yLZzfvyqH5PQf3UdhDH0C', '林琳',       '13800000003', 2, NULL, 2,    'DISPATCHER', 1, '2026-12-07 17:30:00'),
-(4, 'elder01',  '$2a$10$AU3lY/AbaC0d0cnJm3OeJe.RFfW80Lo6yLZzfvyqH5PQf3UdhDH0C', '周长青',     '13800000004', 1, NULL, 1,    'ELDER',      1, '2026-12-08 08:20:00'),
-(5, 'elder02',  '$2a$10$AU3lY/AbaC0d0cnJm3OeJe.RFfW80Lo6yLZzfvyqH5PQf3UdhDH0C', '吴秀芳',     '13800000005', 2, NULL, 2,    'ELDER',      1, '2026-12-07 16:10:00'),
-(6, 'family01', '$2a$10$AU3lY/AbaC0d0cnJm3OeJe.RFfW80Lo6yLZzfvyqH5PQf3UdhDH0C', '周子轩',     '13800000006', 1, NULL, 1,    'FAMILY',     1, '2026-12-08 09:15:00'),
-(7, 'worker01', '$2a$10$AU3lY/AbaC0d0cnJm3OeJe.RFfW80Lo6yLZzfvyqH5PQf3UdhDH0C', '赵春梅',     '13800000007', 2, NULL, 1,    'WORKER',     1, '2026-12-08 08:50:00'),
-(8, 'worker02', '$2a$10$AU3lY/AbaC0d0cnJm3OeJe.RFfW80Lo6yLZzfvyqH5PQf3UdhDH0C', '孙建华',     '13800000008', 1, NULL, 1,    'WORKER',     1, '2026-12-08 08:55:00');
+(1, 'admin',    '$2a$10$AU3lY/AbaC0d0cnJm3OeJe.RFfW80Lo6yLZzfvyqH5PQf3UdhDH0C', '区域管理员', '13800000001', 1, NULL, NULL, 'AREA_ADMIN', 1, TIMESTAMP(CURDATE(), '09:00:00')),
+(2, 'staff01',  '$2a$10$AU3lY/AbaC0d0cnJm3OeJe.RFfW80Lo6yLZzfvyqH5PQf3UdhDH0C', '陈晨',       '13800000002', 2, NULL, 1,    'DISPATCHER', 1, TIMESTAMP(CURDATE(), '08:45:00')),
+(3, 'staff02',  '$2a$10$AU3lY/AbaC0d0cnJm3OeJe.RFfW80Lo6yLZzfvyqH5PQf3UdhDH0C', '林琳',       '13800000003', 2, NULL, 2,    'DISPATCHER', 1, TIMESTAMP(CURDATE() - INTERVAL 1 DAY, '17:30:00')),
+(4, 'elder01',  '$2a$10$AU3lY/AbaC0d0cnJm3OeJe.RFfW80Lo6yLZzfvyqH5PQf3UdhDH0C', '周长青',     '13800000004', 1, NULL, 1,    'ELDER',      1, TIMESTAMP(CURDATE(), '08:20:00')),
+(5, 'elder02',  '$2a$10$AU3lY/AbaC0d0cnJm3OeJe.RFfW80Lo6yLZzfvyqH5PQf3UdhDH0C', '吴秀芳',     '13800000005', 2, NULL, 2,    'ELDER',      1, TIMESTAMP(CURDATE() - INTERVAL 1 DAY, '16:10:00')),
+(6, 'family01', '$2a$10$AU3lY/AbaC0d0cnJm3OeJe.RFfW80Lo6yLZzfvyqH5PQf3UdhDH0C', '周子轩',     '13800000006', 1, NULL, 1,    'FAMILY',     1, TIMESTAMP(CURDATE(), '09:15:00')),
+(7, 'worker01', '$2a$10$AU3lY/AbaC0d0cnJm3OeJe.RFfW80Lo6yLZzfvyqH5PQf3UdhDH0C', '赵春梅',     '13800000007', 2, NULL, 1,    'WORKER',     1, TIMESTAMP(CURDATE(), '08:50:00')),
+(8, 'worker02', '$2a$10$AU3lY/AbaC0d0cnJm3OeJe.RFfW80Lo6yLZzfvyqH5PQf3UdhDH0C', '孙建华',     '13800000008', 1, NULL, 1,    'WORKER',     1, TIMESTAMP(CURDATE(), '08:55:00'));
 
 -- -----------------------------------------------------------------------------
 -- 5. 用户-角色关联表 (sys_user_role)
@@ -213,8 +213,8 @@ VALUES
 INSERT INTO `need_assessment`
 (`id`, `elder_id`, `assessor_user_id`, `adl_score`, `living_risk_score`, `social_support_score`, `suggested_level`, `recommended_services`, `assessment_note`, `assessed_at`)
 VALUES
-(1, 1, 2, 80, 18, 12, 'LEVEL_1_LIGHT',  'MEAL,CLEANING',       '自理能力良好，建议定期助餐配送及周期性居家保洁（仅作社区服务参考，非医学诊断）', '2026-12-01 10:00:00'),
-(2, 3, 2, 58, 34, 36, 'LEVEL_2_MEDIUM', 'CLEANING,BATH,ESCORT', '高龄独居，建议优先安排安全助浴、陪诊及每周居家照护探访（仅作社区服务参考，非医学诊断）', '2026-12-02 14:30:00');
+(1, 1, 2, 80, 18, 12, 'LEVEL_1_LIGHT',  'MEAL,CLEANING',       '自理能力良好，建议定期助餐配送及周期性居家保洁（仅作社区服务参考，非医学诊断）', TIMESTAMP(CURDATE() - INTERVAL 7 DAY, '10:00:00')),
+(2, 3, 2, 58, 34, 36, 'LEVEL_2_MEDIUM', 'CLEANING,BATH,ESCORT', '高龄独居，建议优先安排安全助浴、陪诊及每周居家照护探访（仅作社区服务参考，非医学诊断）', TIMESTAMP(CURDATE() - INTERVAL 6 DAY, '14:30:00'));
 
 -- -----------------------------------------------------------------------------
 -- 10. 服务技能标签字典表 (service_skill)
@@ -256,12 +256,12 @@ INSERT INTO `staff_skill_rel` (`staff_id`, `skill_id`, `cert_level`) VALUES
 INSERT INTO `staff_schedule`
 (`id`, `staff_id`, `community_id`, `work_date`, `shift_slot`, `max_orders`, `booked_orders`, `schedule_status`, `version`)
 VALUES
-(1, 1, 1, '2026-12-07', 'MORNING',   2, 1, 'AVAILABLE', 1),
-(2, 1, 1, '2026-12-08', 'MORNING',   2, 1, 'AVAILABLE', 1),
-(3, 2, 1, '2026-12-08', 'AFTERNOON', 1, 1, 'FULL',      1),
-(4, 1, 1, '2026-12-09', 'MORNING',   2, 0, 'AVAILABLE', 0),
-(5, 2, 1, '2026-12-09', 'AFTERNOON', 2, 0, 'AVAILABLE', 0),
-(6, 3, 2, '2026-12-09', 'MORNING',   2, 0, 'AVAILABLE', 0);
+(1, 1, 1, CURDATE() - INTERVAL 1 DAY, 'MORNING',   2, 1, 'AVAILABLE', 1),
+(2, 1, 1, CURDATE(),                  'MORNING',   2, 1, 'AVAILABLE', 1),
+(3, 2, 1, CURDATE(),                  'AFTERNOON', 1, 1, 'FULL',      1),
+(4, 1, 1, CURDATE() + INTERVAL 1 DAY, 'MORNING',   2, 0, 'AVAILABLE', 0),
+(5, 2, 1, CURDATE() + INTERVAL 1 DAY, 'AFTERNOON', 2, 0, 'AVAILABLE', 0),
+(6, 3, 2, CURDATE() + INTERVAL 1 DAY, 'MORNING',   2, 0, 'AVAILABLE', 0);
 
 -- -----------------------------------------------------------------------------
 -- 14. 社区养老服务项目表 (service_item)
@@ -280,13 +280,13 @@ VALUES
 -- 15. 养老服务订单主表 (service_order) —— 覆盖完整闭环各关键状态
 -- -----------------------------------------------------------------------------
 INSERT INTO `service_order`
-(`id`, `order_no`, `community_id`, `elder_id`, `requester_user_id`, `service_item_id`, `appointment_date`, `appointment_slot`, `service_address`, `contact_phone`, `remark`, `total_amount`, `order_status`, `reviewer_id`, `reviewed_at`, `review_remark`, `cancel_reason`, `version`)
+(`id`, `order_no`, `community_id`, `elder_id`, `requester_user_id`, `service_item_id`, `appointment_date`, `appointment_slot`, `service_address`, `contact_phone`, `remark`, `total_amount`, `order_status`, `reviewer_id`, `reviewed_at`, `review_remark`, `cancel_reason`, `depart_time`, `version`)
 VALUES
-(1, 'ORD202612070001', 1, 1, 6, 1, '2026-12-07', 'MORNING',   '阳光社区示范路阳光花园1号楼101室', '13800000006', '午餐请少盐、米饭稍软', 25.00,  'EVALUATED',        2,    '2026-12-07 08:10:00', '审核通过，安排送餐', NULL, 4),
-(2, 'ORD202612080001', 1, 1, 4, 2, '2026-12-08', 'MORNING',   '阳光社区示范路阳光花园1号楼101室', '13800000004', '重点清洁厨房与阳台防滑垫', 80.00, 'IN_SERVICE',      2,    '2026-12-08 08:15:00', '审核通过', NULL, 3),
-(3, 'ORD202612080002', 1, 3, 2, 3, '2026-12-08', 'AFTERNOON', '阳光社区示范路阳光花园5号楼304室', '13800000009', '独居老人电话代约助浴', 120.00, 'DISPATCHED',       2,    '2026-12-08 08:30:00', '审核通过并匹配助浴专员', NULL, 2),
-(4, 'ORD202612090001', 1, 1, 6, 4, '2026-12-09', 'MORNING',   '阳光社区示范路阳光花园1号楼101室', '13800000006', '明日上午社区医院复查取药陪诊', 150.00, 'PENDING_DISPATCH', 2, '2026-12-08 09:00:00', '审核通过，待派陪诊人员', NULL, 1),
-(5, 'ORD202612090002', 2, 2, 5, 5, '2026-12-09', 'MORNING',   '翠湖社区示范路翠湖雅苑3号楼202室', '13800000005', '希望安排上午时段康复陪伴', 130.00, 'PENDING_REVIEW',   NULL, NULL,                  NULL, NULL, 0);
+(1, 'ORD202612070001', 1, 1, 6, 1, CURDATE() - INTERVAL 1 DAY, 'MORNING',   '阳光社区示范路阳光花园1号楼101室', '13800000006', '午餐请少盐、米饭稍软', 25.00,  'EVALUATED',        2,    TIMESTAMP(CURDATE() - INTERVAL 1 DAY, '08:10:00'), '审核通过，安排送餐', NULL, TIMESTAMP(CURDATE() - INTERVAL 1 DAY, '11:00:00'), 4),
+(2, 'ORD202612080001', 1, 1, 4, 2, CURDATE(),                  'MORNING',   '阳光社区示范路阳光花园1号楼101室', '13800000004', '重点清洁厨房与阳台防滑垫', 80.00, 'IN_SERVICE',      2,    TIMESTAMP(CURDATE(), '08:15:00'),                  '审核通过', NULL, TIMESTAMP(CURDATE(), '08:45:00'), 3),
+(3, 'ORD202612080002', 1, 3, 2, 3, CURDATE(),                  'AFTERNOON', '阳光社区示范路阳光花园5号楼304室', '13800000009', '独居老人电话代约助浴', 120.00, 'DISPATCHED',       2,    TIMESTAMP(CURDATE(), '08:30:00'),                  '审核通过并匹配助浴专员', NULL, NULL, 2),
+(4, 'ORD202612090001', 1, 1, 6, 4, CURDATE() + INTERVAL 1 DAY, 'MORNING',   '阳光社区示范路阳光花园1号楼101室', '13800000006', '明日上午社区医院复查取药陪诊', 150.00, 'PENDING_DISPATCH', 2, TIMESTAMP(CURDATE(), '09:00:00'),              '审核通过，待派陪诊人员', NULL, NULL, 1),
+(5, 'ORD202612090002', 2, 2, 5, 5, CURDATE() + INTERVAL 1 DAY, 'MORNING',   '翠湖社区示范路翠湖雅苑3号楼202室', '13800000005', '希望安排上午时段康复陪伴', 130.00, 'PENDING_REVIEW',   NULL, NULL,                                              NULL, NULL, NULL, 0);
 
 -- -----------------------------------------------------------------------------
 -- 16. 派单记录表 (order_dispatch)
@@ -294,9 +294,9 @@ VALUES
 INSERT INTO `order_dispatch`
 (`id`, `order_id`, `staff_id`, `schedule_id`, `dispatcher_user_id`, `recommend_score`, `dispatch_status`, `dispatched_at`, `responded_at`, `reject_reason`)
 VALUES
-(1, 1, 1, 1, 2, 96.50, 'ACCEPTED',       '2026-12-07 08:15:00', '2026-12-07 08:20:00', NULL),
-(2, 2, 1, 2, 2, 95.00, 'ACCEPTED',       '2026-12-08 08:20:00', '2026-12-08 08:25:00', NULL),
-(3, 3, 2, 3, 2, 91.80, 'PENDING_ACCEPT', '2026-12-08 08:40:00', NULL,                  NULL);
+(1, 1, 1, 1, 2, 96.50, 'ACCEPTED',       TIMESTAMP(CURDATE() - INTERVAL 1 DAY, '08:15:00'), TIMESTAMP(CURDATE() - INTERVAL 1 DAY, '08:20:00'), NULL),
+(2, 2, 1, 2, 2, 95.00, 'ACCEPTED',       TIMESTAMP(CURDATE(), '08:20:00'),                  TIMESTAMP(CURDATE(), '08:25:00'),                  NULL),
+(3, 3, 2, 3, 2, 91.80, 'PENDING_ACCEPT', TIMESTAMP(CURDATE(), '08:40:00'),                  NULL,                                              NULL);
 
 -- -----------------------------------------------------------------------------
 -- 17. 服务执行过程记录表 (service_execution_record)
@@ -304,8 +304,8 @@ VALUES
 INSERT INTO `service_execution_record`
 (`id`, `order_id`, `staff_id`, `check_in_time`, `check_out_time`, `service_summary`, `abnormal_note`, `exec_status`, `confirmed_by_user_id`, `confirmed_at`)
 VALUES
-(1, 1, 1, '2026-12-07 11:20:00', '2026-12-07 11:48:00', '已按低盐要求准时送达营养午餐，老人精神状态良好、正常用餐。', NULL, 'CONFIRMED',   6,    '2026-12-07 12:15:00'),
-(2, 2, 1, '2026-12-08 09:05:00', NULL,                  '已上门签到，正在进行厨房台面清理与卫生间防滑整理。',       NULL, 'IN_PROGRESS', NULL, NULL);
+(1, 1, 1, TIMESTAMP(CURDATE() - INTERVAL 1 DAY, '11:20:00'), TIMESTAMP(CURDATE() - INTERVAL 1 DAY, '11:48:00'), '已按低盐要求准时送达营养午餐，老人精神状态良好、正常用餐。', NULL, 'CONFIRMED',   6,    TIMESTAMP(CURDATE() - INTERVAL 1 DAY, '12:15:00')),
+(2, 2, 1, TIMESTAMP(CURDATE(), '09:05:00'),                  NULL,                                              '已上门签到，正在进行厨房台面清理与卫生间防滑整理。',       NULL, 'IN_PROGRESS', NULL, NULL);
 
 -- -----------------------------------------------------------------------------
 -- 18. 服务评价表 (service_evaluation)
@@ -321,7 +321,7 @@ VALUES
 INSERT INTO `emergency_event`
 (`id`, `event_no`, `community_id`, `elder_id`, `reporter_user_id`, `event_type`, `severity_level`, `location_text`, `description`, `event_status`, `handler_user_id`, `handled_at`, `handle_result`, `resolved_at`)
 VALUES
-(1, 'EMG202612070001', 1, 3, 4, 'FALL',       'HIGH',   '阳光花园5号楼304室客厅', '老人起身时轻微滑倒求助（已社区值班排查）', 'RESOLVED', 2,    '2026-12-07 15:10:00', '社区工作人员5分钟内上门核查，老人无外伤，已联系家属并加装防滑垫后结案', '2026-12-07 15:40:00'),
+(1, 'EMG202612070001', 1, 3, 4, 'FALL',       'HIGH',   '阳光花园5号楼304室客厅', '老人起身时轻微滑倒求助（已社区值班排查）', 'RESOLVED', 2,    TIMESTAMP(CURDATE() - INTERVAL 1 DAY, '15:10:00'), '社区工作人员5分钟内上门核查，老人无外伤，已联系家属并加装防滑垫后结案', TIMESTAMP(CURDATE() - INTERVAL 1 DAY, '15:40:00')),
 (2, 'EMG202612080001', 1, 1, 4, 'DISCOMFORT', 'MEDIUM', '阳光花园1号楼101室卧室', '老人自述清晨轻微头晕，请求社区人员上门探访协助联系家属', 'REPORTED', NULL, NULL, NULL, NULL);
 
 -- -----------------------------------------------------------------------------
@@ -330,8 +330,8 @@ VALUES
 INSERT INTO `sys_notification`
 (`id`, `receiver_user_id`, `notify_type`, `title`, `content`, `biz_id`, `is_read`, `read_time`)
 VALUES
-(1, 7, 'DISPATCH',  '新服务派单待接单提醒', '订单 ORD202612080001 已由社区派单给您，请及时查看。', 2, 1, '2026-12-08 08:24:00'),
-(2, 6, 'ORDER',     '服务完工确认通知',   '您为周长青预约的订单 ORD202612070001 已确认并完成评价。', 1, 1, '2026-12-07 12:16:00'),
+(1, 7, 'DISPATCH',  '新服务派单待接单提醒', '订单 ORD202612080001 已由社区派单给您，请及时查看。', 2, 1, TIMESTAMP(CURDATE(), '08:24:00')),
+(2, 6, 'ORDER',     '服务完工确认通知',   '您为周长青预约的订单 ORD202612070001 已确认并完成评价。', 1, 1, TIMESTAMP(CURDATE() - INTERVAL 1 DAY, '12:16:00')),
 (3, 2, 'EMERGENCY', '社区紧急求助预警',   '阳光社区老人周长青发起紧急求助（EMG202612080001），请立即受理核查！', 2, 0, NULL);
 
 -- -----------------------------------------------------------------------------
