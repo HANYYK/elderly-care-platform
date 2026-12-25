@@ -15,6 +15,8 @@ import java.math.BigDecimal;
  */
 @Data
 public class ServiceItemUpdateRequest {
+    private String minimumLevel;
+
 
     private Long communityId;
 

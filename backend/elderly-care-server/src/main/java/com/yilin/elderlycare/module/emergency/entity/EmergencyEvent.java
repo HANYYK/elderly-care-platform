@@ -14,6 +14,14 @@ import java.time.LocalDateTime;
 @EqualsAndHashCode(callSuper = true)
 @TableName("emergency_event")
 public class EmergencyEvent extends BaseEntity {
+    private Integer communityNotified;
+    private Integer areaNotified;
+    private java.time.LocalDateTime responseDueAt;
+    private java.time.LocalDateTime escalatedAt;
+    private java.time.LocalDateTime remindedAt;
+    private String requestId;
+    private String requestHash;
+
 
     /** 唯一事件编号（EM + yyyyMMddHHmmss + 3位随机） */
     private String eventNo;

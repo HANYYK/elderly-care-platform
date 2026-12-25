@@ -49,18 +49,15 @@ public class DispatchService {
     private final OrderDispatchMapper orderDispatchMapper;
     private final ServiceStaffMapper serviceStaffMapper;
     private final StaffScheduleMapper staffScheduleMapper;
-    private final ServiceItemMapper serviceItemMapper;
-    private final ServiceSkillMapper serviceSkillMapper;
-    private final StaffSkillRelMapper staffSkillRelMapper;
     private final StaffRecommendService staffRecommendService;
     private final StaffIdentityGuard staffIdentityGuard;
     private final SysNotificationService sysNotificationService;
 
     @SchedulerOnly
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional(rollbackFor = Exception.class, isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public DispatchResultVO dispatchOrder(Long orderId, DispatchRequest request, LoginUser loginUser) {
         staffIdentityGuard.assertSchedulerOnly(loginUser);
-        ServiceOrder order = serviceOrderMapper.selectById(orderId);
+        ServiceOrder order = serviceOrderMapper.selectOne(new LambdaQueryWrapper<ServiceOrder>().eq(ServiceOrder::getId,orderId).last("FOR UPDATE"));
         if (order == null) {
             throw new BusinessException(ResultCode.NOT_FOUND, "服务订单不存在");
         }
@@ -84,14 +81,16 @@ public class DispatchService {
             throw new BusinessException(ResultCode.BAD_REQUEST, "所选服务人员当前不在岗");
         }
 
-        // 检查技能覆盖：缺技能允许派单但返回 warning
-        String warning = checkSkillCoverageWarning(order.getServiceItemId(), staff.getId());
-
-        // 定位目标排班
-        StaffSchedule targetSchedule = resolveTargetSchedule(order, staff.getId(), request.getScheduleId());
-
-        // 占单前先按当前空闲排班计算推荐分，手动指定非推荐候选人员则存 0.00
-        BigDecimal recommendScore = staffRecommendService.findScoreForStaff(order, staff.getId());
+        StaffSchedule selected = resolveTargetSchedule(order, staff.getId(), request.getScheduleId());
+        StaffSchedule targetSchedule=staffScheduleMapper.selectOne(new LambdaQueryWrapper<StaffSchedule>()
+                .eq(StaffSchedule::getId,selected.getId()).last("FOR UPDATE"));
+        if(targetSchedule==null || !"AVAILABLE".equals(targetSchedule.getScheduleStatus())
+                || targetSchedule.getBookedOrders()>=targetSchedule.getMaxOrders())
+            throw new BusinessException(ResultCode.CONFLICT,"该班次已满或不可用，请重选");
+        var candidate=staffRecommendService.computeCandidates(order).stream()
+                .filter(c -> c.getStaffId().equals(staff.getId()) && c.getScheduleId().equals(targetSchedule.getId()))
+                .findFirst().orElseThrow(()->new BusinessException(ResultCode.CONFLICT,"人员账号、技能等级或剩余服务时间不满足要求，请重新选择"));
+        BigDecimal recommendScore=candidate.getRecommendScore();
 
         // 原子占单（booked_orders < max_orders 防超卖）
         int locked = staffScheduleMapper.incrementBookedOrdersAtomically(targetSchedule.getId());
@@ -105,6 +104,8 @@ public class DispatchService {
         dispatch.setScheduleId(targetSchedule.getId());
         dispatch.setDispatcherUserId(loginUser.getUserId());
         dispatch.setRecommendScore(recommendScore);
+        dispatch.setScoreSnapshot(RequestDigest.json(java.util.Map.of("version",2,"scores",candidate.getScoreBreakdown(),
+                "remainingMinutes",candidate.getRemainingMinutes(),"familiarCount",candidate.getFamiliarServiceCount())));
         dispatch.setDispatchStatus("PENDING_ACCEPT");
         dispatch.setDispatchedAt(LocalDateTime.now());
         orderDispatchMapper.insert(dispatch);
@@ -134,7 +135,7 @@ public class DispatchService {
         result.setScheduleId(targetSchedule.getId());
         result.setRecommendScore(recommendScore);
         result.setDispatchStatus(dispatch.getDispatchStatus());
-        result.setWarning(warning);
+        result.setWarning(null);
         return result;
     }
 
@@ -354,29 +355,6 @@ public class DispatchService {
             throw new BusinessException(ResultCode.CONFLICT, "该人员在预约时段暂无可用排班，请先为该人员在该时段排班");
         }
         return schedule;
-    }
-
-    private String checkSkillCoverageWarning(Long serviceItemId, Long staffId) {
-        ServiceItem item = serviceItemMapper.selectById(serviceItemId);
-        if (item == null || !StringUtils.hasText(item.getRequiredSkillCode())) {
-            return null;
-        }
-        ServiceSkill requiredSkill = serviceSkillMapper.selectOne(
-                new LambdaQueryWrapper<ServiceSkill>()
-                        .eq(ServiceSkill::getSkillCode, item.getRequiredSkillCode().trim())
-                        .eq(ServiceSkill::getStatus, 1)
-                        .last("LIMIT 1"));
-        if (requiredSkill == null) {
-            return null;
-        }
-        long count = staffSkillRelMapper.selectCount(
-                new LambdaQueryWrapper<StaffSkillRel>()
-                        .eq(StaffSkillRel::getStaffId, staffId)
-                        .eq(StaffSkillRel::getSkillId, requiredSkill.getId()));
-        if (count <= 0) {
-            return "提示：该服务人员暂未关联所需技能「" + requiredSkill.getSkillName() + "」，请确认服务能力匹配";
-        }
-        return null;
     }
 
     private void checkDispatcherCommunityScope(ServiceOrder order, LoginUser loginUser, String message) {

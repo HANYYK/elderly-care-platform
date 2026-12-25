@@ -11,6 +11,12 @@ import java.time.LocalDateTime;
 @Data
 @Builder
 public class EmergencyEventVO {
+    private Integer communityNotified;
+    private Integer areaNotified;
+    private java.time.LocalDateTime responseDueAt;
+    private java.time.LocalDateTime escalatedAt;
+    private java.time.LocalDateTime remindedAt;
+
 
     private Long id;
     private String eventNo;

@@ -15,6 +15,8 @@ import java.time.LocalDateTime;
 @EqualsAndHashCode(callSuper = true)
 @TableName("order_dispatch")
 public class OrderDispatch extends BaseEntity {
+    private String scoreSnapshot;
+
 
     /** 关联服务订单ID */
     private Long orderId;

@@ -31,6 +31,7 @@ import org.springframework.util.StringUtils;
 
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import com.yilin.elderlycare.module.system.service.PrivacyService;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
@@ -78,7 +79,15 @@ public class EmergencyEventService {
     );
     private static final Set<String> VALID_RESOLVE_STATUSES = Set.of(STATUS_RESOLVED, STATUS_FALSE_ALARM);
 
+    private final org.springframework.jdbc.core.JdbcTemplate jdbc;
+    private final org.springframework.transaction.support.TransactionTemplate transactions;
+    @org.springframework.beans.factory.annotation.Value("${app.emergency.high-minutes:1}") private int high;
+    @org.springframework.beans.factory.annotation.Value("${app.emergency.medium-minutes:3}") private int medium;
+    @org.springframework.beans.factory.annotation.Value("${app.emergency.low-minutes:10}") private int low;
+    @org.springframework.beans.factory.annotation.Value("${app.schedule.enabled:true}") private boolean enabled;
+
     private final EmergencyEventMapper emergencyEventMapper;
+    private final PrivacyService privacy;
     private final FamilyRelationService familyRelationService;
     private final SysNotificationService sysNotificationService;
     private final ElderProfileMapper elderProfileMapper;
@@ -96,6 +105,17 @@ public class EmergencyEventService {
         // 复用公共归属校验：ELDER 仅本人、FAMILY 仅已审核绑定老人
         ElderProfile elder = familyRelationService.assertCanOperateElder(request.getElderId(), loginUser);
 
+        String digest = null;
+        if(request.getRequestId()!=null) {
+            digest=com.yilin.elderlycare.module.order.service.RequestDigest.of(request);
+            jdbc.queryForObject("SELECT id FROM sys_user WHERE id=? FOR UPDATE",Long.class,loginUser.getUserId());
+            var prior=emergencyEventMapper.selectOne(new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<EmergencyEvent>()
+                .eq(EmergencyEvent::getReporterUserId,loginUser.getUserId()).eq(EmergencyEvent::getRequestId,request.getRequestId()).last("FOR UPDATE"));
+            if(prior!=null) {
+                if(!digest.equals(prior.getRequestHash())) throw new BusinessException(ResultCode.CONFLICT,"求助内容已变化，请重新提交");
+                return assembleVOList(List.of(prior)).get(0);
+            }
+        }
         String eventType = request.getEventType().trim();
         String eventTypeLabel = EVENT_TYPE_LABELS.get(eventType);
         if (eventTypeLabel == null) {
@@ -121,6 +141,11 @@ public class EmergencyEventService {
         entity.setLocationText(locationText);
         entity.setDescription(description);
         entity.setEventStatus(STATUS_REPORTED);
+        entity.setRequestId(request.getRequestId());
+        entity.setRequestHash(digest);
+        entity.setResponseDueAt(LocalDateTime.now().plusMinutes(switch(severityLevel) {
+            case "HIGH" -> high; case "MEDIUM" -> medium; default -> low;
+        }));
 
         // 生成 EM + yyyyMMddHHmmss + 3位随机编号，极小概率并发冲突时重试
         boolean inserted = false;
@@ -141,11 +166,19 @@ public class EmergencyEventService {
         // 直接批量写入社区全部在岗 DISPATCHER 的站内紧急通知（全中文，不暴露英文枚举）
         String severityLabel = SEVERITY_LABELS.getOrDefault(severityLevel, "一般求助");
         String notifyTitle = "紧急事件待受理：" + eventTypeLabel;
-        String notifyContent = String.format(
-                "老人 %s（%s）在 %s 上报%s（编号 %s，紧急程度：%s），请立即受理核查！",
-                elder.getName(), elder.getElderCode(), locationText, eventTypeLabel, entity.getEventNo(), severityLabel);
-        emergencyEventMapper.insertEmergencyNotificationsForCommunityStaff(
+        String notifyContent = "事件 " + entity.getEventNo() + "（" + severityLabel + "），请立即查看并受理。";
+        int count = emergencyEventMapper.insertEmergencyNotificationsForCommunityStaff(
                 elder.getCommunityId(), notifyTitle, notifyContent, entity.getId());
+        entity.setCommunityNotified(count);
+        if(count==0) {
+            entity.setEscalatedAt(LocalDateTime.now());
+            entity.setAreaNotified(notifyArea(entity,"社区暂无可通知人员"));
+        }
+        emergencyEventMapper.updateById(entity);
+        var family=sysNotificationService.resolveElderResidentReceivers(entity.getElderId(),null);
+        family.remove(loginUser.getUserId());
+        sysNotificationService.sendNotifications(family,"EMERGENCY","家人发起紧急求助",
+            "求助已登记，事件编号 "+entity.getEventNo()+"，请关注处理进度。", entity.getId());
 
         EmergencyEvent saved = emergencyEventMapper.selectById(entity.getId());
         return assembleVOList(List.of(saved != null ? saved : entity)).get(0);
@@ -212,7 +245,29 @@ public class EmergencyEventService {
                 endTimeExclusive);
 
         List<EmergencyEventVO> records = assembleVOList(page.getRecords());
+        records.forEach(this::maskSummary);
         return new PageResult<>(page.getTotal(), page.getCurrent(), page.getSize(), records);
+    }
+
+    private void maskSummary(EmergencyEventVO row) {
+        row.setElderName(PrivacyService.name(row.getElderName()));
+        row.setReporterName(PrivacyService.name(row.getReporterName()));
+        row.setElderPhone(PrivacyService.phone(row.getElderPhone()));
+        row.setReporterPhone(PrivacyService.phone(row.getReporterPhone()));
+        row.setLocationText(row.getCommunityName());
+        row.setDescription("请进入详情查看");
+        row.setHandleResult(null);
+    }
+
+    private EmergencyEventVO managedDetail(EmergencyEvent event, LoginUser actor) {
+        var row = assembleVOList(List.of(event)).get(0);
+        privacy.access(actor,event.getCommunityId(),"VIEW_EMERGENCY",event.getId());
+        if (!Set.of("REPORTED","PROCESSING").contains(event.getEventStatus())) {
+            row.setElderPhone(null);
+            row.setReporterPhone(null);
+            row.setLocationText(row.getCommunityName());
+        }
+        return row;
     }
 
     /**
@@ -221,7 +276,7 @@ public class EmergencyEventService {
     public EmergencyEventVO getDetail(Long id, LoginUser loginUser) {
         EmergencyEvent event = requireExistingEvent(id);
         checkManageCommunityScope(event.getCommunityId(), loginUser);
-        return assembleVOList(List.of(event)).get(0);
+        return managedDetail(event,loginUser);
     }
 
     /**
@@ -254,7 +309,7 @@ public class EmergencyEventService {
                 String.format("您上报的%s（编号 %s）已由社区调度员受理跟进，工作人员正尽快核查处置。",
                         eventTypeLabel, target.getEventNo()),
                 target.getId());
-        return assembleVOList(List.of(target)).get(0);
+        return managedDetail(target,loginUser);
     }
 
     /**
@@ -298,7 +353,7 @@ public class EmergencyEventService {
                 String.format("您上报的%s（编号 %s）已完成社区处置（%s）：%s",
                         eventTypeLabel, target.getEventNo(), resultLabel, handleResult),
                 target.getId());
-        return assembleVOList(List.of(target)).get(0);
+        return managedDetail(target,loginUser);
     }
 
     private EmergencyEvent requireExistingEvent(Long id) {
@@ -307,6 +362,52 @@ public class EmergencyEventService {
             throw new BusinessException(ResultCode.NOT_FOUND, "紧急事件记录不存在");
         }
         return event;
+    }
+
+    private int notifyArea(EmergencyEvent event, String title) {
+        return jdbc.update("""
+            INSERT INTO sys_notification(receiver_user_id,notify_type,title,content,biz_id,is_read,deleted)
+            SELECT DISTINCT u.id,'EMERGENCY',?,?,?,0,0
+            FROM sys_user u JOIN sys_user_community c ON c.user_id=u.id AND c.deleted=0
+            JOIN sys_user_role ur ON ur.user_id=u.id JOIN sys_role r ON r.id=ur.role_id
+            WHERE c.community_id=? AND u.status=1 AND u.deleted=0 AND r.role_code='AREA_ADMIN'
+              AND r.status=1 AND r.deleted=0
+            """,title,"请跟进紧急事件 "+event.getEventNo(),event.getId(),event.getCommunityId());
+    }
+
+    @org.springframework.scheduling.annotation.Scheduled(fixedDelay=15000)
+    public void scanDue() {
+        if (!enabled) return;
+        for (Long id: jdbc.queryForList("""
+            SELECT id FROM emergency_event WHERE deleted=0 AND event_status='REPORTED'
+            AND reminded_at IS NULL AND response_due_at<=NOW() ORDER BY response_due_at LIMIT 100
+            """,Long.class)) {
+            transactions.executeWithoutResult(status -> remind(id));
+        }
+    }
+
+    @Transactional
+    public void remind(Long id) {
+        if(jdbc.update("""
+            UPDATE emergency_event SET reminded_at=NOW(),escalated_at=COALESCE(escalated_at,NOW())
+            WHERE id=? AND deleted=0 AND event_status='REPORTED' AND reminded_at IS NULL AND response_due_at<=NOW()
+            """,id)==0) return;
+        var event=emergencyEventMapper.selectById(id);
+        int area=notifyArea(event,"紧急求助超时未受理");
+        int local=emergencyEventMapper.insertEmergencyNotificationsForCommunityStaff(event.getCommunityId(),
+            "紧急求助超时未受理","请立即查看事件 "+event.getEventNo(),id);
+        jdbc.update("UPDATE emergency_event SET area_notified=?,community_notified=? WHERE id=?",area,local,id);
+        sysNotificationService.sendNotifications(sysNotificationService.resolveElderResidentReceivers(event.getElderId(),null),
+            "EMERGENCY","求助尚未受理","事件 "+event.getEventNo()+" 仍待受理，请主动联系社区。",id);
+    }
+
+    public List<EmergencyEventVO> mine(Long elderId,LoginUser user) {
+        familyRelationService.assertCanOperateElder(elderId,user);
+        var rows=emergencyEventMapper.selectList(new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<EmergencyEvent>()
+            .eq(EmergencyEvent::getElderId,elderId).orderByDesc(EmergencyEvent::getId).last("LIMIT 30"));
+        var result=assembleVOList(rows);
+        result.forEach(x->{ x.setReporterPhone(null); x.setElderPhone(null); });
+        return result;
     }
 
     private void checkManageCommunityScope(Long targetCommunityId, LoginUser loginUser) {
@@ -370,6 +471,8 @@ public class EmergencyEventService {
                     .reporterPhone(reporter != null ? reporter.getPhone() : null)
                     .eventType(e.getEventType())
                     .eventTypeLabel(EVENT_TYPE_LABELS.getOrDefault(e.getEventType(), e.getEventType()))
+                    .communityNotified(e.getCommunityNotified()).areaNotified(e.getAreaNotified())
+                    .responseDueAt(e.getResponseDueAt()).remindedAt(e.getRemindedAt()).escalatedAt(e.getEscalatedAt())
                     .severityLevel(e.getSeverityLevel())
                     .locationText(e.getLocationText())
                     .description(e.getDescription())

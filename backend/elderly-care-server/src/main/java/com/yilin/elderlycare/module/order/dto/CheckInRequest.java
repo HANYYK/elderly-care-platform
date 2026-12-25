@@ -10,6 +10,8 @@ import java.math.BigDecimal;
  */
 @Data
 public class CheckInRequest {
+    private Boolean arrivalConfirmed;
+
 
     /** 服务端上传接口返回的图片 fileKey（必填，在 Service 层校验并给出明确中文提示） */
     @Size(max = 128, message = "签到照片标识长度非法")

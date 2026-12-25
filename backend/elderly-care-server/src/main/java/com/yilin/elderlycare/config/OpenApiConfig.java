@@ -21,10 +21,10 @@ public class OpenApiConfig {
     public OpenAPI elderlyCareOpenApi() {
         return new OpenAPI()
                 .info(new Info()
-                        .title("颐邻云 · 社区养老服务管理系统 API 文档")
+                        .title("安颐云 · 社区养老服务管理系统 API 文档")
                         .description("基于 Spring Boot 3 + MyBatis-Plus + Spring Security + JWT 的社区养老服务管理系统后端接口文档")
                         .version("v1.0.0")
-                        .contact(new Contact().name("颐邻云研发团队")))
+                        .contact(new Contact().name("安颐云研发团队")))
                 .addSecurityItem(new SecurityRequirement().addList(SECURITY_SCHEME_NAME))
                 .components(new Components()
                         .addSecuritySchemes(SECURITY_SCHEME_NAME, new SecurityScheme()

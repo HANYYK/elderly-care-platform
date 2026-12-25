@@ -39,6 +39,8 @@ import java.util.concurrent.ConcurrentHashMap;
 public class FileController {
 
     private static final int UPLOAD_RATE_LIMIT_PER_MINUTE = 30;
+    private static final long UPLOAD_WINDOW_SECONDS = 60L;
+    private static final int UPLOAD_WINDOW_CLEANUP_THRESHOLD = 1024;
 
     private final FileStorageService fileStorageService;
     private final Map<Long, Deque<Long>> uploadWindowMap = new ConcurrentHashMap<>();
@@ -58,9 +60,10 @@ public class FileController {
             return;
         }
         long nowSec = Instant.now().getEpochSecond();
+        cleanupExpiredIfNecessary(nowSec);
         Deque<Long> timestamps = uploadWindowMap.computeIfAbsent(loginUser.getUserId(), k -> new ArrayDeque<>());
         synchronized (timestamps) {
-            while (!timestamps.isEmpty() && nowSec - timestamps.peekFirst() >= 60L) {
+            while (!timestamps.isEmpty() && nowSec - timestamps.peekFirst() >= UPLOAD_WINDOW_SECONDS) {
                 timestamps.pollFirst();
             }
             if (timestamps.size() >= UPLOAD_RATE_LIMIT_PER_MINUTE) {
@@ -70,6 +73,38 @@ public class FileController {
         }
     }
 
+    private void cleanupExpiredIfNecessary(long nowSec) {
+        if (uploadWindowMap.size() < UPLOAD_WINDOW_CLEANUP_THRESHOLD) {
+            return;
+        }
+        evictExpiredUploadWindows(nowSec);
+    }
+
+    /**
+     * 清理已过期的空闲限流窗口条目，防止长期运行在内存中持续累积
+     */
+    public int evictExpiredUploadWindows(long nowSec) {
+        int removed = 0;
+        for (Map.Entry<Long, Deque<Long>> entry : uploadWindowMap.entrySet()) {
+            Deque<Long> timestamps = entry.getValue();
+            boolean shouldRemove;
+            synchronized (timestamps) {
+                while (!timestamps.isEmpty() && nowSec - timestamps.peekFirst() >= UPLOAD_WINDOW_SECONDS) {
+                    timestamps.pollFirst();
+                }
+                shouldRemove = timestamps.isEmpty();
+            }
+            if (shouldRemove && uploadWindowMap.remove(entry.getKey(), timestamps)) {
+                removed++;
+            }
+        }
+        return removed;
+    }
+
+    public int getUploadWindowSize() {
+        return uploadWindowMap.size();
+    }
+
     @Operation(summary = "鉴权读取服务凭证图片")
     @GetMapping("/{fileKey}")
     public void download(@PathVariable String fileKey,
@@ -77,7 +112,7 @@ public class FileController {
                          HttpServletResponse response) throws IOException {
         FileStorageService.AuthorizedFile file = fileStorageService.loadAuthorizedFile(fileKey, loginUser);
         response.setContentType(file.contentType());
-        response.setHeader("Cache-Control", "private, max-age=300");
+        response.setHeader("Cache-Control", "private, no-store");
         response.setHeader("X-Content-Type-Options", "nosniff");
         response.setContentLengthLong(Files.size(file.path()));
         Files.copy(file.path(), response.getOutputStream());

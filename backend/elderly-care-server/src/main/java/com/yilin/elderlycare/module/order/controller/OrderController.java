@@ -60,6 +60,20 @@ public class OrderController {
     private final ExecutionRecordService executionRecordService;
     private final EvaluationService evaluationService;
 
+    @PostMapping("/{id}/reveal")
+    @PreAuthorize("hasAuthority('privacy:sensitive:view') and hasAuthority('order:view')")
+    public Result<OrderDetailVO> reveal(@PathVariable Long id,@AuthenticationPrincipal LoginUser user,
+                                        HttpServletResponse response) {
+        response.setHeader("Cache-Control","private, no-store");
+        return Result.success(serviceOrderService.detail(id,user,true));
+    }
+
+    @GetMapping("/family-summary")
+    @PreAuthorize("hasRole('FAMILY') and hasAuthority('order:view')")
+    public Result<java.util.List<java.util.Map<String,Object>>> familySummary(@AuthenticationPrincipal LoginUser user) {
+        return Result.success(serviceOrderService.familySummary(user));
+    }
+
     @Operation(summary = "提交服务预约下单")
     @OperationLog(module = "服务订单", action = "创建服务预约")
     @PreAuthorize("hasAuthority('order:create')")
@@ -78,7 +92,7 @@ public class OrderController {
     }
 
     @Operation(summary = "流式导出服务订单 CSV")
-    @PreAuthorize("hasAuthority('order:view')")
+    @PreAuthorize("hasAuthority('order:view') and hasAuthority('order:export')")
     @GetMapping("/export")
     public void exportOrders(OrderQueryRequest query,
                              @AuthenticationPrincipal LoginUser loginUser,

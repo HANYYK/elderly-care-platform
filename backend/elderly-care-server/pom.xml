@@ -15,7 +15,7 @@
     <artifactId>elderly-care-server</artifactId>
     <version>0.1.0-SNAPSHOT</version>
     <name>elderly-care-server</name>
-    <description>颐邻云社区养老服务管理系统后端服务</description>
+    <description>安颐云社区养老服务管理系统后端服务</description>
 
     <properties>
         <java.version>17</java.version>

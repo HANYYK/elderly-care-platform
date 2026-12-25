@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.yilin.elderlycare.common.constant.OrderStatus;
+import com.yilin.elderlycare.module.file.controller.FileController;
 import com.yilin.elderlycare.module.file.entity.SysFileUpload;
 import com.yilin.elderlycare.module.file.mapper.SysFileUploadMapper;
 import com.yilin.elderlycare.module.file.service.FileStorageService;
@@ -64,6 +65,9 @@ class FileUploadSecurityTest {
 
     @Autowired
     private FileStorageService fileStorageService;
+
+    @Autowired
+    private FileController fileController;
 
     @Autowired
     private SysFileUploadMapper sysFileUploadMapper;
@@ -288,6 +292,31 @@ class FileUploadSecurityTest {
             assertEquals("image/jpeg", imgRes.getResponse().getContentType());
             assertTrue(imgRes.getResponse().getContentAsByteArray().length > 100);
         }
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("3. 上传限流窗口在过期后可被清理，避免空闲条目长期驻留内存")
+    void expiredUploadRateLimitEntriesShouldBeEvicted() throws Exception {
+        String worker01Token = loginAndGetToken("worker01", "Yilin@2026");
+        byte[] jpgBytes = createRealImageBytes("jpg");
+
+        MvcResult uploadRes = mockMvc.perform(multipart("/api/v1/files/upload")
+                        .file(new MockMultipartFile("file", "rate-clean.jpg", "image/jpeg", jpgBytes))
+                        .header("Authorization", "Bearer " + worker01Token))
+                .andExpect(status().isOk())
+                .andReturn();
+        String fileKey = extractFileKey(uploadRes);
+        Path stored = fileStorageService.locateStoredFile(fileKey);
+        if (stored != null) {
+            createdFiles.add(stored);
+        }
+
+        assertTrue(fileController.getUploadWindowSize() >= 1, "上传后限流 Map 应记录当前用户窗口");
+        long futureSec = java.time.Instant.now().getEpochSecond() + 120L;
+        int removed = fileController.evictExpiredUploadWindows(futureSec);
+        assertTrue(removed >= 1, "窗口过期后应成功清理空闲用户条目");
+        assertEquals(0, fileController.getUploadWindowSize(), "全部过期条目应被移除");
     }
 
     private String extractFileKey(MvcResult result) throws Exception {

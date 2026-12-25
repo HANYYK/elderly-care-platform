@@ -90,13 +90,20 @@ class ExecutionIntegrationTest {
                         .header("Authorization", "Bearer " + worker01Token))
                 .andExpect(status().isForbidden());
 
-        // worker02 上传签到凭证照片并签到成功 → 执行记录 IN_PROGRESS，订单 IN_SERVICE
+        // 迁移前的助浴单同样拒绝照片，只接受本人到场确认。
         String photoKey = uploadTestPhoto(worker02Token);
         mockMvc.perform(post("/api/v1/orders/3/execution/check-in")
                         .header("Authorization", "Bearer " + worker02Token)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of("checkInPhotoKey", photoKey))))
+                        .content(objectMapper.writeValueAsString(Map.of("checkInPhotoKey", photoKey,"arrivalConfirmed",true))))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(post("/api/v1/orders/3/execution/check-in")
+                        .header("Authorization", "Bearer " + worker02Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("arrivalConfirmed",true))))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.arrivalConfirmed").value(true))
+                .andExpect(jsonPath("$.data.checkInPhotoUrl").doesNotExist())
                 .andExpect(jsonPath("$.data.execStatus").value("IN_PROGRESS"))
                 .andExpect(jsonPath("$.data.checkInTime", notNullValue()));
 

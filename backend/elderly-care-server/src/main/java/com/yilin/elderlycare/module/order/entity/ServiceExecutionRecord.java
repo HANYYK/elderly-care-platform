@@ -15,6 +15,8 @@ import java.time.LocalDateTime;
 @EqualsAndHashCode(callSuper = true)
 @TableName("service_execution_record")
 public class ServiceExecutionRecord extends BaseEntity {
+    private String taskResults;
+
 
     /** 服务订单ID（唯一） */
     private Long orderId;
@@ -24,6 +26,7 @@ public class ServiceExecutionRecord extends BaseEntity {
 
     /** 上门签到时间 */
     private LocalDateTime checkInTime;
+    private Boolean arrivalConfirmed;
 
     /** 服务完成签退时间 */
     private LocalDateTime checkOutTime;

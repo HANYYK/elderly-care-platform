@@ -13,6 +13,11 @@ import java.time.LocalDate;
  */
 @Data
 public class OrderCreateRequest {
+    @Pattern(regexp = "[a-zA-Z0-9_-]{8,64}")
+    private String requestId;
+    private boolean confirmSlotConflict;
+    private java.util.Map<String,String> serviceDetails;
+
 
     @NotNull(message = "请选择被服务老人")
     private Long elderId;

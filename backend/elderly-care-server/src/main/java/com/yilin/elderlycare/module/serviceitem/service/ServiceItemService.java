@@ -127,6 +127,7 @@ public class ServiceItemService {
         entity.setItemName(request.getItemName().trim());
         entity.setCategory(category);
         entity.setRequiredSkillCode(skillCode);
+        entity.setMinimumLevel(level(request.getMinimumLevel()));
         entity.setDurationMinutes(request.getDurationMinutes());
         entity.setPrice(request.getPrice());
         entity.setSubsidyEligible(request.getSubsidyEligible() != null ? request.getSubsidyEligible() : 1);
@@ -178,6 +179,7 @@ public class ServiceItemService {
                 .set(ServiceItem::getItemName, request.getItemName().trim())
                 .set(ServiceItem::getCategory, category)
                 .set(ServiceItem::getRequiredSkillCode, skillCode)
+                .set(request.getMinimumLevel()!=null, ServiceItem::getMinimumLevel, level(request.getMinimumLevel()))
                 .set(ServiceItem::getDurationMinutes, request.getDurationMinutes())
                 .set(ServiceItem::getPrice, request.getPrice())
                 .set(request.getSubsidyEligible() != null, ServiceItem::getSubsidyEligible, request.getSubsidyEligible())
@@ -271,6 +273,13 @@ public class ServiceItemService {
         return cat;
     }
 
+    private String level(String code) {
+        if (code == null) return "JUNIOR";
+        if (!java.util.Set.of("JUNIOR","STANDARD","SENIOR","EXPERT").contains(code))
+            throw new BusinessException(ResultCode.BAD_REQUEST,"最低技能等级不正确");
+        return code;
+    }
+
     private String validateSkillCode(String rawSkillCode) {
         if (!StringUtils.hasText(rawSkillCode)) {
             return null;
@@ -336,6 +345,7 @@ public class ServiceItemService {
         vo.setItemName(item.getItemName());
         vo.setCategory(item.getCategory());
         vo.setRequiredSkillCode(item.getRequiredSkillCode());
+        vo.setMinimumLevel(item.getMinimumLevel());
         vo.setSkillName(StringUtils.hasText(item.getRequiredSkillCode())
                 ? skillMap.getOrDefault(item.getRequiredSkillCode(), item.getRequiredSkillCode())
                 : null);

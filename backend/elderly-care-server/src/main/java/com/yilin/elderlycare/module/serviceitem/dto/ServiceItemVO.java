@@ -10,6 +10,8 @@ import java.time.LocalDateTime;
  */
 @Data
 public class ServiceItemVO {
+    private String minimumLevel;
+
 
     private Long id;
     private Long communityId;

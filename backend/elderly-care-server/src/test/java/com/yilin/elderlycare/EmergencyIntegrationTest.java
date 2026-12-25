@@ -42,6 +42,30 @@ class EmergencyIntegrationTest {
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
+    @Autowired
+    private com.yilin.elderlycare.module.emergency.service.EmergencyEventService emergencyService;
+
+    @Test
+    @Transactional
+    void repeatedReportAndReminderMustNotDuplicate() throws Exception {
+        String token=loginAndGetToken("elder01","Yilin@2026");
+        String body=objectMapper.writeValueAsString(Map.of("elderId",1,"eventType","FALL",
+                "locationText","虚拟测试地址","description","测试重复提交与超时提醒","requestId","test-emergency-01"));
+        long id=0;
+        for(int i=0;i<2;i++) {
+            var response=mockMvc.perform(post("/api/v1/emergencies").header("Authorization","Bearer "+token)
+                    .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isOk()).andReturn();
+            long actual=objectMapper.readTree(response.getResponse().getContentAsString()).path("data").path("id").asLong();
+            if(i==0) id=actual;
+            else assertEquals(id,actual);
+        }
+        jdbcTemplate.update("UPDATE emergency_event SET response_due_at=NOW()-INTERVAL 1 MINUTE WHERE id=?",id);
+        emergencyService.remind(id);
+        emergencyService.remind(id);
+        assertEquals(1,jdbcTemplate.queryForObject("SELECT COUNT(*) FROM sys_notification WHERE receiver_user_id=2 AND biz_id=? AND title='紧急求助超时未受理'",Integer.class,id));
+        assertEquals(1,jdbcTemplate.queryForObject("SELECT COUNT(*) FROM emergency_event WHERE id=? AND reminded_at IS NOT NULL AND escalated_at IS NOT NULL",Integer.class,id));
+    }
+
     @Test
     @Transactional
     @DisplayName("1. 全链路：上报→REPORTED+仅向社区DISPATCHER发通知→受理→PROCESSING→结案→RESOLVED")
@@ -272,6 +296,15 @@ class EmergencyIntegrationTest {
                 .path("data").path("records");
         assertTrue(records.size() >= 3);
         assertEquals(highEventId, records.get(0).path("id").asLong(), "未结案 HIGH 事件应排在首位");
+        assertTrue(records.get(0).path("elderPhone").asText().contains("****"));
+        assertEquals(records.get(0).path("communityName"),records.get(0).path("locationText"));
+        mockMvc.perform(get("/api/v1/emergencies/" + highEventId)
+                        .header("Authorization", "Bearer " + staff01Token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.locationText").value("阳光花园1号楼101室客厅"));
+        assertEquals(1,jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM sys_sensitive_access_log WHERE object_id=? AND action_code='VIEW_EMERGENCY'",
+                Integer.class,highEventId));
         assertEquals("HIGH", records.get(0).path("severityLevel").asText());
         assertEquals("MEDIUM", records.get(1).path("severityLevel").asText());
         assertEquals("RESOLVED", records.get(records.size() - 1).path("eventStatus").asText());

@@ -10,6 +10,9 @@ import lombok.Data;
  */
 @Data
 public class EmergencyReportRequest {
+    @jakarta.validation.constraints.Pattern(regexp="[a-zA-Z0-9_-]{8,64}")
+    private String requestId;
+
 
     /** 涉事老人档案ID（必须是本人或已审核绑定的老人） */
     @NotNull(message = "涉事老人不能为空")

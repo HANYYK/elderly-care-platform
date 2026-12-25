@@ -9,6 +9,8 @@ import lombok.Data;
  */
 @Data
 public class SubmitExecutionRequest {
+    private java.util.List<String> completedTasks;
+
 
     @NotBlank(message = "服务总结不能为空")
     @Size(min = 10, max = 1000, message = "服务总结长度须在10至1000个字符之间")

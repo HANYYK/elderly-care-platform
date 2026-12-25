@@ -13,6 +13,8 @@ import java.util.List;
 @Data
 @EqualsAndHashCode(callSuper = true)
 public class OrderDetailVO extends OrderVO {
+    private String serviceDetails;
+
 
     private String elderAddress;
     private Long reviewerId;

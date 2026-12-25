@@ -17,6 +17,12 @@ import java.time.LocalDateTime;
 @EqualsAndHashCode(callSuper = true)
 @TableName("service_order")
 public class ServiceOrder extends BaseEntity {
+    private String requestId;
+    private String requestHash;
+    private Integer durationSnapshot;
+    private String categorySnapshot;
+    private String serviceDetails;
+
 
     /** 唯一订单编号 */
     private String orderNo;

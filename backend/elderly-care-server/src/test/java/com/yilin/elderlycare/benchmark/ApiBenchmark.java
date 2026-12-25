@@ -99,7 +99,7 @@ public class ApiBenchmark {
         String adminToken = loginAndExtractToken(client, normalizedBase);
         long pendingDispatchOrderId = findPendingDispatchOrderId(client, normalizedBase, adminToken);
 
-        System.out.println("=== 颐邻云关键接口并发性能基线压测 ===");
+        System.out.println("=== 安颐云关键接口并发性能基线压测 ===");
         System.out.println("目标服务: " + normalizedBase);
         System.out.println("推荐派单目标订单ID: " + pendingDispatchOrderId + " (PENDING_DISPATCH)");
 

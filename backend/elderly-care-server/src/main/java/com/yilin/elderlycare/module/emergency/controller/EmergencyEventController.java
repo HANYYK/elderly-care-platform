@@ -34,13 +34,20 @@ public class EmergencyEventController {
 
     private final EmergencyEventService emergencyEventService;
 
+    @PreAuthorize("hasAuthority('emergency:report')")
+    @GetMapping("/mine")
+    public Result<java.util.List<EmergencyEventVO>> mine(@org.springframework.web.bind.annotation.RequestParam Long elderId,
+            @AuthenticationPrincipal LoginUser user) {
+        return Result.success(emergencyEventService.mine(elderId,user));
+    }
+
     @Operation(summary = "上报紧急求助事件")
     @OperationLog(module = "应急处置", action = "上报紧急求助事件")
     @PreAuthorize("hasAuthority('emergency:report')")
     @PostMapping
     public Result<EmergencyEventVO> reportEmergency(@Valid @RequestBody EmergencyReportRequest request,
                                                     @AuthenticationPrincipal LoginUser loginUser) {
-        return Result.success("社区已收到紧急求助，正在安排工作人员受理",
+        return Result.success("紧急求助已登记",
                 emergencyEventService.reportEmergency(request, loginUser));
     }
 

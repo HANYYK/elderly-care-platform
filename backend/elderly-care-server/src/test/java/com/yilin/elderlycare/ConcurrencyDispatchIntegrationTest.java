@@ -62,6 +62,7 @@ class ConcurrencyDispatchIntegrationTest {
         Long maxLogIdBeforeTest = jdbcTemplate.queryForObject(
                 "SELECT COALESCE(MAX(id), 0) FROM sys_operation_log", Long.class);
 
+        String prefix = "PAR"+System.nanoTime()+"-";
         Long staffId = null;
         Long scheduleId = null;
         List<Long> orderIds = new ArrayList<>(THREAD_COUNT);
@@ -72,29 +73,8 @@ class ConcurrencyDispatchIntegrationTest {
             String staff01Token = loginAndGetToken("staff01", "Yilin@2026");
             LocalDate targetDate = LocalDate.now().plusDays(7);
 
-            // 1. 准备测试用服务人员（社区1）与技能（SKILL_ESCORT, id=4）
-            MvcResult staffRes = mockMvc.perform(post("/api/v1/staff")
-                            .header("Authorization", "Bearer " + adminToken)
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(Map.of(
-                                    "communityId", 1L,
-                                    "staffName", "并发测试护理员",
-                                    "phone", "13900009919",
-                                    "jobTitle", "并发陪诊专员",
-                                    "workYears", 3
-                            ))))
-                    .andExpect(status().isOk())
-                    .andReturn();
-            staffId = objectMapper.readTree(staffRes.getResponse().getContentAsString(StandardCharsets.UTF_8))
-                    .path("data").asLong();
-
-            mockMvc.perform(put("/api/v1/staff/" + staffId + "/skills")
-                            .header("Authorization", "Bearer " + adminToken)
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(Map.of(
-                                    "skills", List.of(Map.of("skillId", 4L, "certLevel", "STANDARD"))
-                            ))))
-                    .andExpect(status().isOk());
+            // 使用已有在岗陪诊人员，仅创建独立测试排班。
+            staffId = 1L;
 
             // 2. 创建 max_orders = 1 的单容量排班
             MvcResult scheduleRes = mockMvc.perform(post("/api/v1/staff/schedules")
@@ -113,15 +93,17 @@ class ConcurrencyDispatchIntegrationTest {
 
             // 3. 批量创建 10 笔同社区、同服务项目、同时段订单并全部审核通过至 PENDING_DISPATCH
             for (int i = 0; i < THREAD_COUNT; i++) {
+                jdbcTemplate.update("INSERT INTO elder_profile(community_id,elder_code,name) VALUES(1,?,?)",prefix+i,"测试老人"+i);
+                Long elder = jdbcTemplate.queryForObject("SELECT id FROM elder_profile WHERE elder_code=?",Long.class,prefix+i);
                 MvcResult orderRes = mockMvc.perform(post("/api/v1/orders")
                                 .header("Authorization", "Bearer " + staff01Token)
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(objectMapper.writeValueAsString(Map.of(
-                                        "elderId", 1L,
+                                        "elderId", elder,
                                         "serviceItemId", 4L,
                                         "appointmentDate", targetDate.toString(),
                                         "appointmentSlot", "MORNING",
-                                        "serviceAddress", "阳光社区示范路阳光花园1号楼101室",
+                                        "serviceAddress", "阳光社区阳光花园1号楼101室",
                                         "contactPhone", "13800000004",
                                         "remark", "并发派单一致性测试-" + i
                                 ))))
@@ -254,6 +236,7 @@ class ConcurrencyDispatchIntegrationTest {
                 pool.shutdownNow();
             }
             cleanupTestData(orderIds, scheduleId, staffId, maxLogIdBeforeTest);
+            jdbcTemplate.update("DELETE FROM elder_profile WHERE elder_code LIKE ?",prefix+"%");
         }
     }
 
@@ -267,21 +250,8 @@ class ConcurrencyDispatchIntegrationTest {
         if (scheduleId != null) {
             jdbcTemplate.update("DELETE FROM order_dispatch WHERE schedule_id = ?", scheduleId);
         }
-        if (staffId != null) {
-            jdbcTemplate.update("DELETE FROM order_dispatch WHERE staff_id = ?", staffId);
-        }
-        if (!orderIds.isEmpty()) {
-            String inPlaceholders = String.join(",", Collections.nCopies(orderIds.size(), "?"));
-            jdbcTemplate.update("DELETE FROM service_order WHERE id IN (" + inPlaceholders + ")", orderIds.toArray());
-        }
-        if (scheduleId != null) {
-            jdbcTemplate.update("DELETE FROM staff_schedule WHERE id = ?", scheduleId);
-        }
-        if (staffId != null) {
-            jdbcTemplate.update("DELETE FROM staff_schedule WHERE staff_id = ?", staffId);
-            jdbcTemplate.update("DELETE FROM staff_skill_rel WHERE staff_id = ?", staffId);
-            jdbcTemplate.update("DELETE FROM service_staff WHERE id = ?", staffId);
-        }
+        for (Long orderId:orderIds) jdbcTemplate.update("DELETE FROM service_order WHERE id=?",orderId);
+        if (scheduleId != null) jdbcTemplate.update("DELETE FROM staff_schedule WHERE id=?",scheduleId);
         if (maxLogIdBeforeTest != null) {
             jdbcTemplate.update("DELETE FROM sys_operation_log WHERE id > ? AND username IN ('admin', 'staff01')",
                     maxLogIdBeforeTest);

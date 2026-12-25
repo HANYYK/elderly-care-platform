@@ -47,7 +47,7 @@ public class ElderProfileController {
     }
 
     @Operation(summary = "流式导出老人档案 CSV")
-    @PreAuthorize("hasAuthority('elder:profile:list')")
+    @PreAuthorize("hasAuthority('elder:profile:list') and hasAuthority('elder:profile:export')")
     @GetMapping("/export")
     public void exportElders(ElderProfileQueryRequest query,
                              @AuthenticationPrincipal LoginUser loginUser,

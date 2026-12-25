@@ -1,5 +1,6 @@
 package com.yilin.elderlycare.module.order.service;
 
+import com.yilin.elderlycare.module.system.service.PrivacyService;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.yilin.elderlycare.common.api.PageResult;
@@ -67,6 +68,8 @@ import java.util.stream.Collectors;
 @Service
 @RequiredArgsConstructor
 public class ServiceOrderService {
+    private final PrivacyService privacy;
+
 
     private static final Set<String> VALID_SLOTS = Set.of("MORNING", "AFTERNOON", "EVENING");
     private static final Set<String> VALID_ORDER_STATUSES = Arrays.stream(OrderStatus.values())
@@ -75,7 +78,20 @@ public class ServiceOrderService {
     private static final DateTimeFormatter ORDER_NO_FMT = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
     private static final int MAX_ORDER_NO_RETRIES = 3;
     private static final int EXPORT_BATCH_SIZE = 200;
-    private static final long MAX_EXPORT_ROWS = 50_000L;
+    private static final long MAX_EXPORT_ROWS = 5_000L;
+
+    private final org.springframework.jdbc.core.JdbcTemplate jdbc;
+    public List<Map<String,Object>> familySummary(LoginUser user) {
+        return jdbc.queryForList("""
+            SELECT o.elder_id elderId, MAX(o.update_time) lastActivity,
+              SUM(o.order_status IN ('PENDING_REVIEW','PENDING_DISPATCH','DISPATCHED','ACCEPTED','IN_SERVICE')) activeCount,
+              SUM(o.order_status='PENDING_CONFIRM') confirmCount,
+              SUM(o.order_status IN ('COMPLETED','EVALUATED')) completedCount
+            FROM service_order o WHERE o.deleted=0 AND EXISTS
+            (SELECT 1 FROM family_relation f WHERE f.family_user_id=? AND f.elder_id=o.elder_id AND f.deleted=0 AND f.bind_status='APPROVED')
+            GROUP BY o.elder_id
+            """,user.getUserId());
+    }
 
     private final ServiceOrderMapper serviceOrderMapper;
     private final OrderDispatchMapper orderDispatchMapper;
@@ -89,12 +105,9 @@ public class ServiceOrderService {
 
     @Transactional(rollbackFor = Exception.class)
     public Long createOrder(OrderCreateRequest request, LoginUser loginUser) {
-        if (request.getAppointmentDate().isBefore(LocalDate.now())) {
-            throw new BusinessException(ResultCode.BAD_REQUEST, "预约日期不能早于今天");
-        }
         String slot = normalizeAndValidateSlot(request.getAppointmentSlot());
-
-        ElderProfile elder = elderProfileMapper.selectById(request.getElderId());
+        ElderProfile elder = elderProfileMapper.selectOne(new LambdaQueryWrapper<ElderProfile>()
+                .eq(ElderProfile::getId, request.getElderId()).last("FOR UPDATE"));
         if (elder == null) {
             throw new BusinessException(ResultCode.NOT_FOUND, "所选老人档案不存在");
         }
@@ -103,6 +116,17 @@ public class ServiceOrderService {
         }
         checkCreateElderPermission(elder, loginUser);
 
+        String hash = null;
+        if (request.getRequestId()!=null) {
+            hash = RequestDigest.of(request);
+            ServiceOrder previous = serviceOrderMapper.selectOne(new LambdaQueryWrapper<ServiceOrder>()
+                .eq(ServiceOrder::getRequesterUserId,loginUser.getUserId())
+                .eq(ServiceOrder::getRequestId,request.getRequestId()).last("FOR UPDATE"));
+            if(previous!=null) {
+                if(!hash.equals(previous.getRequestHash())) throw new BusinessException(ResultCode.CONFLICT,"请求内容已变化，请重新预约");
+                return previous.getId();
+            }
+        }
         ServiceItem item = serviceItemMapper.selectById(request.getServiceItemId());
         if (item == null
                 || !Integer.valueOf(1).equals(item.getStatus())
@@ -110,7 +134,26 @@ public class ServiceOrderService {
             throw new BusinessException(ResultCode.BAD_REQUEST, "该服务项目在当前社区不可预约");
         }
 
+        if (request.getAppointmentDate().isBefore(LocalDate.now())) {
+            throw new BusinessException(ResultCode.BAD_REQUEST, "预约日期不能早于今天");
+        }
+        if(BookingRules.available(request.getAppointmentDate(),slot,LocalDateTime.now()) < item.getDurationMinutes())
+            throw new BusinessException(ResultCode.BAD_REQUEST,"预约时段已结束或剩余时间不足");
+        BookingRules.validate(item.getCategory(),request.getServiceDetails(),slot);
+        var sameSlot = serviceOrderMapper.selectList(new LambdaQueryWrapper<ServiceOrder>()
+            .eq(ServiceOrder::getElderId,elder.getId()).eq(ServiceOrder::getAppointmentDate,request.getAppointmentDate())
+            .eq(ServiceOrder::getAppointmentSlot,slot)
+            .notIn(ServiceOrder::getOrderStatus,"CANCELLED","REVIEW_REJECTED","COMPLETED","EVALUATED").last("FOR UPDATE"));
+        if(sameSlot.stream().anyMatch(x->item.getId().equals(x.getServiceItemId())))
+            throw new BusinessException(ResultCode.CONFLICT,"该老人此时段已经预约过相同服务");
+        if(!sameSlot.isEmpty() && !request.isConfirmSlotConflict())
+            throw new BusinessException(ResultCode.CONFLICT,"该时段已有其他服务，请确认是否继续预约");
         ServiceOrder entity = new ServiceOrder();
+        entity.setRequestId(request.getRequestId());
+        entity.setRequestHash(hash);
+        entity.setDurationSnapshot(item.getDurationMinutes());
+        entity.setCategorySnapshot(item.getCategory());
+        if(request.getServiceDetails()!=null) entity.setServiceDetails(RequestDigest.json(request.getServiceDetails()));
         entity.setCommunityId(elder.getCommunityId());
         entity.setElderId(elder.getId());
         entity.setRequesterUserId(loginUser.getUserId());
@@ -163,6 +206,8 @@ public class ServiceOrderService {
         }
 
         List<OrderVO> voList = assembleOrderVOList(records);
+        if (isAreaAdmin(loginUser) || SecurityScopeUtils.isDispatcher(loginUser) || SecurityScopeUtils.isWorker(loginUser))
+            voList.forEach(this::maskOrder);
         return new PageResult<>(page.getTotal(), page.getCurrent(), page.getSize(), voList);
     }
 
@@ -173,7 +218,9 @@ public class ServiceOrderService {
                              LoginUser loginUser,
                              HttpServletResponse response) throws IOException {
         // 先预检权限与筛选参数合法性，再设置响应头
-        buildOrderQueryWrapper(query, loginUser);
+        privacy.export(loginUser,query.getCommunityId(),"EXPORT_ORDER",
+                serviceOrderMapper.selectCount(buildOrderQueryWrapper(query, loginUser)));
+        response.setHeader("Cache-Control","private, no-store");
 
         Map<Long, String> communityMap = communityInfoMapper.selectList(null).stream()
                 .collect(Collectors.toMap(CommunityInfo::getId, CommunityInfo::getCommunityName, (a, b) -> a));
@@ -222,7 +269,7 @@ public class ServiceOrderService {
                 CsvExportUtils.writeRow(writer, Arrays.asList(
                         order.getOrderNo(),
                         communityMap.getOrDefault(order.getCommunityId(), "-"),
-                        elder != null ? elder.getName() : "未知老人",
+                        elder != null ? PrivacyService.name(elder.getName()) : "未知老人",
                         CsvExportUtils.maskPhoneLast4(elder != null ? elder.getPhone() : null),
                         item != null ? item.getItemName() : "已移除服务",
                         item != null ? translateCategory(item.getCategory()) : "-",
@@ -250,6 +297,7 @@ public class ServiceOrderService {
     private LambdaQueryWrapper<ServiceOrder> buildOrderQueryWrapper(OrderQueryRequest query, LoginUser loginUser) {
         LambdaQueryWrapper<ServiceOrder> wrapper = new LambdaQueryWrapper<>();
         applyRoleScopeFilter(wrapper, query.getCommunityId(), loginUser);
+        wrapper.eq(query.getElderId()!=null,ServiceOrder::getElderId,query.getElderId());
 
         if (StringUtils.hasText(query.getOrderStatus())) {
             String status = query.getOrderStatus().trim().toUpperCase(Locale.ROOT);
@@ -308,7 +356,24 @@ public class ServiceOrderService {
         wrapper.in(ServiceOrder::getId, assignedOrderIds);
     }
 
+    private void maskOrder(OrderVO vo) {
+        vo.setContactPhone(PrivacyService.phone(vo.getContactPhone()));
+        vo.setElderPhone(PrivacyService.phone(vo.getElderPhone()));
+        vo.setElderName(PrivacyService.name(vo.getElderName()));
+        vo.setRequesterName(PrivacyService.name(vo.getRequesterName()));
+        vo.setServiceAddress(vo.getCommunityName());
+        vo.setRemark(null);
+        if(vo instanceof OrderDetailVO detail) {
+            detail.setElderAddress(vo.getCommunityName());
+            detail.setServiceDetails(null);
+        }
+    }
+
     public OrderDetailVO getOrderDetail(Long id, LoginUser loginUser) {
+        return detail(id,loginUser,false);
+    }
+
+    public OrderDetailVO detail(Long id, LoginUser loginUser, boolean reveal) {
         ServiceOrder order = findAndCheckAccess(id, loginUser);
 
         ElderProfile elder = elderProfileMapper.selectById(order.getElderId());
@@ -334,6 +399,8 @@ public class ServiceOrderService {
                 .collect(Collectors.toMap(ServiceStaff::getId, ServiceStaff::getStaffName, (a, b) -> a));
 
         OrderDetailVO vo = new OrderDetailVO();
+        if (!SecurityScopeUtils.hasRole(loginUser,"WORKER") || Set.of("ACCEPTED","IN_SERVICE").contains(order.getOrderStatus()))
+            vo.setServiceDetails(order.getServiceDetails());
         fillBaseVO(vo, order, elder, item,
                 community != null ? community.getCommunityName() : "-",
                 userNameMap.getOrDefault(order.getRequesterUserId(), "-"));
@@ -372,6 +439,15 @@ public class ServiceOrderService {
             dVo.setRejectReason(disp.getRejectReason());
             return dVo;
         }).toList());
+        boolean worker=SecurityScopeUtils.isWorker(loginUser);
+        boolean manager=isAreaAdmin(loginUser) || SecurityScopeUtils.isDispatcher(loginUser);
+        if (worker || manager) {
+            boolean executing=worker && Set.of("ACCEPTED","IN_SERVICE").contains(order.getOrderStatus())
+                    && !dispatches.isEmpty() && "ACCEPTED".equals(dispatches.get(0).getDispatchStatus());
+            if (executing || (!worker && reveal && loginUser.getPermissions().contains("privacy:sensitive:view")))
+                privacy.access(loginUser,order.getCommunityId(),"VIEW_ORDER",id);
+            else maskOrder(vo);
+        }
         return vo;
     }
 
@@ -594,6 +670,8 @@ public class ServiceOrderService {
                             String requesterName) {
         vo.setId(order.getId());
         vo.setOrderNo(order.getOrderNo());
+        vo.setDurationSnapshot(order.getDurationSnapshot());
+        vo.setCategorySnapshot(order.getCategorySnapshot());
         vo.setCommunityId(order.getCommunityId());
         vo.setCommunityName(communityName);
         vo.setElderId(order.getElderId());

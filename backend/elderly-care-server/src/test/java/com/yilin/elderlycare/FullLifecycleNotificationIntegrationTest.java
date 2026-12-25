@@ -44,6 +44,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest
 @AutoConfigureMockMvc
 class FullLifecycleNotificationIntegrationTest {
+    @org.springframework.beans.factory.annotation.Autowired javax.sql.DataSource testDataSource;
 
     @Autowired
     private MockMvc mockMvc;
@@ -83,6 +84,8 @@ class FullLifecycleNotificationIntegrationTest {
         String worker01Token = loginAndGetToken("worker01", "Yilin@2026");
         String worker02Token = loginAndGetToken("worker02", "Yilin@2026");
 
+        new org.springframework.jdbc.core.JdbcTemplate(testDataSource).update(
+                "INSERT INTO staff_skill_rel(staff_id,skill_id,cert_level) VALUES(2,1,'STANDARD')");
         String targetDate = LocalDate.now().plusDays(4).toString();
         // 给 staffId=1(worker01, userId=7) 和 staffId=2(worker02, userId=8) 排班
         long sched1 = createSchedule(staff01Token, 1L, targetDate, "MORNING");

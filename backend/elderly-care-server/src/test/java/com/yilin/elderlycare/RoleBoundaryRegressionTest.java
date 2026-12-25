@@ -153,7 +153,9 @@ class RoleBoundaryRegressionTest {
     @Test
     @Transactional
     @DisplayName("2. WORKER 水平与垂直越权隔离：看板、assignedToMe=false、他人执行记录/评价/凭证照片均被拦截")
-    void workerHorizontalAndVerticalIsolationShouldHold() throws Exception {
+    void workerHorizontalAndVerticalIsolationShouldHold(@Autowired org.springframework.jdbc.core.JdbcTemplate db) throws Exception {
+        // 本用例需要真实关联的签到照片，事务内使用助洁服务。
+        db.update("UPDATE service_order SET service_item_id=2,category_snapshot='CLEANING' WHERE id=3");
         String worker01Token = loginAndGetToken("worker01", "Yilin@2026");
         String worker02Token = loginAndGetToken("worker02", "Yilin@2026");
 
@@ -242,8 +244,8 @@ class RoleBoundaryRegressionTest {
             }
         }
 
-        assertEquals(29, permCountByCode.get("AREA_ADMIN"), "AREA_ADMIN 应持有 29 项权限");
-        assertEquals(29, permCountByCode.get("DISPATCHER"), "DISPATCHER 应持有 29 项权限");
+        assertEquals(33, permCountByCode.get("AREA_ADMIN"), "AREA_ADMIN 应持有 33 项权限");
+        assertEquals(33, permCountByCode.get("DISPATCHER"), "DISPATCHER 应持有 33 项权限");
         assertEquals(10, permCountByCode.get("ELDER"), "ELDER 应持有 10 项权限");
         assertEquals(11, permCountByCode.get("FAMILY"), "FAMILY 应持有 11 项权限");
         assertEquals(4, permCountByCode.get("WORKER"), "WORKER 应持有 4 项权限");

@@ -54,7 +54,7 @@ class ExportIntegrationTest {
     void adminExportEldersShouldReturnCsvWithUtf8Bom() throws Exception {
         String adminToken = loginAndGetToken("admin", "Yilin@2026");
 
-        MvcResult result = mockMvc.perform(get("/api/v1/elders/export")
+        MvcResult result = mockMvc.perform(get("/api/v1/elders/export").header("X-Export-Purpose","REPORT")
                         .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk())
                 .andExpect(header().string("Content-Type", containsString("text/csv")))
@@ -76,7 +76,7 @@ class ExportIntegrationTest {
 
     @Test
     @Transactional
-    @DisplayName("2. 含逗号、双引号与换行符的特殊字符字段经 RFC-4180 解析后还原一致")
+    @DisplayName("2. 包含特殊字符的个人字段仍须脱敏或排除")
     void specialCharactersShouldBeEscapedByRfc4180() throws Exception {
         String adminToken = loginAndGetToken("admin", "Yilin@2026");
         String specialName = "张,三\"测\"";
@@ -104,33 +104,26 @@ class ExportIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(200));
 
-        MvcResult exportRes = mockMvc.perform(get("/api/v1/elders/export")
+        MvcResult exportRes = mockMvc.perform(get("/api/v1/elders/export").header("X-Export-Purpose","REPORT")
                         .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk())
                 .andReturn();
 
         List<List<String>> rows = parseRfc4180Csv(decodeCsvWithoutBom(exportRes.getResponse().getContentAsByteArray()));
-        List<String> matchedRow = rows.stream()
-                .skip(1)
-                .filter(row -> row.size() >= 13 && specialName.equals(row.get(1)))
-                .findFirst()
-                .orElse(null);
-
-        assertNotNull(matchedRow, "导出 CSV 中应能解析出含逗号和双引号的姓名记录");
-        assertEquals(specialName, matchedRow.get(1));
-        assertEquals("****8899", matchedRow.get(4));
-        assertEquals(specialTags, matchedRow.get(8));
-        assertEquals("****7766", matchedRow.get(10));
+        assertTrue(rows.stream().anyMatch(row->row.size()>4 && row.get(4).equals("****8899") && row.get(1).equals("张**")));
+        assertFalse(rows.toString().contains(specialName));
+        assertFalse(rows.toString().contains(specialTags));
+        assertFalse(rows.toString().contains("****7766"));
     }
 
     @Test
     @Transactional
-    @DisplayName("3. staff02 导出严格隔离社区 2 数据；空绑定家属导出不报错；非法订单状态先拦截返回 400")
+    @DisplayName("3. staff02 导出严格隔离社区 2 数据；家属无导出权限；非法订单状态先拦截返回 400")
     void staffIsolationEmptyFamilyGuardAndPreValidationShouldHold() throws Exception {
         String staff02Token = loginAndGetToken("staff02", "Yilin@2026");
         String family01Token = loginAndGetToken("family01", "Yilin@2026");
 
-        MvcResult elderExportRes = mockMvc.perform(get("/api/v1/elders/export")
+        MvcResult elderExportRes = mockMvc.perform(get("/api/v1/elders/export").header("X-Export-Purpose","REPORT")
                         .header("Authorization", "Bearer " + staff02Token))
                 .andExpect(status().isOk())
                 .andReturn();
@@ -139,7 +132,7 @@ class ExportIntegrationTest {
         assertFalse(elderCsv.contains("ELD20260001"), "staff02 不应导出社区 1 老人 ELD20260001");
         assertFalse(elderCsv.contains("ELD20260003"), "staff02 不应导出社区 1 老人 ELD20260003");
 
-        MvcResult orderExportRes = mockMvc.perform(get("/api/v1/orders/export")
+        MvcResult orderExportRes = mockMvc.perform(get("/api/v1/orders/export").header("X-Export-Purpose","REPORT")
                         .header("Authorization", "Bearer " + staff02Token))
                 .andExpect(status().isOk())
                 .andReturn();
@@ -149,16 +142,10 @@ class ExportIntegrationTest {
 
         // 将 family01 的绑定记录临时逻辑删除，验证空 elderIds 不会触发 SQL IN () 500
         jdbcTemplate.update("UPDATE family_relation SET deleted = 1 WHERE family_user_id = 6");
-        MvcResult emptyFamilyRes = mockMvc.perform(get("/api/v1/elders/export")
-                        .header("Authorization", "Bearer " + family01Token))
-                .andExpect(status().isOk())
-                .andReturn();
-        List<List<String>> emptyRows = parseRfc4180Csv(
-                decodeCsvWithoutBom(emptyFamilyRes.getResponse().getContentAsByteArray()));
-        assertEquals(1, emptyRows.size(), "无绑定老人的家属导出应仅输出表头行");
+        mockMvc.perform(get("/api/v1/elders/export").header("X-Export-Purpose","REPORT").header("Authorization","Bearer "+family01Token))
+                .andExpect(status().isForbidden());
 
-        // 参数校验应在写入 CSV 响应头前执行，非法状态返回 JSON 400
-        mockMvc.perform(get("/api/v1/orders/export")
+        mockMvc.perform(get("/api/v1/orders/export").header("X-Export-Purpose","REPORT")
                         .param("orderStatus", "INVALID_STATUS")
                         .header("Authorization", "Bearer " + staff02Token))
                 .andExpect(status().isBadRequest())
@@ -171,7 +158,7 @@ class ExportIntegrationTest {
     void exportedCsvMustMaskPhonesAndExcludeIdCards() throws Exception {
         String adminToken = loginAndGetToken("admin", "Yilin@2026");
 
-        MvcResult elderRes = mockMvc.perform(get("/api/v1/elders/export")
+        MvcResult elderRes = mockMvc.perform(get("/api/v1/elders/export").header("X-Export-Purpose","REPORT")
                         .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk())
                 .andReturn();
@@ -184,9 +171,9 @@ class ExportIntegrationTest {
         assertFalse(elderCsv.contains("13800000009"));
         assertFalse(elderCsv.contains("310101"), "老人导出不应包含证件号列或证件号前缀");
         assertTrue(elderCsv.contains("****0004"));
-        assertTrue(elderCsv.contains("****0006"));
+        assertFalse(elderCsv.contains("****0006"));
 
-        MvcResult orderRes = mockMvc.perform(get("/api/v1/orders/export")
+        MvcResult orderRes = mockMvc.perform(get("/api/v1/orders/export").header("X-Export-Purpose","REPORT")
                         .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk())
                 .andReturn();

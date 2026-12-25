@@ -41,23 +41,28 @@ import java.util.stream.Collectors;
 
 /**
  * 智能推荐派单算法服务（100 分制可解释多维加权评分，采用 LambdaQueryWrapper 分步查询）
- * 规则：技能匹配(40，不匹配排除) + 同社区(20) + 排班空闲(25，无可用排班排除) + 服务质量(10) + 负荷均衡(5)
+ * 先筛选资格和班次，再用容量、质量、负荷、准时率、熟悉度及接单率排序。
  */
 @Service
 @RequiredArgsConstructor
 public class StaffRecommendService {
 
-    private static final BigDecimal WEIGHT_SKILL = new BigDecimal("40.00");
-    private static final BigDecimal WEIGHT_COMMUNITY = new BigDecimal("20.00");
-    private static final BigDecimal WEIGHT_SCHEDULE = new BigDecimal("25.00");
-    private static final BigDecimal FIVE = new BigDecimal("5.0");
-    private static final BigDecimal TEN = new BigDecimal("10.0");
+    private final StaffMetrics metrics;
+    private static final List<String> LEVELS = List.of("JUNIOR","STANDARD","SENIOR","EXPERT");
 
-    private static final Map<String, String> SLOT_NAME_MAP = Map.of(
-            "MORNING", "上午时段",
-            "AFTERNOON", "下午时段",
-            "EVENING", "晚间时段"
-    );
+    /**
+     * 将技能等级规范化为有序索引；空值或非法值兜底至指定默认等级，避免 List.of().contains(null) 抛出空指针
+     */
+    public static int resolveLevelIndex(String level, String defaultLevel) {
+        if (StringUtils.hasText(level)) {
+            int idx = LEVELS.indexOf(level.trim().toUpperCase(java.util.Locale.ROOT));
+            if (idx >= 0) {
+                return idx;
+            }
+        }
+        int fallbackIdx = LEVELS.indexOf(defaultLevel);
+        return Math.max(fallbackIdx, 0);
+    }
 
     private final ServiceOrderMapper serviceOrderMapper;
     private final ServiceItemMapper serviceItemMapper;
@@ -102,20 +107,20 @@ public class StaffRecommendService {
             return Collections.emptyList();
         }
 
-        // 1. 分步查询同社区在岗服务人员（上限 200 人）
+        // 1. 分步查询同社区在岗服务人员
         List<ServiceStaff> communityStaff = serviceStaffMapper.selectList(
                 new LambdaQueryWrapper<ServiceStaff>()
                         .eq(ServiceStaff::getCommunityId, order.getCommunityId())
                         .eq(ServiceStaff::getServiceStatus, "ACTIVE")
                         .orderByAsc(ServiceStaff::getId)
-                        .last("LIMIT 200"));
+                        );
         if (communityStaff.isEmpty()) {
             return Collections.emptyList();
         }
 
         List<Long> staffIds = communityStaff.stream().map(ServiceStaff::getId).toList();
 
-        // 2. 技能过滤（40 分，不匹配直接排除）
+        // 2. 技能过滤和等级过滤
         ServiceSkill requiredSkill = null;
         if (StringUtils.hasText(item.getRequiredSkillCode())) {
             requiredSkill = serviceSkillMapper.selectOne(
@@ -128,9 +133,11 @@ public class StaffRecommendService {
             }
         }
 
+        int requiredLevelIndex = resolveLevelIndex(item.getMinimumLevel(), "JUNIOR");
         Map<Long, Set<Long>> staffSkillIdMap = staffSkillRelMapper.selectList(
                         new LambdaQueryWrapper<StaffSkillRel>().in(StaffSkillRel::getStaffId, staffIds))
                 .stream()
+                .filter(rel -> resolveLevelIndex(rel.getCertLevel(), "STANDARD") >= requiredLevelIndex)
                 .collect(Collectors.groupingBy(
                         StaffSkillRel::getStaffId,
                         Collectors.mapping(StaffSkillRel::getSkillId, Collectors.toSet())));
@@ -175,49 +182,31 @@ public class StaffRecommendService {
                     sched.getBookedOrders() != null ? sched.getBookedOrders() : 0, Integer::sum);
         }
 
-        List<Integer> distinctLoads = new ArrayList<>(new TreeSet<>(
-                eligibleIds.stream().map(id -> todayBookedMap.getOrDefault(id, 0)).toList()
-        ));
-
+        var stats=metrics.forOrder(order);
+        int available=BookingRules.available(order.getAppointmentDate(),order.getAppointmentSlot(),java.time.LocalDateTime.now());
+        int duration=order.getDurationSnapshot()==null ? item.getDurationMinutes() : order.getDurationSnapshot();
         CommunityInfo community = communityInfoMapper.selectById(order.getCommunityId());
         String communityName = community != null ? community.getCommunityName() : ("社区#" + order.getCommunityId());
-        String slotLabel = SLOT_NAME_MAP.getOrDefault(order.getAppointmentSlot(), order.getAppointmentSlot());
-
-        // 5. 逐项打分并生成可解释原因列表
         List<RecommendStaffVO> candidates = new ArrayList<>(eligibleStaff.size());
         for (ServiceStaff staff : eligibleStaff) {
             StaffSchedule slotSched = availableSlotMap.get(staff.getId());
             int remainingQuota = slotSched.getMaxOrders() - slotSched.getBookedOrders();
             int todayCount = todayBookedMap.getOrDefault(staff.getId(), 0);
 
-            BigDecimal avgRating = staff.getAvgRating() != null ? staff.getAvgRating() : new BigDecimal("5.00");
-            BigDecimal qualityScore = avgRating.divide(FIVE, 6, RoundingMode.HALF_UP)
-                    .multiply(TEN)
-                    .setScale(2, RoundingMode.HALF_UP);
-
-            int loadRank = distinctLoads.indexOf(todayCount);
-            BigDecimal loadScore = loadRank <= 0 ? new BigDecimal("5.00")
-                    : (loadRank == 1 ? new BigDecimal("3.00") : new BigDecimal("1.00"));
-
-            BigDecimal totalScore = WEIGHT_SKILL
-                    .add(WEIGHT_COMMUNITY)
-                    .add(WEIGHT_SCHEDULE)
-                    .add(qualityScore)
-                    .add(loadScore)
-                    .setScale(2, RoundingMode.HALF_UP);
-
-            List<String> reasons = new ArrayList<>(5);
-            if (requiredSkill != null) {
-                reasons.add("技能匹配：" + requiredSkill.getSkillName() + "（" + requiredSkill.getSkillCode() + "，+40分）");
-            } else {
-                reasons.add("技能匹配：该项目无特定资质门槛（+40分）");
-            }
-            reasons.add("同社区：" + communityName + "（+20分）");
-            reasons.add("排班空闲：" + slotLabel + "尚余 " + remainingQuota + " 单（+25分）");
-            reasons.add("服务评分：" + avgRating.setScale(2, RoundingMode.HALF_UP) + " 分（+" + qualityScore + "分）");
-            reasons.add("负荷均衡：当日已接 " + todayCount + " 单（+" + loadScore.intValue() + "分）");
-
+            var stat=stats.get(staff.getId());
+            if(stat==null) continue;
+            int minutes=available-stat.reserved();
+            if(minutes<duration) continue;
+            BigDecimal avgRating=staff.getAvgRating()==null?BigDecimal.ZERO:staff.getAvgRating();
+            var parts=stat.scores((double)remainingQuota/slotSched.getMaxOrders(),
+                    (double)minutes/BookingRules.length(order.getAppointmentSlot()));
+            BigDecimal totalScore=parts.values().stream().reduce(BigDecimal.ZERO,BigDecimal::add);
+            List<String> reasons = new ArrayList<>();
+            parts.forEach((key,value)->reasons.add(key+"（+"+value+"分）"));
             RecommendStaffVO vo = new RecommendStaffVO();
+            vo.setScoreBreakdown(parts);
+            vo.setRemainingMinutes(minutes);
+            vo.setFamiliarServiceCount(stat.familiar());
             vo.setStaffId(staff.getId());
             vo.setStaffCode(staff.getStaffCode());
             vo.setStaffName(staff.getStaffName());
@@ -235,8 +224,9 @@ public class StaffRecommendService {
 
         candidates.sort(Comparator
                 .comparing(RecommendStaffVO::getRecommendScore).reversed()
-                .thenComparing(RecommendStaffVO::getAvgRating, Comparator.reverseOrder())
-                .thenComparing(RecommendStaffVO::getRemainingQuota, Comparator.reverseOrder())
+                .thenComparing(RecommendStaffVO::getFamiliarServiceCount, Comparator.reverseOrder())
+                .thenComparing(x->x.getScoreBreakdown().get("服务质量"),Comparator.reverseOrder())
+                .thenComparing(RecommendStaffVO::getRemainingMinutes, Comparator.reverseOrder())
                 .thenComparing(RecommendStaffVO::getStaffId));
 
         return candidates;

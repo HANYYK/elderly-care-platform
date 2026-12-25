@@ -43,6 +43,19 @@ class OrderIntegrationTest {
 
     @Test
     @Transactional
+    void resourceGapNamesRequiredSkillWhenNoShiftIsAvailable() throws Exception {
+        String token = loginAndGetToken("admin", "Yilin@2026");
+        LocalDate day = LocalDate.now().plusDays(3);
+        jdbcTemplate.update("UPDATE service_order SET appointment_date=?,order_status='PENDING_DISPATCH' WHERE id=1",day);
+        jdbcTemplate.update("UPDATE staff_schedule SET schedule_status='OFF' WHERE work_date=?",day);
+        mockMvc.perform(get("/api/v1/dashboard/resource-gap").header("Authorization","Bearer "+token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[?(@.orderId == 1)].reason",
+                        org.hamcrest.Matchers.hasItem(containsString("老年营养配餐与送餐"))));
+    }
+
+    @Test
+    @Transactional
     @DisplayName("1. elder01为本人下单(忽略前端金额)成功→状态PENDING_REVIEW→取消成功变CANCELLED")
     void elderCreateAndCancelPendingReviewOrderShouldSucceed() throws Exception {
         String elderToken = loginAndGetToken("elder01", "Yilin@2026");
@@ -50,7 +63,7 @@ class OrderIntegrationTest {
         Map<String, Object> createPayload = new LinkedHashMap<>();
         createPayload.put("elderId", 1L);
         createPayload.put("serviceItemId", 1L);
-        createPayload.put("appointmentDate", LocalDate.now().plusDays(1).toString());
+        createPayload.put("appointmentDate", LocalDate.now().plusDays(14).toString());
         createPayload.put("appointmentSlot", "MORNING");
         createPayload.put("serviceAddress", "阳光花园1号楼101室");
         createPayload.put("contactPhone", "13800000004");
@@ -205,6 +218,36 @@ class OrderIntegrationTest {
         mockMvc.perform(get("/api/v1/orders/4")
                         .header("Authorization", "Bearer " + staff02Token))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @Transactional
+    void replayAndConflictPolicies() throws Exception {
+        String token=loginAndGetToken("elder01","Yilin@2026");
+        Map<String,Object> body=new LinkedHashMap<>(Map.of("elderId",1,"serviceItemId",2,
+            "appointmentDate",LocalDate.now().plusDays(22).toString(),"appointmentSlot","MORNING",
+            "serviceAddress","虚拟地址","contactPhone","13800000004","requestId","test-booking-01",
+            "serviceDetails",Map.of("areas","卧室","supplies","家中提供","tasks","地面清洁")));
+        long first=submit(token,body,200);
+        org.junit.jupiter.api.Assertions.assertEquals(first,submit(token,body,200));
+        body.put("remark","changed");
+        submit(token,body,409);
+        body.put("requestId","test-booking-02");
+        submit(token,body,409);
+        body.put("serviceItemId",4);
+        body.remove("serviceDetails");
+        submit(token,body,409);
+        body.put("confirmSlotConflict",true);
+        submit(token,body,200);
+        org.junit.jupiter.api.Assertions.assertEquals(2,jdbcTemplate.queryForObject(
+            "SELECT COUNT(*) FROM service_order WHERE request_id LIKE 'test-booking-%'",Integer.class));
+    }
+
+    private long submit(String token,Map<String,Object> body,int code) throws Exception {
+        var result=mockMvc.perform(post("/api/v1/orders").header("Authorization","Bearer "+token)
+            .contentType(MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsString(body)))
+            .andExpect(status().is(code)).andReturn();
+        return objectMapper.readTree(result.getResponse().getContentAsString()).path("data").asLong();
     }
 
     private String loginAndGetToken(String username, String password) throws Exception {

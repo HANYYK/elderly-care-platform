@@ -290,7 +290,7 @@ public class FileStorageService {
                     new LambdaQueryWrapper<ServiceStaff>()
                             .eq(ServiceStaff::getUserId, loginUser.getUserId())
                             .last("LIMIT 1"));
-            if (selfStaff != null && record != null && Objects.equals(record.getStaffId(), selfStaff.getId())) {
+            if ("IN_SERVICE".equals(order.getOrderStatus()) && selfStaff != null && record != null && Objects.equals(record.getStaffId(), selfStaff.getId())) {
                 return;
             }
             throw new BusinessException(ResultCode.FORBIDDEN, "无权查看其他服务人员的服务凭证照片");

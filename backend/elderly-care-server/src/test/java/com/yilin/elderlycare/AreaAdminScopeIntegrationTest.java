@@ -50,7 +50,7 @@ class AreaAdminScopeIntegrationTest {
     @Transactional
     @DisplayName("1. AREA_ADMIN(绑定社区1、2)严格隔离未绑定社区3的业务、用户与看板数据")
     void areaAdminShouldOnlyAccessBoundCommunitiesAndBlockUnboundCommunity() throws Exception {
-        Long c3Id = insertCommunity("COMM_SCOPE_3", "颐邻·海湾三社区");
+        Long c3Id = insertCommunity("COMM_SCOPE_3", "海湾三社区");
         Long c3UserId = insertUser("scope_elder_3", "海湾老人账号", c3Id, "ELDER", 3L);
         Long c3ElderId = insertElder(c3UserId, c3Id, "SQ_SCOPE_03", "海湾李大爷");
         Long c3OrderId = insertOrder("ORD_SCOPE_301", c3Id, c3ElderId, c3UserId, 1L);
@@ -274,7 +274,7 @@ class AreaAdminScopeIntegrationTest {
                         .header("Authorization", "Bearer " + areaToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
-                                "communityName", "颐邻·秋月社区",
+                                "communityName", "秋月社区",
                                 "address", "秋月路188号",
                                 "contactName", "李主任",
                                 "contactPhone", "13900008899"
@@ -282,7 +282,7 @@ class AreaAdminScopeIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(200))
                 .andExpect(jsonPath("$.data.id").isNumber())
-                .andExpect(jsonPath("$.data.communityName").value("颐邻·秋月社区"))
+                .andExpect(jsonPath("$.data.communityName").value("秋月社区"))
                 .andReturn();
         long createdId = objectMapper.readTree(createRes.getResponse().getContentAsString())
                 .path("data").path("id").asLong();
@@ -306,7 +306,7 @@ class AreaAdminScopeIntegrationTest {
                         .header("Authorization", "Bearer " + areaToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
-                                "communityName", "颐邻·秋月社区"
+                                "communityName", "秋月社区"
                         ))))
                 .andExpect(status().isConflict());
 

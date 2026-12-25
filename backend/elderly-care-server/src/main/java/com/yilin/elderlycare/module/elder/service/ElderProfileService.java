@@ -1,5 +1,6 @@
 package com.yilin.elderlycare.module.elder.service;
 
+import com.yilin.elderlycare.module.system.service.PrivacyService;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
@@ -49,6 +50,8 @@ import java.util.stream.Collectors;
 @Service
 @RequiredArgsConstructor
 public class ElderProfileService {
+    private final PrivacyService privacy;
+
 
     private static final Set<String> VALID_LIVING_STATUS = Set.of("ALONE", "COUPLE", "WITH_FAMILY");
     private static final Set<String> VALID_CARE_LEVELS = Set.of("SELF_CARE", "MILD", "MODERATE", "SEVERE");
@@ -56,7 +59,7 @@ public class ElderProfileService {
     private static final Pattern RAW_ID_15 = Pattern.compile("^\\d{15}$");
 
     private static final int EXPORT_BATCH_SIZE = 200;
-    private static final long MAX_EXPORT_ROWS = 50_000L;
+    private static final long MAX_EXPORT_ROWS = 5_000L;
     private static final int MAX_CODE_RETRIES = 3;
 
     private final ElderProfileMapper elderProfileMapper;
@@ -82,6 +85,16 @@ public class ElderProfileService {
         List<ElderProfileVO> voList = records.stream()
                 .map(entity -> toVO(entity, communityMap))
                 .toList();
+        if (isAreaAdmin(loginUser) || isDispatcher(loginUser)) {
+            for(var vo:voList) {
+                vo.setName(PrivacyService.name(vo.getName()));
+                vo.setPhone(PrivacyService.phone(vo.getPhone()));
+                vo.setAddress(vo.getCommunityName());
+                vo.setHealthTags(null);
+                vo.setEmergencyContactName(PrivacyService.name(vo.getEmergencyContactName()));
+                vo.setEmergencyContactPhone(PrivacyService.phone(vo.getEmergencyContactPhone()));
+            }
+        }
         return new PageResult<>(page.getTotal(), page.getCurrent(), page.getSize(), voList);
     }
 
@@ -95,14 +108,16 @@ public class ElderProfileService {
         LambdaQueryWrapper<ElderProfile> wrapper = buildElderQueryWrapper(query, loginUser);
         Map<Long, String> communityMap = loadCommunityNameMap();
 
+        privacy.export(loginUser,query.getCommunityId(),"EXPORT_ELDER",wrapper==null?0:elderProfileMapper.selectCount(wrapper));
         CsvExportUtils.prepareCsvResponse(response, "elders");
+        response.setHeader("Cache-Control","private, no-store");
         OutputStream out = response.getOutputStream();
         CsvExportUtils.writeBom(out);
         BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(out, StandardCharsets.UTF_8));
 
         CsvExportUtils.writeRow(writer, Arrays.asList(
                 "档案编号", "姓名", "性别", "出生日期", "联系电话(后四位)", "所属社区",
-                "居住情况", "照护等级", "生活关注标签", "紧急联系人", "紧急联系电话(后四位)",
+                "居住情况", "照护等级",
                 "档案状态", "创建时间"
         ));
 
@@ -128,16 +143,13 @@ public class ElderProfileService {
                     }
                     CsvExportUtils.writeRow(writer, Arrays.asList(
                             entity.getElderCode(),
-                            entity.getName(),
+                            PrivacyService.name(entity.getName()),
                             formatGender(entity.getGender()),
                             entity.getBirthDate() != null ? entity.getBirthDate().toString() : "",
                             CsvExportUtils.maskPhoneLast4(entity.getPhone()),
                             communityMap.getOrDefault(entity.getCommunityId(), "-"),
                             translateLivingStatus(entity.getLivingStatus()),
                             translateCareLevel(entity.getCareLevel()),
-                            entity.getHealthTags(),
-                            entity.getEmergencyContactName(),
-                            CsvExportUtils.maskPhoneLast4(entity.getEmergencyContactPhone()),
                             formatElderStatus(entity.getStatus()),
                             CsvExportUtils.formatDateTime(entity.getCreateTime())
                     ));
@@ -202,7 +214,13 @@ public class ElderProfileService {
 
     public ElderProfileVO getElderDetail(Long id, LoginUser loginUser) {
         ElderProfile entity = findAndCheckCommunityAccess(id, loginUser);
-        return toVO(entity, loadCommunityNameMap());
+        if (isAreaAdmin(loginUser) || isDispatcher(loginUser)) {
+            if(!loginUser.getPermissions().contains("privacy:sensitive:view"))
+                throw new BusinessException(ResultCode.FORBIDDEN,"无权查看敏感信息");
+            privacy.access(loginUser,entity.getCommunityId(),"VIEW_ELDER",id);
+        }
+        var detail=toVO(entity, loadCommunityNameMap());
+        return detail;
     }
 
     @SchedulerOnly

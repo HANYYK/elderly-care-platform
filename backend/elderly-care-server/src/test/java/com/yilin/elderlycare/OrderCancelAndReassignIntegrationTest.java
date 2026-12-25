@@ -153,6 +153,9 @@ class OrderCancelAndReassignIntegrationTest {
         String staff02Token = loginAndGetToken("staff02", "Yilin@2026");
         String worker01Token = loginAndGetToken("worker01", "Yilin@2026");
 
+        jdbcTemplate.update("INSERT INTO staff_skill_rel(staff_id,skill_id,cert_level) VALUES(1,3,'SENIOR')");
+        jdbcTemplate.update("UPDATE service_order SET appointment_date=CURDATE()+INTERVAL 8 DAY WHERE id=3");
+        jdbcTemplate.update("UPDATE staff_schedule SET work_date=CURDATE()+INTERVAL 8 DAY WHERE id=3");
         // 种子订单 id=3 当前为社区1 DISPATCHED，派给 staffId=2(worker02, userId=8)，占满排班 id=3(FULL, 1/1)
         mockMvc.perform(post("/api/v1/orders/3/dispatch/reassign")
                         .header("Authorization", "Bearer " + staff02Token)
@@ -376,11 +379,10 @@ class OrderCancelAndReassignIntegrationTest {
                         .header("Authorization", "Bearer " + worker02Token))
                 .andExpect(status().isOk());
 
-        String photoKey = uploadPng(worker02Token);
         mockMvc.perform(post("/api/v1/orders/3/execution/check-in")
                         .header("Authorization", "Bearer " + worker02Token)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of("checkInPhotoKey", photoKey))))
+                        .content(objectMapper.writeValueAsString(Map.of("arrivalConfirmed",true))))
                 .andExpect(status().isOk());
 
         ServiceOrder checkedInOrder = serviceOrderMapper.selectById(3L);

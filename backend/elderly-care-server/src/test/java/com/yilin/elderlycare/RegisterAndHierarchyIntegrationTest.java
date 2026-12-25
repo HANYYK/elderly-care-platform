@@ -69,7 +69,7 @@ class RegisterAndHierarchyIntegrationTest {
                 "password", "AreaPass2026",
                 "realName", "张区域",
                 "phone", "13900001122",
-                "communityName", "颐邻·滨江新苑",
+                "communityName", "滨江新苑",
                 "captchaId", captcha.id(),
                 "captchaAnswer", captcha.answer()
         );
@@ -108,7 +108,7 @@ class RegisterAndHierarchyIntegrationTest {
 
         String commName = jdbcTemplate.queryForObject(
                 "SELECT community_name FROM community_info WHERE id = ?", String.class, communityId);
-        assertEquals("颐邻·滨江新苑", commName);
+        assertEquals("滨江新苑", commName);
 
         // 新账号可正常登录并查出绑定社区
         String token = loginAndGetToken("area_reg_01", "AreaPass2026");

@@ -11,6 +11,9 @@ import java.time.LocalDateTime;
  */
 @Data
 public class OrderVO {
+    private Integer durationSnapshot;
+    private String categorySnapshot;
+
 
     private Long id;
     private String orderNo;

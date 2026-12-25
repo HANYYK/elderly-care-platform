@@ -67,7 +67,7 @@ class ElderProfileIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.name").value("测试长者甲"))
                 .andExpect(jsonPath("$.data.elderCode", startsWith("SQ001")))
-                .andExpect(jsonPath("$.data.communityName").value("颐邻·阳光社区"));
+                .andExpect(jsonPath("$.data.communityName").value("阳光社区"));
     }
 
     @Test

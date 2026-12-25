@@ -11,6 +11,10 @@ import java.util.List;
  */
 @Data
 public class RecommendStaffVO {
+    private Integer remainingMinutes;
+    private Integer familiarServiceCount;
+    private java.util.Map<String,BigDecimal> scoreBreakdown;
+
 
     private Long staffId;
     private String staffCode;

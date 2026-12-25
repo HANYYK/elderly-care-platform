@@ -40,6 +40,8 @@ import java.util.Objects;
 @Service
 @RequiredArgsConstructor
 public class EvaluationService {
+    private final org.springframework.jdbc.core.JdbcTemplate jdbc;
+
 
     private final ServiceOrderMapper serviceOrderMapper;
     private final ServiceExecutionRecordMapper executionRecordMapper;
@@ -145,6 +147,9 @@ public class EvaluationService {
             throw new BusinessException(ResultCode.CONFLICT, "该订单已评价");
         }
 
+        if (evaluation.getOverallScore() <= 3) {
+            jdbc.update("INSERT INTO service_follow_up(evaluation_id) VALUES(?)",evaluation.getId());
+        }
         // 单条原子 SQL 基于全量有效评价重算均分，消除并发覆盖与累计舍入误差
         serviceStaffMapper.recalculateAvgRating(staff.getId());
 

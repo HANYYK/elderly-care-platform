@@ -11,11 +11,13 @@ import java.time.LocalDateTime;
 @Data
 public class ExecutionRecordVO {
 
+    private String taskResults;
     private Long id;
     private Long orderId;
     private Long staffId;
     private String staffName;
     private LocalDateTime checkInTime;
+    private Boolean arrivalConfirmed;
     private LocalDateTime checkOutTime;
     private Long serviceMinutes;
     private String serviceSummary;

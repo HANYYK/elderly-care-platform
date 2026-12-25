@@ -127,11 +127,12 @@ public class ExecutionRecordService {
             throw new BusinessException(ResultCode.CONFLICT, "订单未接单，不能签到");
         }
 
-        // 校验服务签到凭证：照片必填，经纬度可选但须在合法范围内（不做地理围栏比对）
-        if (request == null || !StringUtils.hasText(request.getCheckInPhotoKey())) {
-            throw new BusinessException(ResultCode.BAD_REQUEST, "请上传签到照片");
-        }
-        String normalizedPhotoKey = fileStorageService.requireExistingFileKey(
+        boolean privateVisit = "BATH".equals(order.getCategorySnapshot()) || "ESCORT".equals(order.getCategorySnapshot());
+        if (privateVisit && (!Boolean.TRUE.equals(request.getArrivalConfirmed()) || StringUtils.hasText(request.getCheckInPhotoKey())))
+            throw new BusinessException(ResultCode.BAD_REQUEST,"助浴与陪诊请确认到场，不接受现场照片");
+        if (!privateVisit && !StringUtils.hasText(request.getCheckInPhotoKey()))
+            throw new BusinessException(ResultCode.BAD_REQUEST,"请上传签到照片（不含人物）");
+        String normalizedPhotoKey = privateVisit ? null : fileStorageService.requireExistingFileKey(
                 request.getCheckInPhotoKey(), loginUser.getUserId());
         validateCoordinates(request.getLng(), request.getLat());
 
@@ -140,7 +141,8 @@ public class ExecutionRecordService {
         record.setOrderId(orderId);
         record.setStaffId(acceptedDispatch.getStaffId());
         record.setCheckInTime(now);
-        record.setCheckInPhotoUrl(FileStorageService.FILE_URL_PREFIX + normalizedPhotoKey);
+        if (privateVisit) record.setArrivalConfirmed(true);
+        if (!privateVisit) record.setCheckInPhotoUrl(FileStorageService.FILE_URL_PREFIX + normalizedPhotoKey);
         record.setCheckInLng(request.getLng());
         record.setCheckInLat(request.getLat());
         record.setExecStatus("IN_PROGRESS");
@@ -152,7 +154,7 @@ public class ExecutionRecordService {
         }
 
         // 同步原子回填 sys_file_upload.biz_id，持久化文件与订单单次归属绑定
-        fileStorageService.bindFileToOrder(normalizedPhotoKey, orderId, loginUser.getUserId());
+        if (!privateVisit) fileStorageService.bindFileToOrder(normalizedPhotoKey, orderId, loginUser.getUserId());
 
         // 若接口调用跳过出发直接签到，自动补记 departTime 以保证时间线连续并统一推送到达通知
         if (order.getDepartTime() == null) {
@@ -199,6 +201,17 @@ public class ExecutionRecordService {
         }
 
         record.setCheckOutTime(LocalDateTime.now());
+        if (order.getServiceDetails()!=null) {
+            var completed=request.getCompletedTasks()==null ? java.util.List.<String>of() : request.getCompletedTasks();
+            String tasks;
+            try { tasks=new com.fasterxml.jackson.databind.ObjectMapper().readTree(order.getServiceDetails()).path("tasks").asText(); }
+            catch (java.io.IOException ex) { throw new IllegalStateException(ex); }
+            var expected=java.util.Arrays.asList(tasks.split("、"));
+            if (!expected.containsAll(completed)) throw new BusinessException(ResultCode.BAD_REQUEST,"无效任务");
+            if (!completed.containsAll(expected) && ("MEAL".equals(order.getCategorySnapshot()) || !StringUtils.hasText(request.getAbnormalNote())))
+                throw new BusinessException(ResultCode.BAD_REQUEST,"送餐须全部完成，其他未完成事项请填写异常说明");
+            record.setTaskResults(RequestDigest.json(completed));
+        }
         record.setServiceSummary(request.getServiceSummary().trim());
         record.setAbnormalNote(StringUtils.hasText(request.getAbnormalNote()) ? request.getAbnormalNote().trim() : null);
         record.setExecStatus("SUBMITTED");
@@ -374,9 +387,11 @@ public class ExecutionRecordService {
         vo.setStaffId(record.getStaffId());
         vo.setStaffName(staff != null ? staff.getStaffName() : "-");
         vo.setCheckInTime(record.getCheckInTime());
+        vo.setArrivalConfirmed(record.getArrivalConfirmed());
         vo.setCheckOutTime(record.getCheckOutTime());
         vo.setServiceMinutes(serviceMinutes);
         vo.setServiceSummary(record.getServiceSummary());
+        vo.setTaskResults(record.getTaskResults());
         vo.setAbnormalNote(record.getAbnormalNote());
         vo.setExecStatus(record.getExecStatus());
         vo.setConfirmedByUserId(record.getConfirmedByUserId());

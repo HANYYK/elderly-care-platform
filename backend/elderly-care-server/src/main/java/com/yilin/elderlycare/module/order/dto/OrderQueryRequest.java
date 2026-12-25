@@ -10,6 +10,8 @@ import java.time.LocalDate;
  */
 @Data
 public class OrderQueryRequest {
+    private Long elderId;
+
 
     private long pageNum = 1L;
     private long pageSize = 10L;

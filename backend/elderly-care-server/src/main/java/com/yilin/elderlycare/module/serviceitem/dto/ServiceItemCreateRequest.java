@@ -16,6 +16,8 @@ import java.math.BigDecimal;
  */
 @Data
 public class ServiceItemCreateRequest {
+    private String minimumLevel;
+
 
     @Size(max = 32, message = "项目编码不能超过32个字符")
     @Pattern(regexp = "^$|^[A-Za-z0-9_-]+$", message = "项目编码仅支持字母、数字、下划线或短横线")

@@ -14,6 +14,8 @@ import java.math.BigDecimal;
 @EqualsAndHashCode(callSuper = true)
 @TableName("service_item")
 public class ServiceItem extends BaseEntity {
+    private String minimumLevel;
+
 
     private Long communityId;
     private String itemCode;
