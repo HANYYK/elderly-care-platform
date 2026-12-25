@@ -1,5 +1,5 @@
 ﻿# ============================================================================
-#  Stop-All.ps1 —— 停止本项目（颐邻云）启动的本地开发服务
+#  Stop-All.ps1 —— 停止本项目（安颐云）启动的本地开发服务
 #  只处理 8080 / 5173 / 5174，绝不动 MySQL(3306) 与其他进程
 #
 #  用法（推荐双击根目录 stop-all.bat）：
@@ -13,7 +13,7 @@ param()
 
 Write-Host ''
 Write-Host '============================================================' -ForegroundColor DarkCyan
-Write-Host '   颐邻云 · 停止本地开发服务' -ForegroundColor White
+Write-Host '   安颐云 · 停止本地开发服务' -ForegroundColor White
 Write-Host '============================================================' -ForegroundColor DarkCyan
 
 $targets = @()

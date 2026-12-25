@@ -5,7 +5,9 @@
   "type": "module",
   "description": "Standalone Playwright automation script for capturing thesis screenshots",
   "scripts": {
-    "capture": "node capture.mjs"
+    "capture": "node capture.mjs",
+    "capture:qa": "node capture.mjs --qa",
+    "qa": "node qa-audit.mjs"
   },
   "devDependencies": {
     "playwright": "^1.51.1"

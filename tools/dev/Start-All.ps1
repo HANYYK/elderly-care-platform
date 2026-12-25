@@ -1,5 +1,5 @@
 ﻿# ============================================================================
-#  Start-All.ps1 —— 颐邻云「一键启动」本地开发环境（四个角色入口）
+#  Start-All.ps1 —— 安颐云「一键启动」本地开发环境（四个角色入口）
 #
 #  用法（推荐双击根目录 start-all.bat，也可直接命令行）：
 #    powershell -NoProfile -ExecutionPolicy Bypass -File tools\dev\Start-All.ps1
@@ -35,7 +35,7 @@ $rolePages = @(
 function Show-Banner {
     Write-Host ''
     Write-Host '============================================================' -ForegroundColor DarkCyan
-    Write-Host '   颐邻云 · 本地开发环境一键启动' -ForegroundColor White
+    Write-Host '   安颐云 · 本地开发环境一键启动' -ForegroundColor White
     Write-Host '   社区养老服务管理系统  (elderly-care-platform)' -ForegroundColor DarkGray
     Write-Host '============================================================' -ForegroundColor DarkCyan
     Write-Host ("   项目根目录: " + $script:Root) -ForegroundColor DarkGray

@@ -43,3 +43,6 @@ template.txt
 /*.doc
 /*.docx
 /任务书_*.md
+
+tools/e2e/node_modules/
+tools/dev/__pycache__/

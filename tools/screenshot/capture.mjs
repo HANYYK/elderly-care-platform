@@ -3,6 +3,10 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { auditPage, renderQaMarkdown, waitFontsAndFrames } from './qa-audit.mjs';
+
+const ENABLE_QA_AUDIT = process.env.QA_AUDIT === '1' || process.argv.includes('--qa');
+const QA_RESULTS = [];
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -234,15 +238,24 @@ function readPngInfo(filePath) {
 
 async function saveShot(page, fileName, options = {}) {
   const fullPath = path.join(OUTPUT_DIR, fileName);
+  await waitFontsAndFrames(page);
   await page.screenshot({ path: fullPath, ...options });
   const info = readPngInfo(fullPath);
-  console.log(`[SHOT] ${fileName} (${info.width}x${info.height}, ${(info.bytes / 1024).toFixed(1)} KB)`);
+  if (ENABLE_QA_AUDIT) {
+    const qa = await auditPage(page, fileName);
+    QA_RESULTS.push(qa);
+    console.log(
+      `[SHOT] ${fileName} (${info.width}x${info.height}, ${(info.bytes / 1024).toFixed(1)} KB) | QA=${qa.ok ? 'PASS' : 'WARN'} 溢出=${qa.overflowX}px 对比度=${qa.contrast.passed}/${qa.contrast.checked}`
+    );
+  } else {
+    console.log(`[SHOT] ${fileName} (${info.width}x${info.height}, ${(info.bytes / 1024).toFixed(1)} KB)`);
+  }
   return info;
 }
 
 function writeIndexMd(commitHash, accountOverrides, notes) {
   const lines = [
-    `# 颐邻云系统界面截图索引（批次 \`${SHOT_VERSION}\`）`,
+    `# 安颐云系统界面截图索引（批次 \`${SHOT_VERSION}\`）`,
     '',
     `- **截图日期**：\`${formatDateTime(NOW)}\``,
     `- **批次号**：\`${BATCH_TAG}\`（目录 \`docs/screenshots/${SHOT_VERSION}/\`）`,
@@ -628,8 +641,21 @@ async function main() {
     await browser.close();
   }
 
-  // 3. 写出索引文档 INDEX.md
+  // 3. 写出索引文档 INDEX.md（若开启 QA 审计则同步写出 QA-REPORT.md 与 qa-report.json）
   writeIndexMd(commitHash, accountOverrides, notes);
+  if (ENABLE_QA_AUDIT && QA_RESULTS.length > 0) {
+    fs.writeFileSync(
+      path.join(OUTPUT_DIR, 'QA-REPORT.md'),
+      renderQaMarkdown(QA_RESULTS, `安颐云全量截图像素级视觉 QA 报告（${SHOT_VERSION}）`),
+      'utf8'
+    );
+    fs.writeFileSync(
+      path.join(OUTPUT_DIR, 'qa-report.json'),
+      JSON.stringify(QA_RESULTS, null, 2),
+      'utf8'
+    );
+    console.log(`[QA] 视觉审计报告已写入 ${path.join(OUTPUT_DIR, 'QA-REPORT.md')}`);
+  }
   const pngCount = fs.readdirSync(OUTPUT_DIR).filter((f) => f.endsWith('.png')).length;
   console.log(`\nCapture finished: ${pngCount}/${SHOT_META.length} screenshots saved to ${OUTPUT_DIR}`);
 }
