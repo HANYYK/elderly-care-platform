@@ -31,6 +31,7 @@ const STATUS_TABS = [
 ];
 
 const loading = ref(false);
+const refreshing = ref(false);
 const activeStatus = ref('');
 const selectedElderId = ref(Number(route.query.elderId) || 0);
 const elders = ref<ElderProfileVO[]>([]);
@@ -86,11 +87,14 @@ async function fetchEldersIfFamily() {
   }
 }
 
-async function fetchOrders() {
-  loading.value = true;
+async function fetchOrders(silent = false) {
+  if (!silent) {
+    loading.value = true;
+  }
   try {
     const res = await pageOrdersApi({
       pageNum: 1,
+      elderId: selectedElderId.value || undefined,
       pageSize: isFamilyPort.value ? 100 : 30,
       orderStatus: activeStatus.value || undefined,
     });
@@ -99,7 +103,12 @@ async function fetchOrders() {
     // 统一由拦截器提示
   } finally {
     loading.value = false;
+    refreshing.value = false;
   }
+}
+
+async function handlePullRefresh() {
+  await Promise.all([fetchEldersIfFamily(), fetchOrders(true)]);
 }
 
 function openCancelModal(order: OrderVO) {
@@ -129,6 +138,9 @@ async function submitCancel() {
   }
 }
 
+watch(selectedElderId, () => {
+  void fetchOrders();
+});
 watch(
   () => route.query.elderId,
   (val) => {
@@ -144,11 +156,8 @@ onMounted(async () => {
 <template>
   <div class="orders-page">
     <section class="top-bar">
-      <span class="top-tip">
-        {{ isFamilyPort ? '查看家人服务进度与待确认记录' : '查看预约进度或管理订单' }}
-      </span>
       <van-button type="primary" size="small" round @click="goBookingFromList">
-        {{ isFamilyPort ? '为家人预约' : '我要预约' }}
+        {{ isFamilyPort ? '为家人预约' : '立即预约' }}
       </van-button>
     </section>
 
@@ -180,13 +189,11 @@ onMounted(async () => {
 
     <van-tabs
       v-model:active="activeStatus"
-      sticky
-      :offset-top="authStore.topbarOffset"
       shrink
-      color="#0f766e"
-      title-active-color="#0f5f59"
+      :color="isFamilyPort ? '#1d4ed8' : '#0f766e'"
+      :title-active-color="isFamilyPort ? '#1d4ed8' : '#0f5f59'"
       class="order-tabs"
-      @change="fetchOrders"
+      @change="() => fetchOrders()"
     >
       <van-tab
         v-for="tab in STATUS_TABS"
@@ -196,9 +203,12 @@ onMounted(async () => {
       />
     </van-tabs>
 
-    <van-skeleton title :row="5" :loading="loading">
+    <van-pull-refresh v-model="refreshing" class="orders-pull-refresh" @refresh="handlePullRefresh">
+      <van-skeleton title :row="5" :loading="loading">
       <div v-if="filteredOrders.length === 0" class="elder-card empty-box">
-        <van-empty :description="isFamilyPort ? '暂无服务记录' : '还没有预约，去预约'">
+        <van-empty
+          :description="activeStatus || selectedElderId !== 0 ? '没有符合条件的订单' : '暂无预约'"
+        >
           <template #image>
             <svg viewBox="0 0 120 100" width="96" height="80" fill="none" aria-hidden="true">
               <circle cx="60" cy="50" r="38" fill="#e7f1f0" />
@@ -207,8 +217,13 @@ onMounted(async () => {
             </svg>
           </template>
         </van-empty>
-        <van-button type="primary" round @click="goBookingFromList">
-          {{ isFamilyPort ? '为家人预约服务' : '立即预约社区服务' }}
+        <van-button
+          v-if="!activeStatus && selectedElderId === 0"
+          type="primary"
+          round
+          @click="goBookingFromList"
+        >
+          去预约
         </van-button>
       </div>
 
@@ -263,8 +278,9 @@ onMounted(async () => {
         </article>
       </div>
     </van-skeleton>
+    </van-pull-refresh>
 
-    <van-popup v-model:show="cancelDialogOpen" position="bottom" round closeable>
+    <van-popup v-model:show="cancelDialogOpen" position="bottom" round closeable teleport="body" close-on-popstate>
       <div class="cancel-sheet">
         <h3 class="sheet-title">取消预约订单</h3>
         <p class="sheet-sub">订单号：{{ cancelingOrder?.orderNo }}</p>
@@ -303,21 +319,20 @@ onMounted(async () => {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 0.5rem;
   padding: 0 0.15rem;
 }
 
-.top-tip {
-  font-size: var(--elder-scale-body);
-  font-weight: 600;
-  color: var(--elder-text-secondary);
-}
-
 .order-tabs {
-  border-radius: 12px;
-  overflow: hidden;
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
+  position: sticky;
+  top: calc(var(--mobile-content-pad, 0.9rem) * -1);
+  z-index: 3;
+  flex-shrink: 0;
+  margin-inline: calc(var(--mobile-content-pad, 0.9rem) * -1);
+  background: var(--elder-surface);
+  border-bottom: 1px solid var(--elder-border);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
 }
 
 .elder-filter-bar {
@@ -350,6 +365,10 @@ onMounted(async () => {
   border-color: var(--elder-brand);
   background: var(--elder-brand-soft);
   color: var(--elder-brand-text);
+}
+
+.orders-pull-refresh {
+  min-height: 55vh;
 }
 
 .order-cards {

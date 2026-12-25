@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
-import { showConfirmDialog, showSuccessToast } from 'vant';
+import { showSuccessToast } from 'vant';
 import {
   OrderStatus,
   RoleLabelMap,
@@ -14,6 +14,7 @@ import { pageOrdersApi } from '@/api/order';
 import { pageStaffApi } from '@/api/staff';
 import { useMobileAuthStore } from '@/stores/auth';
 import { useMobileNotificationStore } from '@/stores/notification';
+import { openConfirmDialog } from '@/utils/dialog';
 
 const PASSWORD_STRENGTH_RE = /^(?=.*[A-Za-z])(?=.*\d)\S{8,32}$/;
 const PHONE_RE = /^1[3-9]\d{9}$/;
@@ -181,11 +182,12 @@ async function handleSubmitPassword() {
 
 async function handleLogout() {
   try {
-    await showConfirmDialog({
+    await openConfirmDialog({
       title: '退出登录',
       message: '确定要退出当前服务人员账号吗？',
       confirmButtonText: '确认退出',
       cancelButtonText: '取消',
+      confirmButtonColor: '#b91c1c',
     });
   } catch {
     return;
@@ -232,7 +234,7 @@ onMounted(loadProfile);
       <section class="elder-card info-card">
         <h3 class="elder-section-heading card-heading">工作档案信息</h3>
         <div v-if="!staffProfile" class="unbind-notice">
-          当前账号尚未关联社区服务人员档案，请联系本社区调度员在「服务人员管理」中关联您的登录账号后，即可正常接收与执行派单任务。
+          暂时无法接单，请联系社区调度员关联服务人员档案
         </div>
         <div class="kv-row">
           <span class="kv-key">姓名</span>
@@ -274,7 +276,6 @@ onMounted(loadProfile);
         <van-cell-group :border="false">
           <van-cell
             title="站内消息通知"
-            label="新派单提醒与系统公告"
             icon="bell-o"
             is-link
             clickable
@@ -286,7 +287,6 @@ onMounted(loadProfile);
           </van-cell>
           <van-cell
             title="服务须知"
-            label="上门礼仪、签到规范与应急边界"
             icon="description-o"
             is-link
             clickable
@@ -314,7 +314,7 @@ onMounted(loadProfile);
       </van-button>
     </van-skeleton>
 
-    <van-popup v-model:show="profilePopupOpen" position="bottom" round closeable>
+    <van-popup v-model:show="profilePopupOpen" position="bottom" round closeable teleport="body" close-on-popstate>
       <div class="sheet-wrap">
         <h3 class="sheet-title">修改个人资料</h3>
         <van-form @submit="handleSubmitProfile">
@@ -351,7 +351,7 @@ onMounted(loadProfile);
       </div>
     </van-popup>
 
-    <van-popup v-model:show="passwordPopupOpen" position="bottom" round closeable>
+    <van-popup v-model:show="passwordPopupOpen" position="bottom" round closeable teleport="body" close-on-popstate>
       <div class="sheet-wrap">
         <h3 class="sheet-title">修改登录密码</h3>
         <p class="sheet-tip">新密码需为 8-32 位字母与数字组合，改密成功后需重新登录</p>

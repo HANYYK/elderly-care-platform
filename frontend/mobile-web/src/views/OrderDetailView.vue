@@ -1,18 +1,20 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { showConfirmDialog, showFailToast, showImagePreview, showSuccessToast } from 'vant';
+import { showFailToast, showImagePreview, showSuccessToast } from 'vant';
 import {
   OrderStatusLabelMap,
   ServiceCategoryLabelMap,
   ShiftSlotLabelMap,
   formatDateTime,
+  sanitizeTel,
   type EvaluationVO,
   type ExecutionRecordVO,
   type OrderDetailVO,
 } from '@shared/index';
 import { fetchAuthorizedFileBlobUrl } from '@/api/file';
 import { useMobileAuthStore } from '@/stores/auth';
+import { openConfirmDialog } from '@/utils/dialog';
 import {
   cancelOrderApi,
   confirmOrderApi,
@@ -44,7 +46,35 @@ const loading = ref(false);
 const detail = ref<OrderDetailVO | null>(null);
 const execution = ref<ExecutionRecordVO | null>(null);
 const checkInPhotoBlobUrl = ref('');
+const photoLoadFailed = ref(false);
 const evaluation = ref<EvaluationVO | null>(null);
+
+const contactTelHref = computed(() => {
+  const clean = sanitizeTel(detail.value?.contactPhone);
+  return clean ? `tel:${clean}` : '';
+});
+
+const parsedServiceTasks = computed(() => {
+  const raw = detail.value?.serviceDetails;
+  if (!raw) return '';
+  try {
+    const parsed = JSON.parse(raw) as { tasks?: string };
+    return parsed?.tasks || '';
+  } catch {
+    return '';
+  }
+});
+
+const parsedTaskResults = computed(() => {
+  const raw = execution.value?.taskResults;
+  if (!raw) return '';
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.join('、') : '';
+  } catch {
+    return '';
+  }
+});
 const cancelDialogOpen = ref(false);
 const cancelSubmitting = ref(false);
 const cancelReason = ref('');
@@ -163,6 +193,7 @@ async function fetchDetail() {
     execution.value = execRes.data;
     evaluation.value = evalRes.data;
     revokeCheckInPhoto();
+    photoLoadFailed.value = false;
     const photoRef = execRes.data?.checkInPhotoUrl || execRes.data?.checkInPhotoKey;
     if (photoRef) {
       try {
@@ -174,6 +205,7 @@ async function fetchDetail() {
         }
       } catch {
         checkInPhotoBlobUrl.value = '';
+        photoLoadFailed.value = true;
       }
     }
   } catch {
@@ -186,7 +218,7 @@ async function fetchDetail() {
 async function handleConfirmOrder() {
   if (confirmSubmitting.value || !detail.value) return;
   try {
-    await showConfirmDialog({
+    await openConfirmDialog({
       title: '确认服务完成',
       message: '请确认服务人员已按约定完成上门服务，确认后即可对本次服务进行评价。',
       confirmButtonText: '确认完成',
@@ -218,7 +250,7 @@ async function handleSubmitEvaluation() {
       attitudeScore: evalForm.attitudeScore,
       commentText: evalForm.commentText.trim() || undefined,
     });
-    showSuccessToast('感谢评价，您的反馈对我们非常重要');
+    showSuccessToast('评价已提交');
     await fetchDetail();
   } catch {
     // 统一由拦截器提示
@@ -333,12 +365,17 @@ onBeforeUnmount(() => {
           </div>
           <div class="kv-row">
             <span class="kv-key">联系电话</span>
-            <span class="kv-val">{{ detail.contactPhone }}</span>
+            <a v-if="contactTelHref" :href="contactTelHref" class="detail-tel-link">
+              <van-icon name="phone-o" size="17" aria-hidden="true" />
+              <span>{{ detail.contactPhone }}</span>
+            </a>
+            <span v-else class="kv-val">{{ detail.contactPhone || '-' }}</span>
           </div>
           <div class="kv-row-vertical">
             <span class="kv-key">上门地址</span>
             <span class="kv-val-left">{{ detail.serviceAddress }}</span>
           </div>
+          <p v-if="parsedServiceTasks" class="detail-sub-line">服务事项 · {{ parsedServiceTasks }}</p>
           <div v-if="detail.remark" class="kv-row-vertical">
             <span class="kv-key">预约说明</span>
             <span class="kv-val-left">{{ detail.remark }}</span>
@@ -358,7 +395,7 @@ onBeforeUnmount(() => {
         </section>
 
         <section v-if="execution" class="elder-card info-card">
-          <h2 class="elder-section-heading card-heading">上门服务签到凭证</h2>
+          <h2 class="elder-section-heading card-heading">签到照片</h2>
           <div class="kv-row">
             <span class="kv-key">服务人员</span>
             <span class="kv-val strong">{{ execution.staffName }}</span>
@@ -367,6 +404,8 @@ onBeforeUnmount(() => {
             <span class="kv-key">签到时间</span>
             <span class="kv-val">{{ formatDateTime(execution.checkInTime) }}</span>
           </div>
+          <p v-if="parsedTaskResults" class="detail-sub-line">已完成 · {{ parsedTaskResults || '无' }}</p>
+          <p v-if="execution.serviceSummary" class="detail-sub-line">服务总结 · {{ execution.serviceSummary }}</p>
           <div v-if="execution.checkOutTime" class="kv-row">
             <span class="kv-key">完工时间</span>
             <span class="kv-val">{{ formatDateTime(execution.checkOutTime) }}</span>
@@ -383,12 +422,16 @@ onBeforeUnmount(() => {
             />
             <span class="proof-photo-tip">点击照片查看大图</span>
           </div>
+          <div v-else-if="photoLoadFailed" class="proof-photo-retry">
+            <span>签到照片暂时未能加载</span>
+            <van-button plain size="small" round type="primary" @click="fetchDetail">重新加载</van-button>
+          </div>
         </section>
 
         <!-- 待用户确认：显示确认完成操作卡片 -->
         <section v-if="canConfirm" class="elder-card info-card confirm-card">
-          <h2 class="elder-section-heading card-heading">服务已完成，请您核对确认</h2>
-          <p class="hint-text">服务人员已提交完工记录，如本次上门服务无误，请点击下方按钮确认完成。</p>
+          <h2 class="elder-section-heading card-heading">待确认完成</h2>
+          <p class="hint-text">请核对服务记录，确认服务已完成</p>
           <van-button
             type="primary"
             size="large"
@@ -526,7 +569,7 @@ onBeforeUnmount(() => {
       </div>
     </van-skeleton>
 
-    <van-popup v-model:show="cancelDialogOpen" position="bottom" round closeable>
+    <van-popup v-model:show="cancelDialogOpen" position="bottom" round closeable teleport="body" close-on-popstate>
       <div class="cancel-sheet">
         <h3 class="sheet-title">确认取消预约</h3>
         <textarea
@@ -776,6 +819,38 @@ onBeforeUnmount(() => {
 .proof-photo-tip {
   font-size: var(--elder-scale-small);
   color: var(--elder-text-secondary);
+}
+
+.proof-photo-retry {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.6rem 0.75rem;
+  border-radius: 10px;
+  background: #f8fafc;
+  font-size: var(--elder-scale-small);
+  color: var(--elder-text-muted);
+}
+
+.detail-tel-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-height: 40px;
+  padding: 0.15rem 0.65rem;
+  border-radius: 999px;
+  background: var(--elder-brand-soft);
+  color: var(--elder-brand-text);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.detail-sub-line {
+  margin: 0;
+  font-size: var(--elder-scale-body);
+  color: var(--elder-text-secondary);
+  line-height: 1.55;
 }
 
 .progress-list {

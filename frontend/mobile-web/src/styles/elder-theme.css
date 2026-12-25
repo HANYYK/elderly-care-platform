@@ -1,5 +1,5 @@
 /*
- * 颐邻云移动端适老化主题（任务 34：默认大字版 + 高对比度）
+ * 安颐云移动端适老化主题（任务 34：默认大字版 + 高对比度）
  *
  * 一、字号刻度（老年端固定单一「大字」档，按角色自动分档、无手动切换；家属端标准字号见 family-theme.css）
  *   辅助 small 17px / 正文 body 20px / 标题 title 24px / 主视觉 hero 28px
@@ -33,6 +33,7 @@
   --van-button-default-height: 54px;
   --van-button-large-height: 60px;
   --van-button-small-height: 44px;
+  --van-dialog-button-height: 54px;
   --van-tabbar-height: 70px;
   --van-nav-bar-height: 56px;
   --van-font-size-xs: 0.9375rem;
@@ -47,9 +48,15 @@
   --van-tabs-line-height: 52px;
   --van-tab-font-size: var(--elder-scale-body);
 
-  --elder-bg: #f6f8f7;
+  --elder-bg: #f5f7f6;
+  --elder-surface-low: #eef2f1;
   --elder-surface: #ffffff;
+  --elder-surface-high: #f0fdfa;
+  --elder-bar-glass: rgba(255, 255, 255, 0.9);
   --elder-border: #dce3e0;
+  --elder-shadow-card: 0 2px 8px rgba(15, 23, 42, 0.06);
+  --elder-shadow-float: 0 12px 32px rgba(15, 23, 42, 0.16);
+  --elder-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --elder-text-primary: #111827;
   --elder-text-secondary: #1f2937;
   --elder-text-muted: #4b5563;
@@ -63,6 +70,7 @@
   --elder-urgent-gradient: linear-gradient(135deg, #b91c1c 0%, #991b1b 100%);
   --elder-urgent-soft: #fef2f2;
   --elder-touch-min: 56px;
+  --mobile-content-pad: 0.9rem;
   --elder-scale-small: 1.0625rem;
   --elder-scale-body: 1.25rem;
   --elder-scale-title: 1.5rem;
@@ -76,12 +84,23 @@
 }
 
 html {
-  scroll-padding-bottom: calc(6rem + env(safe-area-inset-bottom, 0px));
+  height: 100%;
+  width: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
 
 body {
   margin: 0;
   padding: 0;
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
   background-color: #eaeff0;
   color: var(--elder-text-primary);
   font-family:
@@ -91,6 +110,55 @@ body {
   overflow-wrap: break-word;
 }
 
+#app {
+  height: 100%;
+  width: 100%;
+  overflow: hidden;
+}
+
+@media (display-mode: standalone), (display-mode: fullscreen) {
+  .mobile-viewport-frame {
+    min-block-size: 100%;
+  }
+}
+
+/* 消除 iOS 双击缩放延迟与灰底闪屏，统一全平台触控反馈 */
+:where(
+  button,
+  a,
+  [role='button'],
+  label,
+  .van-tabbar-item,
+  .van-tab,
+  .van-cell--clickable,
+  .van-button,
+  .van-popup__close-icon
+) {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* 防止 iOS Safari 聚焦输入框时自动放大（>=16px）并清除原生内阴影/搜索胶囊变形 */
+:where(
+  input:not([type='checkbox'], [type='radio'], [type='file'], [type='range'], [type='color']),
+  textarea,
+  select,
+  .van-field__control
+) {
+  font-size: max(16px, var(--elder-scale-body));
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+input[type='search']::-webkit-search-decoration,
+input[type='search']::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+}
+
+:where(input[type='checkbox'], input[type='radio']) {
+  accent-color: var(--elder-brand);
+}
+
 :focus-visible {
   outline: 3px solid var(--elder-brand);
   outline-offset: 2px;
@@ -98,15 +166,28 @@ body {
 
 .mobile-viewport-frame {
   inline-size: min(100%, 480px);
+  block-size: 100%;
+  min-block-size: 100vh;
   min-block-size: 100dvh;
+  min-block-size: var(--app-height, 100dvh);
   margin-inline: auto;
   background-color: var(--elder-bg);
   position: relative;
+  overflow: hidden;
 }
 
-/* 底部导航：文字跟随刻度放大，单行不换行 */
+/* 软键盘展开时收起底部导航栏与多余安全区留白，释放表单可视空间 */
+html.is-keyboard-open .mobile-layout .van-tabbar {
+  display: none;
+}
+
+html.is-keyboard-open .mobile-bottom-dock {
+  padding-bottom: 0;
+}
+
+/* 底部导航：文字跟随刻度并结合 clamp 防止 320px 小屏或系统大字截断 */
 .mobile-viewport-frame .van-tabbar-item {
-  font-size: var(--elder-scale-small);
+  font-size: clamp(13px, 4.2vw, var(--elder-scale-small));
   line-height: 1.25;
   white-space: nowrap;
   padding: 0 2px;
@@ -117,28 +198,74 @@ body {
   margin-bottom: 4px;
 }
 
-/* 底部弹窗：高度不超过视口，内容可滚动 */
+/* 底部弹窗：动态适配可视视口与 iOS 软键盘抬起偏移，支持低版本 vh 回退 */
 .mobile-viewport-frame .van-popup--bottom,
 .van-popup--bottom {
+  bottom: var(--keyboard-inset, 0px);
+  max-height: 88vh;
   max-height: 88dvh;
+  max-height: calc(var(--app-height, 100dvh) * 0.88);
+  padding-bottom: max(8px, env(safe-area-inset-bottom, 0px));
   overflow-y: auto;
   overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* 日历组件自带内部滚动体，外层弹窗不叠加 overflow-y 避免 iOS 粘滞冲突 */
+.van-calendar__popup.van-popup--bottom {
+  overflow-y: hidden;
+  padding-bottom: 0;
+}
+
+html.is-keyboard-open .van-popup--bottom {
+  padding-bottom: 8px;
+}
+
+.van-popup__close-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  top: 6px;
+  right: 6px;
 }
 
 .van-popup--bottom .sheet-title,
 .van-popup--bottom .popup-title {
-  padding-right: 2.2rem;
+  padding-right: 2.5rem;
 }
 
-/* 对话框正文跟随正文刻度，长文本可滚动 */
+/* 对话框：限制最大高度并仅让正文区滚动，确保底部确认按钮在任意屏高下始终可见可点 */
+.van-dialog__content {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  min-height: 0;
+}
+
 .van-dialog__message {
   font-size: var(--elder-scale-body);
   line-height: 1.6;
-  max-height: 60dvh;
+  max-height: 55vh;
+  max-height: 55dvh;
+  max-height: calc(var(--app-height, 100dvh) * 0.55);
 }
 
 .van-dialog__header {
   font-size: var(--elder-scale-title);
+  flex-shrink: 0;
+}
+
+.van-dialog__footer {
+  flex-shrink: 0;
+}
+
+.van-dialog__confirm,
+.van-dialog__cancel {
+  min-height: var(--van-dialog-button-height, 54px);
+  font-size: var(--elder-scale-body);
+  font-weight: 600;
 }
 
 /* 表单字段：label 宽度随字号（em）缩放，过长时允许换行而非溢出 */
@@ -151,7 +278,17 @@ body {
   border: none;
   border-radius: 14px;
   padding: 1rem 1.05rem;
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
+  box-shadow: var(--elder-shadow-card);
+}
+
+/* 底部导航与吸顶栏：浅色高不透明度轻磨砂，兼顾现代质感与适老化高对比 */
+@supports (backdrop-filter: blur(12px)) or (-webkit-backdrop-filter: blur(12px)) {
+  .mobile-viewport-frame .van-tabbar,
+  .mobile-viewport-frame .van-nav-bar {
+    background-color: var(--elder-bar-glass);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+  }
 }
 
 .elder-section-heading {
@@ -192,8 +329,16 @@ body {
 }
 
 .van-dialog {
+  display: flex;
+  flex-direction: column;
+  max-height: 84vh;
+  max-height: 84dvh;
+  max-height: calc(var(--app-height, 100dvh) * 0.84);
   background-color: #ffffff;
-  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.2);
+  box-shadow: var(--elder-shadow-float);
+  /* 规避 WebKit 在 3D 图层 + 居中固定定位下引发的确认按钮热区漂移 */
+  -webkit-backface-visibility: visible;
+  backface-visibility: visible;
 }
 
 h1,

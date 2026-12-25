@@ -10,7 +10,9 @@ import {
 import { listMyFamilyBindingsApi } from '@/api/familyBinding';
 import { listBookableEldersApi } from '@/api/order';
 import { listServiceCategoriesApi, listServiceItemsApi } from '@/api/service';
+import { dismissKeyboard } from '@/composables/useMobileViewport';
 import { useMobileAuthStore } from '@/stores/auth';
+import { safeGetItem } from '@/utils/storage';
 
 const route = useRoute();
 const router = useRouter();
@@ -28,7 +30,7 @@ const CATEGORY_ICON_MAP: Record<string, string> = {
 const loading = ref(false);
 const categories = ref<ServiceCategorySummary[]>([]);
 const items = ref<ServiceItemVO[]>([]);
-const activeCategory = ref<string>('');
+const activeCategory = ref<string>(String(route.query.category || ''));
 const keyword = ref('');
 
 const detailVisible = ref(false);
@@ -53,7 +55,7 @@ async function resolveFamilyActiveElder() {
       activeElderId.value = queryId;
       return;
     }
-    const savedId = Number(localStorage.getItem(`yilin_family_last_elder_${authStore.user?.id ?? 'anon'}`));
+    const savedId = Number(safeGetItem(`yilin_family_last_elder_${authStore.user?.id ?? 'anon'}`));
     if (savedId && elders.some((e) => e.id === savedId)) {
       activeElderId.value = savedId;
       return;
@@ -96,6 +98,11 @@ async function fetchItems() {
   }
 }
 
+async function handleSearch() {
+  await dismissKeyboard();
+  await fetchItems();
+}
+
 function selectCategory(cat: string) {
   activeCategory.value = cat;
   fetchItems();
@@ -129,18 +136,19 @@ onMounted(async () => {
 <template>
   <div class="services-page">
     <section class="elder-card search-panel">
-      <div class="search-row">
+      <form class="search-row" role="search" @submit.prevent="handleSearch">
         <input
           v-model="keyword"
           type="search"
           class="search-input"
           placeholder="搜索服务项目"
           enterkeyhint="search"
+          autocorrect="off"
+          spellcheck="false"
           aria-label="搜索服务项目"
-          @keyup.enter="fetchItems"
         />
-        <van-button type="primary" class="search-btn" @click="fetchItems">搜索</van-button>
-      </div>
+        <van-button type="primary" native-type="submit" class="search-btn">搜索</van-button>
+      </form>
 
       <div class="category-chips" role="group" aria-label="服务分类筛选">
         <button
@@ -207,7 +215,7 @@ onMounted(async () => {
               <span class="card-duration">约 {{ item.durationMinutes }} 分钟</span>
             </div>
 
-            <p class="card-desc">{{ item.description || '社区专业护理人员上门提供服务' }}</p>
+            <p v-if="item.description" class="card-desc">{{ item.description }}</p>
           </div>
 
           <van-icon name="arrow" size="20" class="card-arrow" aria-hidden="true" />
@@ -215,7 +223,7 @@ onMounted(async () => {
       </div>
     </van-skeleton>
 
-    <van-popup v-model:show="detailVisible" position="bottom" round closeable>
+    <van-popup v-model:show="detailVisible" position="bottom" round closeable teleport="body" close-on-popstate>
       <div v-if="activeItem" class="detail-sheet">
         <h2 class="sheet-title">{{ activeItem.itemName }}</h2>
         <div class="sheet-info">
@@ -240,9 +248,9 @@ onMounted(async () => {
             </span>
           </div>
         </div>
-        <p class="sheet-desc">{{ activeItem.description }}</p>
+        <p v-if="activeItem.description" class="sheet-desc">{{ activeItem.description }}</p>
         <van-button type="primary" size="large" block round @click="handleBookService">
-          {{ authStore.isFamilyPort ? '为家人预约此服务' : '我要预约此服务' }}
+          {{ authStore.isFamilyPort ? '为家人预约' : '立即预约' }}
         </van-button>
       </div>
     </van-popup>
@@ -393,7 +401,7 @@ onMounted(async () => {
 }
 
 .detail-sheet {
-  padding: 1.5rem 1.25rem calc(1.5rem + env(safe-area-inset-bottom, 0px));
+  padding: 1.5rem 1.25rem 1.5rem;
   display: flex;
   flex-direction: column;
   gap: 1rem;

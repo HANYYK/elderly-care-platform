@@ -1,5 +1,5 @@
 /*
- * 颐邻云家属端主题变量覆盖（任务 36）
+ * 安颐云家属端主题变量覆盖（任务 36）
  * 挂载于 html[data-port="family"]，确保 teleport 到 body 的 Vant 弹窗与提示同步生效。
  * 老年端固定大字体系保留在 elder-theme.css，此处仅做家属端标准字号与触控覆盖。
  */
@@ -17,6 +17,7 @@
   --van-button-default-height: 46px;
   --van-button-large-height: 54px;
   --van-button-small-height: 36px;
+  --van-dialog-button-height: 48px;
   --van-tabbar-height: 60px;
   --van-nav-bar-height: 50px;
   --van-tabs-line-height: 44px;
@@ -41,8 +42,12 @@
   --family-status-urgent-soft: #fee2e2;
 }
 
+:root[data-port='family'] {
+  --mobile-content-pad: 0.75rem;
+}
+
 :root[data-port='family'] .mobile-content {
-  padding: 0.75rem;
+  padding: var(--mobile-content-pad);
 }
 
 :root[data-port='family'] .elder-card {
@@ -60,11 +65,6 @@
   :root[data-port='family'] .family-elder-grid:has(> :nth-child(2)) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-}
-
-/* 预约页为家属主 Tab 时保留底部导航，吸底提交栏抬升至 Tabbar 上方避免遮挡 */
-:root[data-port='family'] .booking-page.is-family-booking .sticky-booking-bar {
-  bottom: calc(var(--van-tabbar-height) + env(safe-area-inset-bottom, 0px));
 }
 
 /* 家属端服务记录卡片状态色标左边框 */

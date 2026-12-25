@@ -12,12 +12,15 @@ import {
 
 const notificationStore = useMobileNotificationStore();
 const loading = ref(false);
+const refreshing = ref(false);
 const unreadOnly = ref(false);
 const unreadCount = ref(0);
 const list = ref<NotificationVO[]>([]);
 
-async function loadData() {
-  loading.value = true;
+async function loadData(silent = false) {
+  if (!silent) {
+    loading.value = true;
+  }
   try {
     const [countRes, listRes] = await Promise.all([
       getUnreadCountApi(),
@@ -34,7 +37,12 @@ async function loadData() {
     // 统一由拦截器提示
   } finally {
     loading.value = false;
+    refreshing.value = false;
   }
+}
+
+async function handlePullRefresh() {
+  await loadData(true);
 }
 
 async function handleSwitchFilter(onlyUnread: boolean) {
@@ -78,7 +86,8 @@ onMounted(loadData);
 </script>
 
 <template>
-  <div class="notify-page">
+  <van-pull-refresh v-model="refreshing" @refresh="handlePullRefresh">
+    <div class="notify-page">
     <section class="elder-card toolbar-card">
       <div class="toolbar-head">
         <span class="toolbar-label">消息筛选</span>
@@ -113,7 +122,7 @@ onMounted(loadData);
 
     <van-skeleton title :row="5" :loading="loading">
       <div v-if="list.length === 0" class="elder-card empty-box">
-        <van-empty description="暂无站内消息通知">
+        <van-empty description="暂无消息">
           <template #image>
             <svg viewBox="0 0 120 100" width="96" height="80" fill="none" aria-hidden="true">
               <circle cx="60" cy="50" r="38" fill="#e7f1f0" />
@@ -164,7 +173,8 @@ onMounted(loadData);
         </article>
       </div>
     </van-skeleton>
-  </div>
+    </div>
+  </van-pull-refresh>
 </template>
 
 <style scoped>
@@ -228,8 +238,8 @@ onMounted(loadData);
 }
 
 .filter-btn.active {
-  border-color: #0f766e;
-  background-color: #f0fdfa;
+  border-color: var(--elder-brand);
+  background-color: var(--elder-brand-soft);
   color: var(--elder-brand-text);
 }
 
@@ -253,8 +263,8 @@ onMounted(loadData);
 }
 
 .msg-card.unread {
-  border: 2px solid #0f766e;
-  background-color: #f0fdfa;
+  border: 2px solid var(--elder-brand);
+  background-color: var(--elder-brand-soft);
 }
 
 .msg-head {

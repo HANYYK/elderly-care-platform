@@ -2,6 +2,7 @@ import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import { showFailToast } from 'vant';
 import { RoleCode } from '@shared/index';
 import { registerMobileUnauthorizedHandler } from '@/api/http';
+import { resetViewportScroll } from '@/composables/useMobileViewport';
 import { useMobileAuthStore } from '@/stores/auth';
 
 const ELDER_FAMILY_ROLES: RoleCode[] = [RoleCode.ELDER, RoleCode.FAMILY];
@@ -25,8 +26,8 @@ const routes: RouteRecordRaw[] = [
         name: 'MobileHome',
         component: () => import('@/views/HomeView.vue'),
         meta: {
-          title: '颐邻云养老',
-          elderTitle: '颐邻云养老',
+          title: '安颐云养老',
+          elderTitle: '安颐云养老',
           familyTitle: '家人总览',
           requiresAuth: true,
           roles: ELDER_FAMILY_ROLES,
@@ -108,9 +109,9 @@ const routes: RouteRecordRaw[] = [
         name: 'MobileEmergency',
         component: () => import('@/views/EmergencyView.vue'),
         meta: {
-          title: '一键紧急求助上报',
-          elderTitle: '一键紧急求助上报',
-          familyTitle: '紧急情况上报（家人）',
+          title: '紧急求助',
+          elderTitle: '紧急求助',
+          familyTitle: '为家人发送求助',
           requiresAuth: true,
           showBack: true,
           hideTabbar: true,
@@ -127,6 +128,12 @@ const routes: RouteRecordRaw[] = [
           showBack: true,
           roles: [...ELDER_FAMILY_ROLES, ...WORKER_ROLES],
         },
+      },
+      {
+        path: 'staff/workbench',
+        name: 'StaffWorkbench',
+        component: () => import('@/views/staff/WorkbenchView.vue'),
+        meta: { title: '工作台', requiresAuth: true, roles: WORKER_ROLES },
       },
       {
         path: 'staff/tasks',
@@ -175,6 +182,7 @@ const routes: RouteRecordRaw[] = [
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   routes,
+  scrollBehavior: () => ({ left: 0, top: 0 }),
 });
 
 registerMobileUnauthorizedHandler(() => {
@@ -188,7 +196,7 @@ registerMobileUnauthorizedHandler(() => {
 router.beforeEach(async (to) => {
   const authStore = useMobileAuthStore();
   const title = to.meta.title as string | undefined;
-  document.title = title ? `${title} · 颐邻云` : '颐邻云 · 居家养老服务';
+  document.title = title ? `${title} · 安颐云` : '安颐云 · 居家养老服务';
 
   if (to.path === '/login') {
     if (authStore.isAuthenticated) {
@@ -253,7 +261,8 @@ router.afterEach((to) => {
     ? (to.meta.familyTitle as string | undefined)
     : (to.meta.elderTitle as string | undefined);
   const title = portTitle || (to.meta.title as string | undefined);
-  document.title = title ? `${title} · 颐邻云` : '颐邻云 · 居家养老服务';
+  document.title = title ? `${title} · 安颐云` : '安颐云 · 居家养老服务';
+  resetViewportScroll();
 });
 
 export default router;

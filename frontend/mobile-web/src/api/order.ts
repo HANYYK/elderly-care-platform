@@ -16,7 +16,7 @@ import type {
   PageResult,
   SubmitExecutionRequest,
 } from '@shared/index';
-import { http } from './http';
+import { http, type MobileRequestConfig } from './http';
 
 export function listBookableEldersApi() {
   return http.get<PageResult<ElderProfileVO>>('/elders', {
@@ -24,8 +24,8 @@ export function listBookableEldersApi() {
   });
 }
 
-export function createOrderApi(data: OrderCreateRequest) {
-  return http.post<number>('/orders', data);
+export function createOrderApi(data: OrderCreateRequest, config?: MobileRequestConfig) {
+  return http.post<number>('/orders', data, config);
 }
 
 export function pageOrdersApi(params: OrderQueryParams) {

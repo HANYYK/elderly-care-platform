@@ -1,0 +1,45 @@
+:root[data-port='worker'] {
+  --elder-scale-small: 14px;
+  --elder-scale-body: 16px;
+  --elder-scale-title: 18px;
+  --elder-scale-hero: 22px;
+  --elder-touch-min: 48px;
+  --elder-brand: #115e59;
+  --elder-brand-text: #134e4a;
+  --van-primary-color: #115e59;
+  --van-font-size-xs: 13px;
+  --van-font-size-sm: 14px;
+  --van-font-size-md: 16px;
+  --van-font-size-lg: 18px;
+  --van-button-default-height: 46px;
+  --van-button-large-height: 50px;
+  --van-button-small-height: 36px;
+  --van-dialog-button-height: 48px;
+  --van-nav-bar-height: 50px;
+  --van-tabs-line-height: 44px;
+  --van-tab-font-size: 15px;
+  --van-tabbar-height: 62px;
+  --van-tabbar-item-font-size: 13px;
+}
+
+:root[data-port='worker'] .mobile-topbar {
+  min-block-size: calc(56px + env(safe-area-inset-top, 0px));
+}
+
+:root[data-port='worker'] .mobile-viewport-frame .van-tabbar-item {
+  font-size: clamp(12px, 3.2vw, 13px);
+}
+
+:root[data-port='worker'] .mobile-viewport-frame .van-tabbar-item__icon {
+  font-size: 22px;
+  margin-bottom: 2px;
+}
+
+:root[data-port='family'] {
+  --elder-brand: #2563eb;
+  --elder-brand-text: #1d4ed8;
+  --elder-brand-soft: #eff6ff;
+  --elder-text-primary: #172b4d;
+  --van-primary-color: #1d4ed8;
+  --elder-bg: #f3f6fc;
+}

@@ -7,6 +7,7 @@ import App from './App.vue';
 import router from './router';
 import './styles/elder-theme.css';
 import './styles/family-theme.css';
+import './styles/worker-theme.css';
 
 const app = createApp(App);
 

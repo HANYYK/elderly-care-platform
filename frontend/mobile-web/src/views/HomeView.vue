@@ -1,27 +1,50 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
-import { showDialog } from 'vant';
 import {
   RoleLabelMap,
   ServiceCategoryLabelMap,
+  sanitizeTel,
   type CommunityInfo,
   type ServiceItemVO,
 } from '@shared/index';
+import { dismissKeyboard } from '@/composables/useMobileViewport';
+import { getUnreadCountApi } from '@/api/notification';
 import { listCommunitiesApi, listServiceItemsApi } from '@/api/service';
 import { useMobileAuthStore } from '@/stores/auth';
 import { useMobileNotificationStore } from '@/stores/notification';
 import FamilyHomeView from '@/views/FamilyHomeView.vue';
 
+import {pageOrdersApi} from '@/api/order';
+import {OrderStatusLabelMap, ShiftSlotLabelMap, type OrderVO} from '@shared/index';
+const visits = ref<OrderVO[]>([]);
+const last = ref<OrderVO>();
+async function loadVisits(){
+  const date=new Date();
+  const today=[date.getFullYear(),String(date.getMonth()+1).padStart(2,'0'),String(date.getDate()).padStart(2,'0')].join('-');
+  const [current,done,rated]=await Promise.all([
+    pageOrdersApi({pageNum:1,pageSize:50,dateFrom:today,dateTo:today}),
+    pageOrdersApi({pageNum:1,pageSize:1,orderStatus:'COMPLETED'}),
+    pageOrdersApi({pageNum:1,pageSize:1,orderStatus:'EVALUATED'})]);
+  visits.value=current.data.records.filter(o=>!['CANCELLED','REVIEW_REJECTED','COMPLETED','EVALUATED'].includes(o.orderStatus));
+  last.value=[...done.data.records,...rated.data.records].sort((a,b)=>b.appointmentDate.localeCompare(a.appointmentDate))[0];
+}
 const router = useRouter();
 const authStore = useMobileAuthStore();
 const notificationStore = useMobileNotificationStore();
 
 const loading = ref(false);
+const refreshing = ref(false);
 const featuredServices = ref<ServiceItemVO[]>([]);
 const currentCommunity = ref<CommunityInfo | null>(null);
 const selectedService = ref<ServiceItemVO | null>(null);
 const detailVisible = ref(false);
+const emergencyNoticeOpen = ref(false);
+
+const communityTelHref = computed(() => {
+  const clean = sanitizeTel(currentCommunity.value?.contactPhone);
+  return clean ? `tel:${clean}` : '';
+});
 
 const user = computed(() => authStore.user);
 const roleLabel = computed(() => {
@@ -29,8 +52,10 @@ const roleLabel = computed(() => {
   return RoleLabelMap[code] ?? code;
 });
 
-async function loadHomeData() {
-  loading.value = true;
+async function loadHomeData(silent = false) {
+  if (!silent) {
+    loading.value = true;
+  }
   try {
     const [itemsRes, commRes] = await Promise.all([
       listServiceItemsApi(),
@@ -44,6 +69,21 @@ async function loadHomeData() {
     // 全局拦截器已统一提示
   } finally {
     loading.value = false;
+  }
+}
+
+async function handlePullRefresh() {
+  try {
+    const [, , unreadRes] = await Promise.all([
+      loadHomeData(true),
+      loadVisits().catch(() => {}),
+      getUnreadCountApi().catch(() => null),
+    ]);
+    if (unreadRes) {
+      notificationStore.setUnreadCount(Number(unreadRes.data ?? 0));
+    }
+  } finally {
+    refreshing.value = false;
   }
 }
 
@@ -64,22 +104,15 @@ function openServiceDetail(item: ServiceItemVO) {
   detailVisible.value = true;
 }
 
-function handleEmergencyNotice() {
-  const phone = currentCommunity.value?.contactPhone || '社区值班电话';
-  const contact = currentCommunity.value?.contactName || '社区值班员';
-  showDialog({
-    title: '社区紧急求助指引',
-    message:
-      `所属社区联系人：${contact}（${phone}）。\n\n` +
-      '如遇突发危重疾病或生命危险，请立即拨打国家急救电话 120 或报警电话 110！',
-    confirmButtonText: '我知道了',
-    confirmButtonColor: '#0f766e',
-  });
+async function handleEmergencyNotice() {
+  await dismissKeyboard();
+  emergencyNoticeOpen.value = true;
 }
 
 onMounted(() => {
   if (!authStore.isFamilyPort) {
     loadHomeData();
+    void loadVisits().catch(()=>{});
   }
 });
 </script>
@@ -87,7 +120,9 @@ onMounted(() => {
 <template>
   <FamilyHomeView v-if="authStore.isFamilyPort" />
 
-  <div v-else class="home-page">
+  <template v-else>
+    <van-pull-refresh v-model="refreshing" @refresh="handlePullRefresh">
+      <div class="home-page">
     <section class="elder-card greeting-card">
       <div class="greeting-top">
         <div class="greeting-user">
@@ -96,7 +131,7 @@ onMounted(() => {
           </div>
           <div>
             <p class="greeting-hi">您好，{{ user?.realName || user?.username }}</p>
-            <p class="greeting-comm">{{ user?.communityName || '颐邻社区服务中心' }}</p>
+            <p class="greeting-comm">{{ user?.communityName || '社区服务中心' }}</p>
           </div>
         </div>
         <span class="role-badge">{{ roleLabel }}</span>
@@ -111,28 +146,38 @@ onMounted(() => {
     >
       <span class="unread-strip-left">
         <van-icon name="bell-o" size="22" aria-hidden="true" />
-        <span>您有 {{ notificationStore.unreadCount }} 条未读服务通知，点击查看</span>
+        <span>{{ notificationStore.unreadCount }} 条未读消息</span>
       </span>
       <van-icon name="arrow" size="18" aria-hidden="true" />
     </button>
 
-    <section class="emergency-hero-wrap" aria-label="一键紧急求助">
+    <section class="emergency-hero-wrap" aria-label="紧急求助">
       <button
         type="button"
         class="emergency-hero-btn touch-target"
+        aria-label="紧急求助"
         @click="router.push('/emergency')"
       >
         <div class="emergency-hero-icon" aria-hidden="true">
           <van-icon name="warning-o" size="34" />
         </div>
         <div class="emergency-hero-text">
-          <span class="emergency-hero-title">一键紧急求助上报</span>
-          <span class="emergency-hero-desc">跌倒、不适或突发状况，立即通知社区值班员</span>
+          <span class="emergency-hero-title">紧急求助</span>
+          <span class="emergency-hero-desc">提交后请查看受理状态</span>
         </div>
         <van-icon name="arrow" size="22" aria-hidden="true" />
       </button>
     </section>
 
+    <van-cell v-for="visit in visits" :key="visit.id" is-link :to="'/orders/'+visit.id"
+      :title="'今日 · '+visit.serviceItemName" :label="ShiftSlotLabelMap[visit.appointmentSlot]+' · '+OrderStatusLabelMap[visit.orderStatus]" />
+    <van-cell v-if="last" is-link :to="{path:'/booking',query:{serviceItemId:last.serviceItemId}}" :title="'再次预约 · '+last.serviceItemName"/>
+    <section class="quick-actions" aria-label="常用服务">
+      <button v-for="[type,label,icon] in [['CLEANING','上门助洁','brush-o'],['BATH','上门助浴','hot-o'],['ESCORT','陪同就医','guide-o'],['MEAL','助餐服务','shop-o']]"
+        :key="type" :aria-label="label" type="button" class="elder-card action-card touch-target" @click="router.push({path:'/services',query:{category:type}})">
+        <van-icon :name="icon" size="28"/><span class="action-title">{{label}}</span>
+      </button>
+    </section>
     <section class="quick-actions" aria-label="快捷入口">
       <button
         type="button"
@@ -142,7 +187,7 @@ onMounted(() => {
         <span class="elder-icon-circle" aria-hidden="true">
           <van-icon name="apps-o" size="22" />
         </span>
-        <span class="action-title">浏览养老服务</span>
+        <span class="action-title">查看服务</span>
         <span class="action-desc">查看助餐、保洁、助浴等项目</span>
       </button>
 
@@ -154,8 +199,8 @@ onMounted(() => {
         <span class="elder-icon-circle neutral-icon-circle" aria-hidden="true">
           <van-icon name="phone-o" size="22" />
         </span>
-        <span class="action-title">社区值班热线</span>
-        <span class="action-desc">查看联系电话与 120 急救指引</span>
+        <span class="action-title">查看社区电话</span>
+        <span class="action-desc">社区值班电话与急救指引</span>
       </button>
     </section>
 
@@ -190,7 +235,7 @@ onMounted(() => {
               </van-tag>
               <span class="item-duration">约 {{ item.durationMinutes }} 分钟</span>
             </div>
-            <p class="item-desc">{{ item.description || '社区认证护理员上门服务' }}</p>
+            <p v-if="item.description" class="item-desc">{{ item.description }}</p>
             <van-button
               type="primary"
               plain
@@ -205,8 +250,10 @@ onMounted(() => {
         </div>
       </van-skeleton>
     </section>
+      </div>
+    </van-pull-refresh>
 
-    <van-popup v-model:show="detailVisible" position="bottom" round closeable>
+    <van-popup v-model:show="detailVisible" position="bottom" round closeable teleport="body" close-on-popstate>
       <div v-if="selectedService" class="detail-popup">
         <h2 class="popup-title">{{ selectedService.itemName }}</h2>
         <div class="popup-meta">
@@ -216,16 +263,43 @@ onMounted(() => {
           <span>·</span>
           <span>{{ selectedService.durationMinutes }} 分钟</span>
         </div>
-        <p class="popup-desc">{{ selectedService.description || '暂无补充说明' }}</p>
+        <p v-if="selectedService.description" class="popup-desc">{{ selectedService.description }}</p>
         <van-button type="primary" size="large" block round @click="goBookSelectedService">
           立即预约
         </van-button>
         <van-button type="primary" plain size="large" block round @click="goToServices">
-          前往服务分类浏览全部
+          全部服务
         </van-button>
       </div>
     </van-popup>
-  </div>
+
+    <van-dialog
+      v-model:show="emergencyNoticeOpen"
+      teleport="body"
+      close-on-popstate
+      title="社区紧急求助指引"
+      confirm-button-text="我知道了"
+      confirm-button-color="#0f766e"
+    >
+      <div class="notice-dialog-body">
+        <p class="notice-dialog-line">
+          所属社区联系人：<strong>{{ currentCommunity?.contactName || '社区值班员' }}</strong>
+        </p>
+        <a v-if="communityTelHref" :href="communityTelHref" class="notice-dial-btn touch-target">
+          <van-icon name="phone-o" size="20" aria-hidden="true" />
+          <span>拨打社区电话 {{ currentCommunity?.contactPhone }}</span>
+        </a>
+        <p v-else class="notice-dialog-muted">暂未登记社区值班电话，请联系社区居委会</p>
+        <p class="notice-dialog-warn">
+          如遇突发危重疾病或生命危险，请立即拨打国家急救电话 120 或报警电话 110！
+        </p>
+        <div class="notice-urgent-row">
+          <a href="tel:120" class="notice-urgent-pill touch-target">拨打 120</a>
+          <a href="tel:110" class="notice-urgent-pill touch-target">拨打 110</a>
+        </div>
+      </div>
+    </van-dialog>
+  </template>
 </template>
 
 <style scoped>
@@ -283,12 +357,10 @@ onMounted(() => {
 }
 
 .role-badge {
-  padding: 0.25rem 0.75rem;
-  border-radius: 999px;
-  background: var(--elder-brand-soft);
   color: var(--elder-brand-text);
   font-size: var(--elder-scale-small);
   font-weight: 600;
+  padding-top: 0.2rem;
   flex-shrink: 0;
 }
 
@@ -499,7 +571,7 @@ onMounted(() => {
 }
 
 .detail-popup {
-  padding: 1.5rem 1.25rem calc(1.5rem + env(safe-area-inset-bottom, 0px));
+  padding: 1.5rem 1.25rem 1.5rem;
   display: flex;
   flex-direction: column;
   gap: 0.85rem;
@@ -525,5 +597,66 @@ onMounted(() => {
   margin: 0;
   font-size: var(--elder-scale-body);
   color: var(--elder-text-secondary);
+}
+
+.notice-dialog-body {
+  padding: 0.75rem 1.25rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  text-align: left;
+  font-size: var(--elder-scale-body);
+  color: var(--elder-text-secondary);
+}
+
+.notice-dialog-line,
+.notice-dialog-muted,
+.notice-dialog-warn {
+  margin: 0;
+  line-height: 1.55;
+}
+
+.notice-dialog-muted {
+  font-size: var(--elder-scale-small);
+  color: var(--elder-text-muted);
+}
+
+.notice-dialog-warn {
+  font-size: var(--elder-scale-small);
+  color: var(--elder-urgent-text);
+  font-weight: 600;
+}
+
+.notice-dial-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  padding: 0.65rem 1rem;
+  border-radius: 999px;
+  background: var(--elder-brand-soft);
+  border: 1.5px solid var(--elder-brand);
+  color: var(--elder-brand-text);
+  font-size: var(--elder-scale-body);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.notice-urgent-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.6rem;
+}
+
+.notice-urgent-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: var(--elder-urgent-strong);
+  color: #ffffff;
+  font-size: var(--elder-scale-body);
+  font-weight: 700;
+  text-decoration: none;
 }
 </style>

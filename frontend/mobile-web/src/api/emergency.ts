@@ -5,3 +5,7 @@ import { http } from './http';
 export function reportEmergencyApi(data: EmergencyReportRequest) {
   return http.post<EmergencyEventVO>('/emergencies', data);
 }
+
+export function myEmergencies(elderId:number) {
+  return http.get<EmergencyEventVO[]>('/emergencies/mine', { params:{elderId} });
+}

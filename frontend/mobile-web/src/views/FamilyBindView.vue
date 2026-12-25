@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
-import { showConfirmDialog, showFailToast, showSuccessToast } from 'vant';
+import { showFailToast, showSuccessToast } from 'vant';
 import {
   BindStatusLabelMap,
   FamilyRelationTypeLabelMap,
@@ -13,6 +13,7 @@ import {
   unbindFamilyBindingApi,
 } from '@/api/familyBinding';
 import { useMobileAuthStore } from '@/stores/auth';
+import { openConfirmDialog } from '@/utils/dialog';
 
 const router = useRouter();
 const authStore = useMobileAuthStore();
@@ -83,7 +84,7 @@ async function handleSubmit() {
 
 async function handleUnbind(item: FamilyRelationVO) {
   try {
-    await showConfirmDialog({
+    await openConfirmDialog({
       title: '解除绑定',
       message: `确定解除与「${item.elderName}」的绑定关系吗？解除后将无法代为预约服务。`,
       confirmButtonText: '确定解除',
@@ -113,7 +114,7 @@ onMounted(loadMyBindings);
     <template v-else>
       <section class="elder-card form-card">
         <h2 class="elder-section-heading section-title">申请绑定老人</h2>
-        <p class="section-tip">请向社区工作人员或老人获取老人档案编号（如 ELD20260003）后提交审核。</p>
+        <p class="section-tip">可向老人或社区工作人员索取编号</p>
 
         <div class="field-group">
           <label class="field-label" for="elder-code-input">老人档案编号</label>
@@ -124,6 +125,10 @@ onMounted(loadMyBindings);
             class="elder-input"
             placeholder="例如：ELD20260003"
             maxlength="32"
+            autocapitalize="characters"
+            autocorrect="off"
+            spellcheck="false"
+            enterkeyhint="done"
           />
         </div>
 
@@ -148,7 +153,7 @@ onMounted(loadMyBindings);
             <div class="switch-title">申请设为第一联系人</div>
             <div class="switch-sub">审核通过后社区优先联系您沟通照护事宜</div>
           </div>
-          <van-switch v-model="form.isPrimary" size="26px" active-color="#0f766e" />
+          <van-switch v-model="form.isPrimary" size="26px" active-color="var(--elder-brand)" />
         </div>
 
         <van-button
@@ -172,7 +177,7 @@ onMounted(loadMyBindings);
 
         <van-skeleton title :row="3" :loading="loading">
           <div v-if="bindings.length === 0" class="elder-card empty-box">
-            <van-empty description="暂未提交老人绑定申请，请在上方输入档案编号添加">
+            <van-empty description="暂无绑定申请">
               <template #image>
                 <svg viewBox="0 0 120 100" width="96" height="80" fill="none" aria-hidden="true">
                   <circle cx="60" cy="50" r="38" fill="#e7f1f0" />

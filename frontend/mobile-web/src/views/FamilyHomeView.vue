@@ -7,11 +7,11 @@ import {
   formatDateTime,
   type FamilyRelationVO,
   type NotificationVO,
-  type OrderVO,
+
 } from '@shared/index';
 import { listMyFamilyBindingsApi } from '@/api/familyBinding';
 import { getUnreadCountApi, pageNotificationsApi } from '@/api/notification';
-import { pageOrdersApi } from '@/api/order';
+import { http } from '@/api/http';
 import { useMobileAuthStore } from '@/stores/auth';
 import { useMobileNotificationStore } from '@/stores/notification';
 
@@ -27,21 +27,13 @@ interface ElderOverviewCard {
   latestNotifyTime: string | null;
 }
 
-const IN_PROGRESS_STATUSES = new Set([
-  'PENDING_REVIEW',
-  'PENDING_DISPATCH',
-  'DISPATCHED',
-  'ACCEPTED',
-  'IN_SERVICE',
-]);
-const COMPLETED_STATUSES = new Set(['COMPLETED', 'EVALUATED']);
-
 const router = useRouter();
 const authStore = useMobileAuthStore();
 
 const loading = ref(false);
+const refreshing = ref(false);
 const bindings = ref<FamilyRelationVO[]>([]);
-const orders = ref<OrderVO[]>([]);
+const summary = ref<{elderId:number;activeCount:number;confirmCount:number;completedCount:number;lastActivity:string}[]>([]);
 const notifications = ref<NotificationVO[]>([]);
 const notificationStore = useMobileNotificationStore();
 const unreadCount = computed(() => notificationStore.unreadCount);
@@ -61,30 +53,11 @@ const hasUrgentUnread = computed(() =>
 );
 
 const elderCards = computed<ElderOverviewCard[]>(() => {
-  const orderElderMap = new Map<number, number>();
-  for (const order of orders.value) {
-    orderElderMap.set(order.id, order.elderId);
-  }
-
   return approvedBindings.value.map((bind) => {
-    const elderOrders = orders.value.filter((o) => o.elderId === bind.elderId);
-    const inProgressCount = elderOrders.filter((o) =>
-      IN_PROGRESS_STATUSES.has(o.orderStatus),
-    ).length;
-    const pendingConfirmCount = elderOrders.filter(
-      (o) => o.orderStatus === 'PENDING_CONFIRM',
-    ).length;
-    const completedCount = elderOrders.filter((o) =>
-      COMPLETED_STATUSES.has(o.orderStatus),
-    ).length;
-
-    const latestNotify = notifications.value.find((n) => {
-      if (n.bizId && orderElderMap.get(n.bizId) === bind.elderId) {
-        return true;
-      }
-      return Boolean(bind.elderName && n.content?.includes(bind.elderName));
-    });
-
+    const stats=summary.value.find(s=>s.elderId===bind.elderId)
+    const inProgressCount=Number(stats?.activeCount??0);
+    const pendingConfirmCount=Number(stats?.confirmCount??0);
+    const completedCount=Number(stats?.completedCount??0);
     return {
       elderId: bind.elderId,
       elderName: bind.elderName,
@@ -94,31 +67,38 @@ const elderCards = computed<ElderOverviewCard[]>(() => {
       inProgressCount,
       pendingConfirmCount,
       completedCount,
-      latestNotifyTime: latestNotify ? formatDateTime(latestNotify.createTime, false) : null,
+      latestNotifyTime: stats?.lastActivity ? formatDateTime(stats.lastActivity, false) : null,
     };
-  });
+  }).sort((a,b)=>b.pendingConfirmCount-a.pendingConfirmCount || b.inProgressCount-a.inProgressCount);
 });
 
-async function loadFamilyOverview() {
-  loading.value = true;
+async function loadFamilyOverview(silent = false) {
+  if (!silent) {
+    loading.value = true;
+  }
   try {
     const [bindRes, orderRes, unreadRes, notifyRes] = await Promise.all([
       listMyFamilyBindingsApi(),
-      pageOrdersApi({ pageNum: 1, pageSize: 100 }),
+      http.get<typeof summary.value>('/orders/family-summary'),
       getUnreadCountApi().catch(() => ({ data: 0 })),
       pageNotificationsApi({ pageNum: 1, pageSize: 20 }).catch(() => ({
         data: { records: [] as NotificationVO[] },
       })),
     ]);
     bindings.value = bindRes.data ?? [];
-    orders.value = orderRes.data?.records ?? [];
+    summary.value = orderRes.data ?? [];
     notificationStore.setUnreadCount(Number(unreadRes.data ?? 0));
     notifications.value = notifyRes.data?.records ?? [];
   } catch {
     // 统一由拦截器提示
   } finally {
     loading.value = false;
+    refreshing.value = false;
   }
+}
+
+async function handlePullRefresh() {
+  await loadFamilyOverview(true);
 }
 
 function goBookingForElder(elderId: number) {
@@ -129,11 +109,14 @@ function goOrdersForElder(elderId: number) {
   router.push({ path: '/orders', query: { elderId: String(elderId) } });
 }
 
-onMounted(loadFamilyOverview);
+onMounted(() => {
+  void loadFamilyOverview();
+});
 </script>
 
 <template>
-  <div class="family-home-page">
+  <van-pull-refresh v-model="refreshing" @refresh="handlePullRefresh">
+    <div class="family-home-page">
     <section class="elder-card family-greeting">
       <div class="greeting-top">
         <div class="greeting-user">
@@ -142,7 +125,6 @@ onMounted(loadFamilyOverview);
           </div>
           <div class="greeting-meta">
             <p class="greeting-hi">您好，{{ user?.realName || user?.username }}</p>
-            <p class="greeting-sub">随时看看家人今天的情况</p>
           </div>
         </div>
         <span class="role-badge">{{ roleLabel }}</span>
@@ -161,8 +143,8 @@ onMounted(loadFamilyOverview);
         <span class="strip-text">
           {{
             hasUrgentUnread
-              ? `有紧急/重要未读提醒（${unreadCount} 条），请及时查看`
-              : `有 ${unreadCount} 条未读服务动态，点击查看`
+              ? `重要提醒 · ${unreadCount} 条未读消息`
+              : `${unreadCount} 条未读消息`
           }}
         </span>
       </span>
@@ -208,12 +190,12 @@ onMounted(loadFamilyOverview);
           <p class="empty-bind-desc">
             {{
               pendingBindingCount > 0
-                ? `您有 ${pendingBindingCount} 条绑定申请正在等待社区审核，审核通过后即可查看家人动态并代为预约。`
-                : '绑定家中老人档案并通过社区审核后，即可在这里查看服务状态并代为预约。'
+                ? `有 ${pendingBindingCount} 条绑定申请待审核`
+                : '绑定家人后可代为预约'
             }}
           </p>
           <van-button type="primary" size="large" block round @click="router.push('/family')">
-            去绑定
+            {{ pendingBindingCount > 0 ? '查看申请' : '去绑定' }}
           </van-button>
         </div>
 
@@ -255,7 +237,7 @@ onMounted(loadFamilyOverview);
             </div>
 
             <p v-if="card.latestNotifyTime" class="latest-notify">
-              最近通知：{{ card.latestNotifyTime }}
+              订单更新：{{ card.latestNotifyTime }}
             </p>
 
             <div class="elder-card-actions">
@@ -283,7 +265,8 @@ onMounted(loadFamilyOverview);
         </div>
       </van-skeleton>
     </section>
-  </div>
+    </div>
+  </van-pull-refresh>
 </template>
 
 <style scoped>
@@ -345,9 +328,6 @@ onMounted(loadFamilyOverview);
 }
 
 .role-badge {
-  padding: 0.2rem 0.65rem;
-  border-radius: 999px;
-  background: var(--elder-brand-soft);
   color: var(--elder-brand-text);
   font-size: var(--elder-scale-small);
   font-weight: 600;

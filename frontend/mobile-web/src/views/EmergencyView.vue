@@ -1,10 +1,13 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue';
+import { submissionId } from '@/serviceForms';
+import { myEmergencies } from '@/api/emergency';
+import { computed, onMounted, reactive, ref, onUnmounted, watch } from 'vue';
 import { useRouter } from 'vue-router';
-import { showConfirmDialog, showFailToast } from 'vant';
+import { showFailToast } from 'vant';
 import {
   EmergencySeverityLabelMap,
   EmergencyTypeLabelMap,
+  sanitizeTel,
   type CommunityInfo,
   type ElderProfileVO,
   type EmergencyEventVO,
@@ -12,7 +15,9 @@ import {
 import { reportEmergencyApi } from '@/api/emergency';
 import { listBookableEldersApi } from '@/api/order';
 import { listCommunitiesApi } from '@/api/service';
+import { dismissKeyboard } from '@/composables/useMobileViewport';
 import { useMobileAuthStore } from '@/stores/auth';
+import { openConfirmDialog } from '@/utils/dialog';
 
 const router = useRouter();
 const authStore = useMobileAuthStore();
@@ -59,6 +64,11 @@ const communityContact = computed(() => {
   return communities.value.find((c) => c.id === commId) ?? communities.value[0] ?? null;
 });
 
+const communityTelHref = computed(() => {
+  const clean = sanitizeTel(communityContact.value?.contactPhone);
+  return clean ? `tel:${clean}` : '';
+});
+
 function selectElder(elder: ElderProfileVO) {
   form.elderId = elder.id;
   form.locationText = elder.address || form.locationText;
@@ -89,6 +99,7 @@ async function initData() {
 
 async function handleSubmitReport() {
   if (submitting.value) return;
+  await dismissKeyboard();
   if (!form.elderId || !selectedElder.value) {
     showFailToast('请先选择需要求助的老人');
     return;
@@ -107,16 +118,19 @@ async function handleSubmitReport() {
   const typeLabel = EmergencyTypeLabelMap[form.eventType] ?? form.eventType;
   const severityLabel = EmergencySeverityLabelMap[form.severityLevel] ?? form.severityLevel;
 
+  const notifyTarget = communityContact.value?.communityName || '所属社区';
+  const submitActionText = authStore.isFamilyPort ? '为家人发送求助' : '发送求助';
+
   try {
-    await showConfirmDialog({
-      title: '确认发送紧急求助？',
+    await openConfirmDialog({
+      title: '确认发送求助？',
       message:
-        `涉事老人：${selectedElder.value.name}\n` +
+        `求助人：${selectedElder.value.name}\n` +
         `事件类型：${typeLabel}\n` +
         `严重程度：${severityLabel}\n` +
-        `发生地点：${location}\n\n` +
-        '确认后将立即通知社区全部值班工作人员受理！',
-      confirmButtonText: '立即发送求助',
+        `发生地点：${location}\n` +
+        `通知对象：${notifyTarget}值班工作人员`,
+      confirmButtonText: submitActionText,
       confirmButtonColor: '#b91c1c',
       cancelButtonText: '返回检查',
     });
@@ -126,13 +140,14 @@ async function handleSubmitReport() {
 
   submitting.value = true;
   try {
-    const res = await reportEmergencyApi({
+    const body = {
       elderId: form.elderId,
       eventType: form.eventType,
       severityLevel: form.severityLevel,
       locationText: location,
       description: desc,
-    });
+    };
+    const res = await reportEmergencyApi({...body,requestId: nextId(body)});
     submittedEvent.value = res.data;
   } catch {
     // 统一由拦截器提示
@@ -143,10 +158,50 @@ async function handleSubmitReport() {
 
 function resetForAnotherReport() {
   submittedEvent.value = null;
+  nextId = submissionId();
   form.description = '';
 }
 
-onMounted(initData);
+let nextId = submissionId();
+const history = ref<EmergencyEventVO[]>([]);
+const labels:Record<string,string> = {REPORTED:'等待受理', PROCESSING:'已受理，处置中',RESOLVED:'已解决',FALSE_ALARM:'已按误报结案'};
+const receipt = computed(()=>{
+  const row=submittedEvent.value;
+  if(!row) return '';
+  if(row.eventStatus!=='REPORTED') return labels[row.eventStatus] || '求助已登记';
+  if(row.communityNotified==null) return '求助已登记，等待受理';
+  if(row.communityNotified>0) return '已发送社区站内通知，等待受理';
+  return row.areaNotified ? '已转告区域管理员，等待受理' : '已登记，暂无可通知人员，请主动联系社区';
+});
+let seq=0;
+async function reload() {
+  if (!form.elderId || document.hidden) return;
+  const current=++seq;
+  try {
+    const {data}=await myEmergencies(form.elderId);
+    if(current!==seq) return;
+    history.value=data;
+    if(submittedEvent.value) submittedEvent.value=data.find(x=>x.id===submittedEvent.value?.id)??submittedEvent.value;
+  } catch { if(current===seq) history.value=[]; }
+}
+watch(()=>form.elderId,()=>{seq++;history.value=[]; void reload()});
+const handleVisibilityChange = () => {
+  if (!document.hidden) {
+    void reload();
+  }
+};
+const timer=window.setInterval(()=>{
+  if(!submittedEvent.value || ['REPORTED','PROCESSING'].includes(submittedEvent.value.eventStatus)) void reload()
+},15000);
+onUnmounted(()=>{
+  seq++;
+  clearInterval(timer);
+  document.removeEventListener('visibilitychange', handleVisibilityChange);
+});
+onMounted(() => {
+  document.addEventListener('visibilitychange', handleVisibilityChange);
+  void initData();
+});
 </script>
 
 <template>
@@ -178,9 +233,9 @@ onMounted(initData);
       <div class="receipt-icon-wrap" aria-hidden="true">
         <van-icon name="passed" size="46" color="#15803d" />
       </div>
-      <h1 class="receipt-title">社区已收到</h1>
+      <h1 class="receipt-title">{{ receipt }}</h1>
       <p class="receipt-subtitle">
-        已同步预警至 {{ submittedEvent.communityName }} 全体值班工作人员，请保持电话畅通并原地等待协助。
+        站内通知不代表工作人员已经到达。紧急情况请直接拨打急救或报警电话。
       </p>
 
       <div class="receipt-info">
@@ -208,7 +263,12 @@ onMounted(initData);
         </div>
         <div class="receipt-row">
           <span>当前状态</span>
-          <strong class="text-brand">待社区受理</strong>
+          <strong class="text-brand">{{labels[submittedEvent.eventStatus]}}</strong>
+        </div>
+        <div class="receipt-row" v-if="submittedEvent.escalatedAt">区域升级 {{submittedEvent.escalatedAt}}</div>
+        <div class="receipt-row" v-if="submittedEvent.handledAt">受理 {{submittedEvent.handledAt}}</div>
+        <div class="receipt-row" v-if="submittedEvent.resolvedAt">{{submittedEvent.resolvedAt}} {{submittedEvent.handleResult}}</div>
+        <div>
         </div>
       </div>
 
@@ -216,8 +276,11 @@ onMounted(initData);
         v-if="communityContact && (communityContact.contactName || communityContact.contactPhone)"
         class="contact-box"
       >
-        社区值班联系人：<strong>{{ communityContact.contactName || '社区工作人员' }}</strong
-        ><template v-if="communityContact.contactPhone">（{{ communityContact.contactPhone }}）</template>
+        <span>社区值班联系人：<strong>{{ communityContact.contactName || '社区工作人员' }}</strong></span>
+        <a v-if="communityTelHref" :href="communityTelHref" class="contact-tel-btn touch-target">
+          <van-icon name="phone-o" size="18" aria-hidden="true" />
+          <span>拨打 {{ communityContact.contactPhone }}</span>
+        </a>
       </div>
 
       <div class="receipt-actions">
@@ -250,7 +313,7 @@ onMounted(initData);
         </template>
       </div>
 
-      <form v-else class="report-form" novalidate @submit.prevent="handleSubmitReport">
+      <form v-else id="emergency-report" class="report-form" novalidate @submit.prevent="handleSubmitReport">
         <!-- 1. 涉事老人选择 -->
         <section class="elder-card form-section">
           <h2 class="elder-section-heading section-heading">
@@ -348,26 +411,32 @@ onMounted(initData);
           </div>
         </section>
 
-        <div class="sticky-sos-bar">
-          <button
-            type="submit"
-            class="submit-sos-btn touch-target"
-            :disabled="submitting"
-          >
-            <van-icon name="warning-o" size="26" aria-hidden="true" />
-            <span>
-              {{
-                submitting
-                  ? '正在发送求助...'
-                  : authStore.isFamilyPort
-                    ? '提交紧急情况上报（家人）'
-                    : '立即求助'
-              }}
-            </span>
-          </button>
-        </div>
+        <Teleport defer to="#mobile-actions">
+          <div class="sticky-sos-bar">
+            <button
+              type="submit" form="emergency-report"
+              class="submit-sos-btn touch-target"
+              :disabled="submitting"
+            >
+              <van-icon name="warning-o" size="26" aria-hidden="true" />
+              <span>
+                {{
+                  submitting
+                    ? '正在发送…'
+                    : authStore.isFamilyPort
+                      ? '为家人发送求助'
+                      : '发送求助'
+                }}
+              </span>
+            </button>
+          </div>
+        </Teleport>
       </form>
     </van-skeleton>
+    <section v-if="!submittedEvent && history.length" class="elder-card" style="padding:16px">
+      <h2>近30次求助</h2>
+      <van-cell v-for="item in history" :key="item.id" is-link :title="item.eventTypeLabel" :label="item.createTime" :value="labels[item.eventStatus]" @click="submittedEvent=item" />
+    </section>
   </div>
 </template>
 
@@ -376,7 +445,6 @@ onMounted(initData);
   display: flex;
   flex-direction: column;
   gap: 1rem;
-  padding-bottom: calc(7rem + env(safe-area-inset-bottom, 0px));
 }
 
 .life-safety-banner {
@@ -620,15 +688,10 @@ onMounted(initData);
 }
 
 .sticky-sos-bar {
-  position: fixed;
-  left: 50%;
-  bottom: 0;
-  transform: translateX(-50%);
-  width: min(100%, 480px);
-  z-index: 30;
-  padding: 0.75rem 1rem calc(0.75rem + env(safe-area-inset-bottom, 0px));
+  padding: 0.75rem 1rem;
   background: rgba(255, 255, 255, 0.96);
   backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   border-top: 1px solid #fecaca;
   box-shadow: 0 -4px 16px rgba(15, 23, 42, 0.08);
 }
@@ -733,6 +796,25 @@ onMounted(initData);
   border: 1px solid #fde68a;
   color: #92400e;
   font-size: var(--elder-scale-body);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.contact-tel-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  padding: 0.35rem 1rem;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1.5px solid #d97706;
+  color: #92400e;
+  font-size: var(--elder-scale-body);
+  font-weight: 700;
+  text-decoration: none;
 }
 
 .receipt-actions {

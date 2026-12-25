@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
-import { showConfirmDialog, showFailToast, showSuccessToast, type UploaderFileListItem } from 'vant';
-import { useMobileAuthStore } from '@/stores/auth';
+import { showFailToast, showSuccessToast, type UploaderFileListItem } from 'vant';
 import {
   OrderStatus,
   OrderStatusLabelMap,
   ShiftSlotLabelMap,
+  sanitizeTel,
   type OrderVO,
 } from '@shared/index';
 import { uploadPhotoApi } from '@/api/file';
@@ -17,17 +17,19 @@ import {
   rejectDispatchApi,
   submitOrderExecutionApi,
 } from '@/api/order';
+import { openConfirmDialog } from '@/utils/dialog';
+import { compressCheckInPhoto } from '@/utils/imageCompress';
 
 type StaffTaskTab = 'DISPATCHED' | 'IN_SERVICE' | 'PENDING_CONFIRM' | 'COMPLETED';
 
 const router = useRouter();
-const authStore = useMobileAuthStore();
 
 const activeTab = ref<StaffTaskTab>('DISPATCHED');
 const emptyDescription = computed(() =>
   activeTab.value === 'COMPLETED' ? '还没有完成的服务' : '暂无待服务订单',
 );
 const loading = ref(false);
+const refreshing = ref(false);
 const acceptingOrderId = ref<number | null>(null);
 const taskList = ref<OrderVO[]>([]);
 
@@ -44,10 +46,16 @@ const checkInTarget = ref<OrderVO | null>(null);
 const uploaderFiles = ref<UploaderFileListItem[]>([]);
 const checkInPhotoKey = ref('');
 const geoStatus = ref<'idle' | 'locating' | 'ok' | 'unavailable'>('idle');
+const geoErrorHint = ref('未获取定位，仍可拍照签到');
 const geoCoords = reactive<{ lng?: number; lat?: number }>({
   lng: undefined,
   lat: undefined,
 });
+
+function buildTelHref(phone?: string | null): string {
+  const clean = sanitizeTel(phone);
+  return clean ? `tel:${clean}` : '';
+}
 
 // 完工提交弹窗状态
 const submitPopupVisible = ref(false);
@@ -58,8 +66,10 @@ const submitForm = reactive({
   abnormalNote: '',
 });
 
-async function fetchTasks() {
-  loading.value = true;
+async function fetchTasks(silent = false) {
+  if (!silent) {
+    loading.value = true;
+  }
   try {
     if (activeTab.value === 'IN_SERVICE') {
       // 合并已接单待签到(ACCEPTED)与服务执行中(IN_SERVICE)，确保接单后可直接发起上门签到
@@ -117,7 +127,12 @@ async function fetchTasks() {
     // 统一由拦截器提示
   } finally {
     loading.value = false;
+    refreshing.value = false;
   }
+}
+
+async function handlePullRefresh() {
+  await fetchTasks(true);
 }
 
 function tagType(status: string): 'primary' | 'success' | 'warning' | 'danger' | 'default' {
@@ -136,7 +151,7 @@ function goDetail(orderId: number) {
 async function handleAccept(order: OrderVO) {
   if (acceptingOrderId.value === order.id) return;
   try {
-    await showConfirmDialog({
+    await openConfirmDialog({
       title: '确认接单',
       message: `确认接收老人「${order.elderName}」的「${order.serviceItemName}」上门服务任务吗？`,
       confirmButtonText: '确认接单',
@@ -159,7 +174,7 @@ async function handleAccept(order: OrderVO) {
 }
 
 function handlePhotoOversize() {
-  showFailToast('签到照片大小不能超过 5MB');
+  showFailToast('单张照片不能超过 25MB，请重新拍摄或选择较小图片');
 }
 
 function openRejectPopup(order: OrderVO) {
@@ -191,8 +206,14 @@ async function confirmReject() {
 function requestCheckInLocation() {
   geoCoords.lng = undefined;
   geoCoords.lat = undefined;
+  if (typeof window !== 'undefined' && !window.isSecureContext) {
+    geoStatus.value = 'unavailable';
+    geoErrorHint.value = '当前网络环境不支持定位，仍可拍照签到';
+    return;
+  }
   if (!navigator.geolocation) {
     geoStatus.value = 'unavailable';
+    geoErrorHint.value = '当前浏览器不支持定位，仍可拍照签到';
     return;
   }
   geoStatus.value = 'locating';
@@ -202,16 +223,24 @@ function requestCheckInLocation() {
       geoCoords.lat = Number(pos.coords.latitude.toFixed(7));
       geoStatus.value = 'ok';
     },
-    () => {
+    (err) => {
       geoCoords.lng = undefined;
       geoCoords.lat = undefined;
       geoStatus.value = 'unavailable';
+      if (err.code === 1) {
+        geoErrorHint.value = '未授予定位权限（可在系统设置中开启），仍可拍照签到';
+      } else if (err.code === 3) {
+        geoErrorHint.value = '定位超时，可点重新定位或直接拍照签到';
+      } else {
+        geoErrorHint.value = '未获取定位，仍可拍照签到';
+      }
     },
     { enableHighAccuracy: true, timeout: 5000, maximumAge: 60000 },
   );
 }
 
 function openCheckInPopup(order: OrderVO) {
+  if (order.categorySnapshot) return router.push(`/staff/tasks/${order.id}`);
   checkInTarget.value = order;
   uploaderFiles.value = [];
   checkInPhotoKey.value = '';
@@ -223,10 +252,21 @@ async function handlePhotoAfterRead(items: UploaderFileListItem | UploaderFileLi
   const item = Array.isArray(items) ? items[0] : items;
   if (!item?.file) return;
   item.status = 'uploading';
-  item.message = '上传中...';
+  item.message = '压缩上传中...';
   checkInPhotoKey.value = '';
+
+  let preparedFile: File;
   try {
-    const res = await uploadPhotoApi(item.file);
+    preparedFile = await compressCheckInPhoto(item.file);
+  } catch (err) {
+    item.status = 'failed';
+    item.message = '格式不支持';
+    showFailToast(err instanceof Error ? err.message : '照片处理失败，请重新拍摄');
+    return;
+  }
+
+  try {
+    const res = await uploadPhotoApi(preparedFile);
     checkInPhotoKey.value = res.data.fileKey;
     item.status = 'done';
     item.message = '';
@@ -265,6 +305,7 @@ async function confirmCheckIn() {
 }
 
 function openSubmitPopup(order: OrderVO) {
+  if (order.categorySnapshot) return router.push(`/staff/tasks/${order.id}`);
   submitTarget.value = order;
   submitForm.serviceSummary = '';
   submitForm.abnormalNote = '';
@@ -297,20 +338,20 @@ async function confirmSubmitExecution() {
   }
 }
 
-onMounted(fetchTasks);
+onMounted(() => {
+  void fetchTasks();
+});
 </script>
 
 <template>
   <div class="staff-tasks-page">
     <van-tabs
       v-model:active="activeTab"
-      sticky
-      :offset-top="authStore.topbarOffset"
       :swipe-threshold="5"
       color="#0f766e"
       title-active-color="#0f5f59"
       class="tasks-tabs"
-      @change="fetchTasks"
+      @change="() => fetchTasks()"
     >
       <van-tab title="待接单" name="DISPATCHED" />
       <van-tab title="服务中" name="IN_SERVICE" />
@@ -318,21 +359,22 @@ onMounted(fetchTasks);
       <van-tab title="已完成" name="COMPLETED" />
     </van-tabs>
 
-    <van-skeleton title :row="5" :loading="loading">
-      <div v-if="taskList.length === 0" class="elder-card empty-card">
-        <van-empty :description="emptyDescription">
-          <template #image>
-            <svg viewBox="0 0 120 100" width="96" height="80" fill="none" aria-hidden="true">
-              <circle cx="60" cy="50" r="38" fill="#e7f1f0" />
-              <rect x="38" y="28" width="44" height="48" rx="6" fill="#ffffff" stroke="#0f766e" stroke-width="2.5" />
-              <path d="M50 48L57 55L71 41" stroke="#0f766e" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
-            </svg>
-          </template>
-        </van-empty>
-        <van-button plain type="primary" round @click="fetchTasks">
-          刷新列表
-        </van-button>
-      </div>
+    <van-pull-refresh v-model="refreshing" class="tasks-pull-refresh" @refresh="handlePullRefresh">
+      <van-skeleton title :row="5" :loading="loading">
+        <div v-if="taskList.length === 0" class="elder-card empty-card">
+          <van-empty :description="emptyDescription">
+            <template #image>
+              <svg viewBox="0 0 120 100" width="96" height="80" fill="none" aria-hidden="true">
+                <circle cx="60" cy="50" r="38" fill="#e7f1f0" />
+                <rect x="38" y="28" width="44" height="48" rx="6" fill="#ffffff" stroke="#0f766e" stroke-width="2.5" />
+                <path d="M50 48L57 55L71 41" stroke="#0f766e" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </template>
+          </van-empty>
+          <van-button plain type="primary" round @click="fetchTasks()">
+            刷新列表
+          </van-button>
+        </div>
 
       <div v-else class="task-list">
         <article v-for="item in taskList" :key="item.id" class="elder-card task-card">
@@ -362,7 +404,16 @@ onMounted(fetchTasks);
             </div>
             <div class="meta-row">
               <span class="meta-label">联系电话</span>
-              <span class="meta-value">{{ item.contactPhone }}</span>
+              <a
+                v-if="buildTelHref(item.contactPhone)"
+                :href="buildTelHref(item.contactPhone)"
+                class="inline-tel-link"
+                @click.stop
+              >
+                <van-icon name="phone-o" size="16" aria-hidden="true" />
+                <span>{{ item.contactPhone }}</span>
+              </a>
+              <span v-else class="meta-value">{{ item.contactPhone || '-' }}</span>
             </div>
             <div v-if="item.orderStatus === OrderStatus.EVALUATED" class="meta-row">
               <span class="meta-label">服务评价</span>
@@ -419,9 +470,10 @@ onMounted(fetchTasks);
         </article>
       </div>
     </van-skeleton>
+    </van-pull-refresh>
 
     <!-- 拒单原因底部弹窗 -->
-    <van-popup v-model:show="rejectPopupVisible" position="bottom" round closeable>
+    <van-popup v-model:show="rejectPopupVisible" position="bottom" round closeable teleport="body" close-on-popstate>
       <div class="sheet-wrap">
         <h3 class="sheet-title">填写拒单原因</h3>
         <p v-if="rejectTarget" class="sheet-sub">
@@ -450,7 +502,7 @@ onMounted(fetchTasks);
     </van-popup>
 
     <!-- 上门签到凭证底部弹窗（拍照必填 + 5秒定位可选） -->
-    <van-popup v-model:show="checkInPopupVisible" position="bottom" round closeable>
+    <van-popup v-model:show="checkInPopupVisible" position="bottom" round closeable teleport="body" close-on-popstate>
       <div class="sheet-wrap">
         <h3 class="sheet-title">上门签到凭证</h3>
         <p v-if="checkInTarget" class="sheet-sub">
@@ -458,13 +510,12 @@ onMounted(fetchTasks);
         </p>
 
         <div class="proof-block">
-          <label class="field-label">现场签到照片（必填，支持 jpg/png/webp，≤ 5MB）</label>
+          <label class="field-label">现场签到照片（支持拍照或相册选取，自动压缩上传）</label>
           <van-uploader
             v-model="uploaderFiles"
             :max-count="1"
-            :max-size="5 * 1024 * 1024"
-            capture="environment"
-            accept="image/jpeg,image/png,image/webp"
+            :max-size="25 * 1024 * 1024"
+            accept="image/*"
             :after-read="handlePhotoAfterRead"
             @oversize="handlePhotoOversize"
             @delete="handlePhotoRemove"
@@ -472,12 +523,12 @@ onMounted(fetchTasks);
         </div>
 
         <div class="geo-status-bar">
-          <span v-if="geoStatus === 'locating'" class="geo-text">正在获取当前定位（5 秒超时自动跳过）...</span>
+          <span v-if="geoStatus === 'locating'" class="geo-text">正在定位…</span>
           <span v-else-if="geoStatus === 'ok'" class="geo-text ok">
             已获取定位：{{ geoCoords.lng }}, {{ geoCoords.lat }}
           </span>
           <span v-else class="geo-text warn">
-            未获取定位（仍可直接拍照完成签到）
+            {{ geoErrorHint }}
           </span>
           <van-button plain size="small" round @click="requestCheckInLocation">重新定位</van-button>
         </div>
@@ -499,7 +550,7 @@ onMounted(fetchTasks);
     </van-popup>
 
     <!-- 完工提交底部弹窗 -->
-    <van-popup v-model:show="submitPopupVisible" position="bottom" round closeable>
+    <van-popup v-model:show="submitPopupVisible" position="bottom" round closeable teleport="body" close-on-popstate>
       <div class="sheet-wrap">
         <h3 class="sheet-title">提交服务完工总结</h3>
         <p v-if="submitTarget" class="sheet-sub">
@@ -546,14 +597,23 @@ onMounted(fetchTasks);
 }
 
 .tasks-tabs {
-  border-radius: 12px;
-  overflow: hidden;
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
+  position: sticky;
+  top: calc(var(--mobile-content-pad, 0.9rem) * -1);
+  z-index: 3;
+  flex-shrink: 0;
+  margin-inline: calc(var(--mobile-content-pad, 0.9rem) * -1);
+  background: var(--elder-surface);
+  border-bottom: 1px solid var(--elder-border);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
 }
 
 .tasks-tabs :deep(.van-tab) {
   padding: 0 6px;
   font-size: var(--elder-scale-small);
+}
+
+.tasks-pull-refresh {
+  min-height: 55vh;
 }
 
 .empty-card {
@@ -721,5 +781,17 @@ onMounted(fetchTasks);
 .geo-text.warn {
   color: #b45309;
   font-weight: 600;
+}
+
+.inline-tel-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.1rem 0.55rem;
+  border-radius: 999px;
+  background: var(--elder-brand-soft);
+  color: var(--elder-brand-text);
+  font-weight: 700;
+  text-decoration: none;
 }
 </style>

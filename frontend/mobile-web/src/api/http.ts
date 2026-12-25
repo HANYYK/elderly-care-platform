@@ -1,19 +1,25 @@
 import axios, { type AxiosRequestConfig } from 'axios';
 import { showFailToast } from 'vant';
 import type { Result } from '@shared/index';
+import { safeGetItem, safeRemoveItem, safeSetItem } from '@/utils/storage';
+
+export interface MobileRequestConfig extends AxiosRequestConfig {
+  /** 静默错误提示，交由调用方自行处理（如预约时段重叠二次确认） */
+  silentError?: boolean;
+}
 
 const MOBILE_TOKEN_KEY = 'yilin_mobile_token';
 
 export function getMobileToken(): string {
-  return localStorage.getItem(MOBILE_TOKEN_KEY) ?? '';
+  return safeGetItem(MOBILE_TOKEN_KEY);
 }
 
 export function setMobileToken(token: string): void {
-  localStorage.setItem(MOBILE_TOKEN_KEY, token);
+  safeSetItem(MOBILE_TOKEN_KEY, token);
 }
 
 export function clearMobileToken(): void {
-  localStorage.removeItem(MOBILE_TOKEN_KEY);
+  safeRemoveItem(MOBILE_TOKEN_KEY);
 }
 
 let unauthorizedHandler: (() => void) | null = null;
@@ -46,15 +52,19 @@ service.interceptors.response.use(
       return response.data as never;
     }
     const res = response.data as Result<unknown>;
+    const reqConfig = response.config as MobileRequestConfig;
     if (res && typeof res.code === 'number' && res.code !== 200) {
-      showFailToast(res.message || '操作未成功');
+      if (!reqConfig.silentError) {
+        showFailToast(res.message || '操作未成功');
+      }
       return Promise.reject(new Error(res.message || '操作未成功'));
     }
     return res as never;
   },
   async (error) => {
     const status = error.response?.status as number | undefined;
-    const reqUrl = (error.config?.url as string | undefined) ?? '';
+    const reqConfig = (error.config ?? {}) as MobileRequestConfig;
+    const reqUrl = (reqConfig.url as string | undefined) ?? '';
     let message =
       (error.response?.data as { message?: string } | undefined)?.message ||
       error.message ||
@@ -90,8 +100,10 @@ service.interceptors.response.use(
         }, 1200);
       }
     } else if (status === 403) {
-      showFailToast(message || '当前账号暂无权限查看');
-    } else {
+      if (!reqConfig.silentError) {
+        showFailToast(message || '当前账号暂无权限查看');
+      }
+    } else if (!reqConfig.silentError) {
       showFailToast(message);
     }
     return Promise.reject(new Error(message));
@@ -99,19 +111,19 @@ service.interceptors.response.use(
 );
 
 export const http = {
-  get<T>(url: string, config?: AxiosRequestConfig): Promise<Result<T>> {
+  get<T>(url: string, config?: MobileRequestConfig): Promise<Result<T>> {
     return service.get(url, config);
   },
-  post<T>(url: string, data?: unknown, config?: AxiosRequestConfig): Promise<Result<T>> {
+  post<T>(url: string, data?: unknown, config?: MobileRequestConfig): Promise<Result<T>> {
     return service.post(url, data, config);
   },
-  put<T>(url: string, data?: unknown, config?: AxiosRequestConfig): Promise<Result<T>> {
+  put<T>(url: string, data?: unknown, config?: MobileRequestConfig): Promise<Result<T>> {
     return service.put(url, data, config);
   },
-  delete<T>(url: string, config?: AxiosRequestConfig): Promise<Result<T>> {
+  delete<T>(url: string, config?: MobileRequestConfig): Promise<Result<T>> {
     return service.delete(url, config);
   },
-  getBlob(url: string, config?: AxiosRequestConfig): Promise<Blob> {
+  getBlob(url: string, config?: MobileRequestConfig): Promise<Blob> {
     return service.get(url, { ...config, responseType: 'blob' }) as unknown as Promise<Blob>;
   },
 };

@@ -8,6 +8,7 @@ import {
   type PublicCommunityContactVO,
 } from '@shared/index';
 import { getPublicCommunityContactsApi } from '@/api/auth';
+import { dismissKeyboard } from '@/composables/useMobileViewport';
 import { useMobileAuthStore } from '@/stores/auth';
 
 const route = useRoute();
@@ -20,13 +21,19 @@ const errorHint = ref('');
 const helpDialogOpen = ref(false);
 const contactsLoading = ref(false);
 const communityContacts = ref<PublicCommunityContactVO[]>([]);
+const passwordInputRef = ref<HTMLInputElement | null>(null);
 
 const form = reactive({
   username: '',
   password: '',
 });
 
+function focusPasswordInput() {
+  passwordInputRef.value?.focus();
+}
+
 async function handleContactCommunity() {
+  await dismissKeyboard();
   helpDialogOpen.value = true;
   if (communityContacts.value.length > 0 || contactsLoading.value) {
     return;
@@ -43,6 +50,8 @@ async function handleContactCommunity() {
 }
 
 async function handleSubmit() {
+  if (loading.value) return;
+  await dismissKeyboard();
   errorHint.value = '';
   if (!form.username.trim() || !form.password) {
     errorHint.value = '请先输入您的账号和密码';
@@ -64,7 +73,7 @@ async function handleSubmit() {
     showSuccessToast('登录成功');
     if (authStore.isWorker) {
       await router.replace(
-        resolveSafeRedirect(route.query.redirect, '/staff/tasks', { allowPrefix: '/staff' }),
+        resolveSafeRedirect(route.query.redirect, '/staff/workbench', { allowPrefix: '/staff' }),
       );
     } else {
       await router.replace(
@@ -113,10 +122,9 @@ async function handleSubmit() {
               />
             </svg>
           </span>
-          <span class="hero-badge">颐邻云 · 居家养老</span>
+          <span class="hero-wordmark">安颐云</span>
         </div>
         <h1 class="hero-title">社区养老服务平台</h1>
-        <p class="hero-subtitle">字体清晰 · 操作简便 · 贴心照护 · 家人安心</p>
       </div>
     </section>
 
@@ -142,6 +150,7 @@ async function handleSubmit() {
             autocapitalize="off"
             autocorrect="off"
             enterkeyhint="next"
+            @keydown.enter.prevent="focusPasswordInput"
           />
         </div>
 
@@ -150,6 +159,7 @@ async function handleSubmit() {
           <div class="password-input-wrap">
             <input
               id="mobile-password"
+              ref="passwordInputRef"
               v-model="form.password"
               name="password"
               :type="showPassword ? 'text' : 'password'"
@@ -185,13 +195,15 @@ async function handleSubmit() {
       <div class="login-help-row">
         <button type="button" class="help-link-btn touch-target" @click="handleContactCommunity">
           <van-icon name="service-o" size="18" aria-hidden="true" />
-          <span>忘记密码或需协助？联系社区</span>
+          <span>忘记密码？联系社区</span>
         </button>
       </div>
     </section>
 
     <van-dialog
       v-model:show="helpDialogOpen"
+      teleport="body"
+      close-on-popstate
       title="联系社区服务驿站"
       confirm-button-text="我知道了"
       confirm-button-color="#0f766e"
@@ -218,7 +230,7 @@ async function handleSubmit() {
           </li>
         </ul>
         <p v-else class="help-fallback">
-          暂未获取到社区值班电话，请前往所在社区居委会服务台或联系网格员协助重置密码。
+          暂未查到电话，请联系社区居委会或网格员
         </p>
       </div>
     </van-dialog>
@@ -227,16 +239,34 @@ async function handleSubmit() {
 
 <style scoped>
 .login-screen {
-  min-block-size: 100dvh;
-  padding: 1.5rem 1rem 2rem;
+  block-size: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
+  padding:
+    max(1.25rem, env(safe-area-inset-top, 0px))
+    max(1rem, env(safe-area-inset-right, 0px))
+    max(1.75rem, env(safe-area-inset-bottom, 0px))
+    max(1rem, env(safe-area-inset-left, 0px));
   display: flex;
   flex-direction: column;
-  justify-content: center;
   gap: 1.25rem;
+}
+
+.login-screen::before,
+.login-screen::after {
+  content: '';
+  flex: 1 0 0;
 }
 
 .help-dialog-body {
   padding: 0.75rem 1.25rem 1rem;
+  max-height: 48vh;
+  max-height: 48dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   text-align: left;
   font-size: var(--elder-scale-small);
   line-height: 1.6;
@@ -286,8 +316,12 @@ async function handleSubmit() {
 .help-tel-link {
   display: inline-flex;
   align-items: center;
-  gap: 0.2rem;
-  color: #0f766e;
+  gap: 0.25rem;
+  min-height: 40px;
+  padding: 0.2rem 0.55rem;
+  border-radius: 999px;
+  background: #ecfdf5;
+  color: #0f5f59;
   font-weight: 700;
   text-decoration: none;
 }
@@ -295,7 +329,7 @@ async function handleSubmit() {
 .hero-header {
   position: relative;
   overflow: hidden;
-  padding: 1.5rem 1.25rem;
+  padding: 1.25rem 1.25rem 1.35rem;
   border-radius: 16px;
   background: var(--elder-hero-gradient);
   color: #ffffff;
@@ -325,7 +359,8 @@ async function handleSubmit() {
   width: 40px;
   height: 40px;
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.18);
+  border: 1px solid rgba(255, 255, 255, 0.28);
   color: #ffffff;
   display: inline-flex;
   align-items: center;
@@ -333,26 +368,18 @@ async function handleSubmit() {
   flex-shrink: 0;
 }
 
-.hero-badge {
-  display: inline-block;
-  padding: 0.25rem 0.75rem;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.18);
-  font-size: var(--elder-scale-small);
-  font-weight: 600;
+.hero-wordmark {
+  font-size: var(--elder-scale-body);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #ffffff;
 }
 
 .hero-title {
-  margin: 0.85rem 0 0.4rem;
+  margin: 0.75rem 0 0;
   font-size: var(--elder-scale-hero);
   font-weight: 700;
   line-height: 1.3;
-}
-
-.hero-subtitle {
-  margin: 0;
-  font-size: var(--elder-scale-body);
-  color: rgba(255, 255, 255, 0.92);
 }
 
 .card-heading {

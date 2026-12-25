@@ -2,7 +2,6 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
-  showConfirmDialog,
   showFailToast,
   showImagePreview,
   showSuccessToast,
@@ -28,6 +27,8 @@ import {
   rejectDispatchApi,
   submitOrderExecutionApi,
 } from '@/api/order';
+import { openConfirmDialog } from '@/utils/dialog';
+import { compressCheckInPhoto } from '@/utils/imageCompress';
 
 const route = useRoute();
 const router = useRouter();
@@ -44,7 +45,27 @@ const departSubmitting = ref(false);
 const departGeoHint = ref('');
 const uploaderFiles = ref<UploaderFileListItem[]>([]);
 const checkInPhotoKey = ref('');
+const privateVisit = computed(() => ['BATH', 'ESCORT'].includes(detail.value?.categorySnapshot ?? ''));
+const arrived = ref(false);
+const requirements = computed<Record<string, string>>(() => {
+  const raw = detail.value?.serviceDetails;
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+});
+const requirementTaskList = computed(() =>
+  (requirements.value.tasks || '')
+    .split('、')
+    .map((item) => item.trim())
+    .filter(Boolean),
+);
+const completedTasks = ref<string[]>([]);
 const geoStatus = ref<'idle' | 'locating' | 'ok' | 'unavailable'>('idle');
+const geoErrorHint = ref('未获取定位，仍可拍照签到');
 const geoCoords = reactive<{ lng?: number; lat?: number }>({
   lng: undefined,
   lat: undefined,
@@ -66,7 +87,10 @@ const orderId = computed(() => {
   return Number.isFinite(num) && num > 0 ? num : 0;
 });
 
-const telHref = computed(() => sanitizeTel(detail.value?.contactPhone));
+const telHref = computed(() => {
+  const clean = sanitizeTel(detail.value?.contactPhone);
+  return clean ? `tel:${clean}` : '';
+});
 
 let photoFetchSeq = 0;
 let isUnmounted = false;
@@ -182,7 +206,8 @@ async function loadDetail() {
     if (isUnmounted || seq !== photoFetchSeq) return;
     detail.value = detailRes.data;
     execution.value = execRes.data;
-    await loadCheckInPhoto(execRes.data?.checkInPhotoUrl || execRes.data?.checkInPhotoKey, seq);
+    if(detailRes.data.orderStatus==='IN_SERVICE') await loadCheckInPhoto(execRes.data?.checkInPhotoUrl || execRes.data?.checkInPhotoKey, seq);
+    else revokePhotoBlob();
   } catch {
     // 统一由拦截器提示
   } finally {
@@ -193,7 +218,7 @@ async function loadDetail() {
 async function handleAccept() {
   if (!detail.value || acceptSubmitting.value) return;
   try {
-    await showConfirmDialog({
+    await openConfirmDialog({
       title: '确认接单',
       message: `确认接收订单「${detail.value.orderNo}」的上门服务任务吗？`,
       confirmButtonText: '确认接单',
@@ -222,11 +247,12 @@ function openRejectPopup() {
 function openSubmitPopup() {
   submitForm.serviceSummary = '';
   submitForm.abnormalNote = '';
+  completedTasks.value = [];
   submitPopupVisible.value = true;
 }
 
 function handlePhotoOversize() {
-  showFailToast('签到照片大小不能超过 5MB');
+  showFailToast('单张照片不能超过 25MB，请重新拍摄或选择较小图片');
 }
 
 async function confirmReject() {
@@ -252,8 +278,14 @@ async function confirmReject() {
 function requestCheckInLocation() {
   geoCoords.lng = undefined;
   geoCoords.lat = undefined;
+  if (typeof window !== 'undefined' && !window.isSecureContext) {
+    geoStatus.value = 'unavailable';
+    geoErrorHint.value = '当前网络环境不支持定位，仍可拍照签到';
+    return;
+  }
   if (!navigator.geolocation) {
     geoStatus.value = 'unavailable';
+    geoErrorHint.value = '当前浏览器不支持定位，仍可拍照签到';
     return;
   }
   geoStatus.value = 'locating';
@@ -263,10 +295,17 @@ function requestCheckInLocation() {
       geoCoords.lat = Number(pos.coords.latitude.toFixed(7));
       geoStatus.value = 'ok';
     },
-    () => {
+    (err) => {
       geoCoords.lng = undefined;
       geoCoords.lat = undefined;
       geoStatus.value = 'unavailable';
+      if (err.code === 1) {
+        geoErrorHint.value = '未授予定位权限（可在系统设置中开启），仍可拍照签到';
+      } else if (err.code === 3) {
+        geoErrorHint.value = '定位超时，可点重新定位或直接拍照签到';
+      } else {
+        geoErrorHint.value = '未获取定位，仍可拍照签到';
+      }
     },
     { enableHighAccuracy: true, timeout: 5000, maximumAge: 60000 },
   );
@@ -277,6 +316,7 @@ function openCheckInPopup() {
     showFailToast('请先点击「我已出发」后再上门签到');
     return;
   }
+  arrived.value = false;
   uploaderFiles.value = [];
   checkInPhotoKey.value = '';
   checkInPopupVisible.value = true;
@@ -287,10 +327,21 @@ async function handlePhotoAfterRead(items: UploaderFileListItem | UploaderFileLi
   const item = Array.isArray(items) ? items[0] : items;
   if (!item?.file) return;
   item.status = 'uploading';
-  item.message = '上传中...';
+  item.message = '压缩上传中...';
   checkInPhotoKey.value = '';
+
+  let preparedFile: File;
   try {
-    const res = await uploadPhotoApi(item.file);
+    preparedFile = await compressCheckInPhoto(item.file);
+  } catch (err) {
+    item.status = 'failed';
+    item.message = '格式不支持';
+    showFailToast(err instanceof Error ? err.message : '照片处理失败，请重新拍摄');
+    return;
+  }
+
+  try {
+    const res = await uploadPhotoApi(preparedFile);
     checkInPhotoKey.value = res.data.fileKey;
     item.status = 'done';
     item.message = '';
@@ -303,14 +354,14 @@ async function handlePhotoAfterRead(items: UploaderFileListItem | UploaderFileLi
 
 async function confirmCheckIn() {
   if (checkInSubmitting.value || !detail.value) return;
-  if (!checkInPhotoKey.value) {
+  if (!privateVisit.value && !checkInPhotoKey.value) {
     showFailToast('请上传签到照片');
     return;
   }
   checkInSubmitting.value = true;
   try {
     await checkInOrderApi(detail.value.id, {
-      checkInPhotoKey: checkInPhotoKey.value,
+      checkInPhotoKey: checkInPhotoKey.value, arrivalConfirmed: arrived.value,
       lng: geoCoords.lng,
       lat: geoCoords.lat,
     });
@@ -334,7 +385,7 @@ async function confirmSubmitExecution() {
   submitSubmitting.value = true;
   try {
     const res = await submitOrderExecutionApi(detail.value.id, {
-      serviceSummary: summary,
+      serviceSummary: summary, completedTasks:completedTasks.value,
       abnormalNote: submitForm.abnormalNote.trim() || undefined,
     });
     const mins = res.data.serviceMinutes ?? 0;
@@ -375,6 +426,7 @@ onBeforeUnmount(() => {
 
         <!-- 老人与上门地址（支持点击拨号） -->
         <section class="elder-card info-card">
+          <p v-if="requirements.tasks">服务需求 · {{Object.values(requirements).filter(Boolean).join(' · ')}}</p>
           <h2 class="elder-section-heading card-heading">老人信息与上门地址</h2>
           <div class="kv-row">
             <span class="kv-key">服务老人</span>
@@ -424,7 +476,7 @@ onBeforeUnmount(() => {
 
           <van-empty
             v-if="!execution && !detail.departTime"
-            description="尚未出发或签到，出发与签到后将自动记录服务时间线"
+            description="暂无服务进度"
           >
             <template #image>
               <svg viewBox="0 0 120 100" width="96" height="80" fill="none" aria-hidden="true">
@@ -455,6 +507,7 @@ onBeforeUnmount(() => {
               <van-step v-if="execution">
                 <div class="step-title">上门签到（已到达）</div>
                 <div class="step-time">{{ formatDateTime(execution.checkInTime) }}</div>
+                <div v-if="execution.arrivalConfirmed" class="step-time">已确认到场 · 免拍照</div>
                 <div class="step-desc">执行人员：{{ execution.staffName }}</div>
                 <div
                   v-if="detail.travelMinutes !== null && detail.travelMinutes !== undefined"
@@ -602,28 +655,31 @@ onBeforeUnmount(() => {
       </div>
     </van-skeleton>
 
-    <van-popup v-model:show="checkInPopupVisible" position="bottom" round closeable>
+    <van-popup v-model:show="checkInPopupVisible" position="bottom" round closeable teleport="body" close-on-popstate>
       <div class="sheet-wrap">
         <h3 class="sheet-title">上门签到凭证</h3>
-        <div class="proof-block">
-          <span class="proof-label">现场签到照片（必填）</span>
+        <label v-if="privateVisit" class="check-row touch-target">
+          <input v-model="arrived" type="checkbox" />
+          <span>我已到达约定地点，本次服务免拍照</span>
+        </label>
+        <div v-else class="proof-block">
+          <span class="proof-label">现场照片（支持直接拍照或相册选取，自动压缩上传）</span>
           <van-uploader
             v-model="uploaderFiles"
             :max-count="1"
-            :max-size="5 * 1024 * 1024"
-            capture="environment"
-            accept="image/jpeg,image/png,image/webp"
+            :max-size="25 * 1024 * 1024"
+            accept="image/*"
             :after-read="handlePhotoAfterRead"
             @oversize="handlePhotoOversize"
             @delete="checkInPhotoKey = ''"
           />
         </div>
         <div class="geo-status-bar">
-          <span v-if="geoStatus === 'locating'" class="geo-text">正在获取当前定位（5 秒超时自动跳过）...</span>
+          <span v-if="geoStatus === 'locating'" class="geo-text">正在定位…</span>
           <span v-else-if="geoStatus === 'ok'" class="geo-text ok">
             已获取定位：{{ geoCoords.lng }}, {{ geoCoords.lat }}
           </span>
-          <span v-else class="geo-text warn">未获取定位（仍可直接拍照完成签到）</span>
+          <span v-else class="geo-text warn">{{ geoErrorHint }}</span>
           <van-button plain size="small" round @click="requestCheckInLocation">重新定位</van-button>
         </div>
         <div class="sheet-actions">
@@ -633,7 +689,7 @@ onBeforeUnmount(() => {
             block
             round
             :loading="checkInSubmitting"
-            :disabled="!checkInPhotoKey"
+            :disabled="privateVisit ? !arrived : !checkInPhotoKey"
             @click="confirmCheckIn"
           >
             确认上门签到
@@ -642,7 +698,7 @@ onBeforeUnmount(() => {
       </div>
     </van-popup>
 
-    <van-popup v-model:show="rejectPopupVisible" position="bottom" round closeable>
+    <van-popup v-model:show="rejectPopupVisible" position="bottom" round closeable teleport="body" close-on-popstate>
       <div class="sheet-wrap">
         <h3 class="sheet-title">填写拒单原因</h3>
         <textarea
@@ -661,9 +717,20 @@ onBeforeUnmount(() => {
       </div>
     </van-popup>
 
-    <van-popup v-model:show="submitPopupVisible" position="bottom" round closeable>
+    <van-popup v-model:show="submitPopupVisible" position="bottom" round closeable teleport="body" close-on-popstate>
       <div class="sheet-wrap">
         <h3 class="sheet-title">提交服务完工总结</h3>
+        <div v-if="requirementTaskList.length" class="check-task-list">
+          <label
+            v-for="task in requirementTaskList"
+            :key="task"
+            class="check-row touch-target"
+            :class="{ 'is-checked': completedTasks.includes(task) }"
+          >
+            <input v-model="completedTasks" type="checkbox" :value="task" />
+            <span>{{ task }}</span>
+          </label>
+        </div>
         <textarea
           v-model="submitForm.serviceSummary"
           rows="4"
@@ -932,5 +999,38 @@ onBeforeUnmount(() => {
   color: var(--elder-brand-text);
   font-size: var(--elder-scale-small);
   font-weight: 600;
+}
+
+.check-task-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.check-row {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.65rem 0.8rem;
+  border-radius: 10px;
+  border: 1.5px solid var(--elder-border);
+  background: #ffffff;
+  font-size: var(--elder-scale-body);
+  color: var(--elder-text-primary);
+  cursor: pointer;
+}
+
+.check-row.is-checked {
+  border-color: var(--elder-brand);
+  background: var(--elder-brand-soft);
+  color: var(--elder-brand-text);
+  font-weight: 600;
+}
+
+.check-row input[type='checkbox'] {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  margin: 0;
 }
 </style>

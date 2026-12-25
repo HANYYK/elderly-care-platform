@@ -142,10 +142,7 @@ onMounted(fetchSchedules);
   <div class="staff-schedule-page">
     <section class="elder-card range-card">
       <div class="range-head">
-        <div>
-          <h2 class="range-title">我的排班</h2>
-          <p class="range-sub">仅展示本人值班时段与可接单名额（只读）</p>
-        </div>
+        <h2 class="range-title">我的排班</h2>
         <van-button plain size="small" round :loading="loading" @click="fetchSchedules">
           刷新
         </van-button>
@@ -334,6 +331,7 @@ onMounted(fetchSchedules);
   font-size: var(--elder-scale-title);
   font-weight: 700;
   color: var(--elder-text-primary);
+  font-variant-numeric: tabular-nums;
 }
 
 .day-weekday {
@@ -384,6 +382,7 @@ onMounted(fetchSchedules);
   font-size: var(--elder-scale-small);
   font-weight: 600;
   color: var(--elder-text-secondary);
+  font-variant-numeric: tabular-nums;
 }
 
 .shift-bottom {
@@ -398,6 +397,7 @@ onMounted(fetchSchedules);
 .shift-quota {
   font-weight: 600;
   color: var(--elder-brand-text);
+  font-variant-numeric: tabular-nums;
 }
 
 .shift-community {

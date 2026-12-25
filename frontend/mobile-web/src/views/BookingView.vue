@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import { forms, submissionId } from '@/serviceForms';
 import { showFailToast, showSuccessToast } from 'vant';
 import {
   FamilyRelationTypeLabelMap,
@@ -13,7 +14,10 @@ import {
 import { listMyFamilyBindingsApi } from '@/api/familyBinding';
 import { createOrderApi, listBookableEldersApi } from '@/api/order';
 import { listServiceItemsApi } from '@/api/service';
+import { dismissKeyboard } from '@/composables/useMobileViewport';
 import { useMobileAuthStore } from '@/stores/auth';
+import { openConfirmDialog } from '@/utils/dialog';
+import { safeGetItem, safeSetItem } from '@/utils/storage';
 
 const route = useRoute();
 const router = useRouter();
@@ -57,6 +61,9 @@ const services = ref<ServiceItemVO[]>([]);
 const servicePickerOpen = ref(false);
 const elderPickerOpen = ref(false);
 const calendarOpen = ref(false);
+const timePickerOpen = ref(false);
+const activeTimeFieldKey = ref('');
+const timePickerValue = ref<string[]>(['09', '00']);
 
 const isFamilyPort = computed(() => authStore.isFamilyPort);
 const lastElderStorageKey = computed(
@@ -107,6 +114,35 @@ const isCustomDate = computed(
     form.appointmentDate !== dayAfterStr,
 );
 
+const defaultCalendarDate = computed(() => {
+  const [y, m, d] = form.appointmentDate.split('-').map(Number);
+  if (y && m && d) {
+    return new Date(y, m - 1, d);
+  }
+  return new Date();
+});
+
+async function openTimePicker(fieldKey: string) {
+  await dismissKeyboard();
+  activeTimeFieldKey.value = fieldKey;
+  const current = extra.value[fieldKey] || '';
+  const match = current.match(/^(\d{2}):(\d{2})$/);
+  timePickerValue.value = match ? [match[1], match[2]] : ['09', '00'];
+  timePickerOpen.value = true;
+}
+
+function onTimePickerConfirm(payload: { selectedValues: string[] }) {
+  const [hour = '09', minute = '00'] = payload.selectedValues;
+  if (activeTimeFieldKey.value) {
+    extra.value[activeTimeFieldKey.value] = `${hour}:${minute}`;
+  }
+  timePickerOpen.value = false;
+}
+
+function clearTimeField(fieldKey: string) {
+  extra.value[fieldKey] = '';
+}
+
 function onCalendarConfirm(value: Date | Date[]) {
   const picked = Array.isArray(value) ? value[0] : value;
   if (picked) {
@@ -136,7 +172,7 @@ async function selectElder(elder: ElderProfileVO) {
   form.serviceAddress = elder.address || form.serviceAddress;
   form.contactPhone = authStore.user?.phone || elder.phone || form.contactPhone;
   if (isFamilyPort.value) {
-    localStorage.setItem(lastElderStorageKey.value, String(elder.id));
+    safeSetItem(lastElderStorageKey.value, String(elder.id));
   }
   await loadServicesForElder(elder.id);
 }
@@ -161,7 +197,7 @@ function pickInitialElder(): ElderProfileVO | null {
     const matched = elders.value.find((e) => e.id === queryElderId);
     if (matched) return matched;
   }
-  const savedId = Number(localStorage.getItem(lastElderStorageKey.value));
+  const savedId = Number(safeGetItem(lastElderStorageKey.value));
   if (savedId) {
     const matched = elders.value.find((e) => e.id === savedId);
     if (matched) return matched;
@@ -217,8 +253,51 @@ watch(
   },
 );
 
+const nextId = submissionId();
+const extra = ref<Record<string,string>>({});
+const tasks = ref<string[]>([]);
+const spec = computed(() => forms[selectedService.value?.category ?? '']);
+watch([() => form.elderId, () => form.serviceItemId], () => {
+  extra.value = {};
+  tasks.value = [];
+  if (selectedService.value?.category === 'MEAL') {
+    extra.value.period = '午餐';
+    tasks.value = [...forms.MEAL.tasks];
+    form.appointmentSlot = 'MORNING';
+  }
+});
+function parseLocalDateTime(dateStr: string, hm: string): number {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const [h, min] = hm.split(':').map(Number);
+  if (!y || !m || !d || Number.isNaN(h) || Number.isNaN(min)) return Number.NaN;
+  return new Date(y, m - 1, d, h, min, 0, 0).getTime();
+}
+
+function unavailable(slot: ShiftSlot) {
+  if (selectedService.value?.category === 'MEAL' && slot !== 'MORNING') return true;
+  const end = { MORNING: '12:00', AFTERNOON: '17:30', EVENING: '21:00' }[slot];
+  const duration = selectedService.value?.durationMinutes ?? 1;
+  const endTime = parseLocalDateTime(form.appointmentDate, end);
+  return (
+    duration > (slot === 'EVENING' ? 180 : 240) ||
+    !Number.isFinite(endTime) ||
+    endTime - Date.now() < duration * 60000
+  );
+}
+
+function ensureAvailableSlot() {
+  if (!unavailable(form.appointmentSlot)) return;
+  const firstAvailable = SLOT_OPTIONS.find((s) => !unavailable(s.code));
+  if (firstAvailable) {
+    form.appointmentSlot = firstAvailable.code;
+  }
+}
+
+watch([() => form.appointmentDate, () => form.serviceItemId], ensureAvailableSlot);
+
 async function handleSubmit() {
   if (submitting.value) return;
+  await dismissKeyboard();
   if (!form.elderId) {
     showFailToast('请先选择服务对象');
     return;
@@ -242,7 +321,14 @@ async function handleSubmit() {
 
   submitting.value = true;
   try {
-    const res = await createOrderApi({
+    if (unavailable(form.appointmentSlot)) return showFailToast('该时段不可用，请改选日期或时段');
+    if (spec.value) {
+      const missing = spec.value.fields.find(([key, label]) => !label.includes('选填') && !extra.value[key]?.trim());
+      if (missing) return showFailToast('请填写' + missing[1]);
+      if (!tasks.value.length) return showFailToast('请至少选择一项服务事项');
+    }
+    const payload = {
+      serviceDetails: spec.value ? { ...extra.value, tasks: tasks.value.join('、') } : undefined,
       elderId: form.elderId,
       serviceItemId: form.serviceItemId,
       appointmentDate: form.appointmentDate,
@@ -250,11 +336,26 @@ async function handleSubmit() {
       serviceAddress: form.serviceAddress.trim(),
       contactPhone: form.contactPhone.trim(),
       remark: form.remark.trim() || undefined,
+    };
+    const requestId = nextId(payload);
+    const res = await createOrderApi({ ...payload, requestId }, { silentError: true }).catch(async (err) => {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!msg.includes('该时段已有其他服务')) {
+        showFailToast(msg || '预约提交失败，请稍后重试');
+        throw err;
+      }
+      await openConfirmDialog({
+        title: '预约时段重叠',
+        message: '这位老人同一时段还有其他服务，确定继续预约吗？',
+        confirmButtonText: '继续预约',
+        cancelButtonText: '返回修改',
+      });
+      return createOrderApi({ ...payload, requestId, confirmSlotConflict: true });
     });
     showSuccessToast('预约提交成功');
     router.replace(`/orders/${res.data}`);
   } catch {
-    // 统一由拦截器提示
+    // 取消确认或已提示错误
   } finally {
     submitting.value = false;
   }
@@ -264,7 +365,7 @@ onMounted(initBookingData);
 </script>
 
 <template>
-  <div class="booking-page" :class="{ 'is-family-booking': isFamilyPort }">
+  <div class="booking-page">
     <van-skeleton title :row="6" :loading="loading">
       <div v-if="elders.length === 0" class="elder-card empty-box">
         <template v-if="isFamilyPort">
@@ -326,6 +427,70 @@ onMounted(initBookingData);
           <div v-else class="empty-desc">暂无可用服务项目</div>
         </section>
 
+        <section v-if="spec" class="elder-card specialist">
+          <h2 class="step-title">服务需求</h2>
+          <div v-for="[key, label, options] in spec.fields" :key="key" class="spec-field">
+            <span class="spec-label">{{ label }}</span>
+            <div v-if="options" class="spec-option-grid" role="radiogroup" :aria-label="label">
+              <button
+                v-for="opt in options"
+                :key="opt"
+                type="button"
+                role="radio"
+                :aria-checked="extra[key] === opt"
+                class="spec-option-btn touch-target"
+                :class="{ 'is-active': extra[key] === opt }"
+                @click="extra[key] = opt"
+              >
+                {{ opt }}
+              </button>
+            </div>
+            <div v-else-if="key === 'time'" class="spec-time-row">
+              <button
+                type="button"
+                class="spec-time-trigger touch-target"
+                :class="{ 'has-value': Boolean(extra[key]) }"
+                @click="openTimePicker(key)"
+              >
+                <span>{{ extra[key] || '点击选择预计就诊时间（如 09:00）' }}</span>
+                <van-icon name="clock-o" size="20" aria-hidden="true" />
+              </button>
+              <button
+                v-if="extra[key]"
+                type="button"
+                class="spec-time-clear touch-target"
+                aria-label="清除时间"
+                @click="clearTimeField(key)"
+              >
+                清除
+              </button>
+            </div>
+            <input
+              v-else
+              v-model.trim="extra[key]"
+              type="text"
+              maxlength="200"
+              :inputmode="key === 'contact' ? 'tel' : 'text'"
+              :placeholder="`请输入${label}`"
+              class="elder-input"
+            />
+          </div>
+          <template v-if="selectedService?.category !== 'MEAL'">
+            <strong class="spec-label">服务事项（可多选）</strong>
+            <div class="spec-task-grid">
+              <label
+                v-for="task in spec.tasks"
+                :key="task"
+                class="spec-task-item touch-target"
+                :class="{ 'is-checked': tasks.includes(task) }"
+              >
+                <input v-model="tasks" type="checkbox" :value="task" />
+                <span>{{ task }}</span>
+              </label>
+            </div>
+          </template>
+          <p v-else class="spec-meal-tip">午餐配送 11:00–12:00，每次预约一份。</p>
+        </section>
         <!-- 2. 预约日期与时段 -->
         <section class="elder-card step-card">
           <div class="step-head">
@@ -379,7 +544,7 @@ onMounted(initBookingData);
               v-for="slot in SLOT_OPTIONS"
               :key="slot.code"
               type="button"
-              class="slot-btn touch-target"
+              class="slot-btn touch-target" :disabled="unavailable(slot.code)"
               :class="{ 'is-active': form.appointmentSlot === slot.code }"
               @click="form.appointmentSlot = slot.code"
             >
@@ -388,7 +553,7 @@ onMounted(initBookingData);
             </button>
           </div>
           <p class="slot-schedule-tip">
-            温馨提示：若所选时段暂未开放排班，您仍可直接提交，社区审核后将统筹安排服务人员。
+            所选时段若暂未开放排班，可先提交预约，由社区安排人员。
           </p>
         </section>
 
@@ -430,36 +595,51 @@ onMounted(initBookingData);
           />
         </section>
 
-        <div class="sticky-booking-bar">
-          <div class="bar-price-col">
-            <span class="bar-price-label">参考金额</span>
-            <span class="bar-price-value">
-              {{ selectedService ? `¥${Number(selectedService.price).toFixed(2)}` : '¥0.00' }}
-            </span>
+        <Teleport defer to="#mobile-actions">
+          <div class="sticky-booking-bar">
+            <div class="bar-price-col">
+              <span class="bar-price-label">参考金额</span>
+              <span class="bar-price-value">
+                {{ selectedService ? `¥${Number(selectedService.price).toFixed(2)}` : '¥0.00' }}
+              </span>
+            </div>
+            <van-button
+              type="primary"
+              size="large"
+              round
+              class="bar-submit-btn"
+              :loading="submitting"
+              @click="handleSubmit"
+            >
+              {{ isFamilyPort ? '为家人预约' : '立即预约' }}
+            </van-button>
           </div>
-          <van-button
-            type="primary"
-            size="large"
-            round
-            class="bar-submit-btn"
-            :loading="submitting"
-            @click="handleSubmit"
-          >
-            {{ isFamilyPort && selectedElder ? `为 ${selectedElder.name} 提交预约` : '确认提交预约' }}
-          </van-button>
-        </div>
+        </Teleport>
       </template>
     </van-skeleton>
 
     <van-calendar
       v-model:show="calendarOpen"
+      teleport="body"
+      close-on-popstate
       :min-date="minCalendarDate"
-      color="#0f766e"
+      :default-date="defaultCalendarDate"
+      :color="isFamilyPort ? '#1d4ed8' : '#0f766e'"
       confirm-text="确定日期"
       @confirm="onCalendarConfirm"
     />
 
-    <van-popup v-model:show="elderPickerOpen" position="bottom" round closeable>
+    <van-popup v-model:show="timePickerOpen" position="bottom" round teleport="body" close-on-popstate>
+      <van-time-picker
+        v-model="timePickerValue"
+        title="选择预计就诊时间"
+        :columns-type="['hour', 'minute']"
+        @confirm="onTimePickerConfirm"
+        @cancel="timePickerOpen = false"
+      />
+    </van-popup>
+
+    <van-popup v-model:show="elderPickerOpen" position="bottom" round closeable teleport="body" close-on-popstate>
       <div class="picker-sheet">
         <h3 class="sheet-title">选择要预约的家人</h3>
         <div class="picker-list">
@@ -486,7 +666,7 @@ onMounted(initBookingData);
       </div>
     </van-popup>
 
-    <van-popup v-model:show="servicePickerOpen" position="bottom" round closeable>
+    <van-popup v-model:show="servicePickerOpen" position="bottom" round closeable teleport="body" close-on-popstate>
       <div class="picker-sheet">
         <h3 class="sheet-title">选择社区养老服务项目</h3>
         <div class="picker-list">
@@ -513,15 +693,137 @@ onMounted(initBookingData);
 </template>
 
 <style scoped>
+.specialist {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.spec-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.spec-label {
+  font-size: var(--elder-scale-body);
+  font-weight: 600;
+  color: var(--elder-text-secondary);
+}
+
+.spec-option-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.spec-option-btn {
+  flex: 1 1 auto;
+  min-inline-size: 5.5rem;
+  padding: 0.5rem 0.9rem;
+  border-radius: 10px;
+  border: 1.5px solid var(--elder-border);
+  background: #ffffff;
+  color: var(--elder-text-primary);
+  font-size: var(--elder-scale-body);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.spec-option-btn.is-active {
+  border-color: var(--elder-brand);
+  background: var(--elder-brand-soft);
+  color: var(--elder-brand-text);
+}
+
+.spec-time-row {
+  display: flex;
+  align-items: stretch;
+  gap: 0.5rem;
+}
+
+.spec-time-trigger {
+  flex: 1;
+  min-width: 0;
+  padding: 0.65rem 0.85rem;
+  border-radius: 10px;
+  border: 1.5px solid var(--elder-border);
+  background: #ffffff;
+  color: var(--elder-text-muted);
+  font-size: var(--elder-scale-body);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.spec-time-trigger.has-value {
+  color: var(--elder-text-primary);
+  font-weight: 600;
+  border-color: var(--elder-brand);
+}
+
+.spec-time-clear {
+  flex-shrink: 0;
+  padding: 0 0.75rem;
+  border-radius: 10px;
+  border: 1.5px solid var(--elder-border);
+  background: #f8fafc;
+  color: var(--elder-text-secondary);
+  font-size: var(--elder-scale-small);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.spec-task-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.55rem;
+}
+
+.spec-task-item {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.6rem 0.75rem;
+  border-radius: 10px;
+  border: 1.5px solid var(--elder-border);
+  background: #ffffff;
+  font-size: var(--elder-scale-body);
+  color: var(--elder-text-primary);
+  cursor: pointer;
+}
+
+.spec-task-item.is-checked {
+  border-color: var(--elder-brand);
+  background: var(--elder-brand-soft);
+  color: var(--elder-brand-text);
+  font-weight: 600;
+}
+
+.spec-task-item input[type='checkbox'] {
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  margin: 0;
+}
+
+.spec-meal-tip {
+  margin: 0;
+  font-size: var(--elder-scale-small);
+  color: var(--elder-text-secondary);
+}
+
+.slot-btn:disabled {
+  opacity: 0.48;
+  text-decoration: line-through;
+}
 .booking-page {
   display: flex;
   flex-direction: column;
   gap: 0.9rem;
-  padding-bottom: calc(7rem + env(safe-area-inset-bottom, 0px));
-}
-
-.booking-page.is-family-booking {
-  padding-bottom: calc(var(--van-tabbar-height) + 6.5rem + env(safe-area-inset-bottom, 0px));
 }
 
 .family-elder-bar {
@@ -805,15 +1107,10 @@ onMounted(initBookingData);
 }
 
 .sticky-booking-bar {
-  position: fixed;
-  left: 50%;
-  bottom: 0;
-  transform: translateX(-50%);
-  width: min(100%, 480px);
-  z-index: 30;
-  padding: 0.75rem 1rem calc(0.75rem + env(safe-area-inset-bottom, 0px));
+  padding: 0.75rem 1rem;
   background: rgba(255, 255, 255, 0.96);
   backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   border-top: 1px solid #e2e8f0;
   box-shadow: 0 -4px 16px rgba(15, 23, 42, 0.08);
   display: flex;
@@ -868,8 +1165,11 @@ onMounted(initBookingData);
 
 .picker-sheet {
   padding: 1.25rem 1rem 1.5rem;
+  max-block-size: 75vh;
   max-block-size: 75dvh;
+  max-block-size: calc(var(--app-height, 100dvh) * 0.75);
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 .sheet-title {

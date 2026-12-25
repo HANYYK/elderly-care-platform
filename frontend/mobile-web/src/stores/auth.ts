@@ -4,7 +4,7 @@ import { RoleCode, type LoginRequest, type UserProfile } from '@shared/index';
 import { getMeApi, loginApi, logoutApi } from '@/api/auth';
 import { clearMobileToken, getMobileToken, setMobileToken } from '@/api/http';
 
-export type MobilePort = 'elder' | 'family';
+export type MobilePort = 'elder' | 'family' | 'worker';
 
 export const useMobileAuthStore = defineStore('mobileAuth', () => {
   const token = ref<string>(getMobileToken());
@@ -30,18 +30,20 @@ export const useMobileAuthStore = defineStore('mobileAuth', () => {
   const isFamilyPort = computed(
     () => !isPortalManager.value && !isWorker.value && hasRole(RoleCode.FAMILY),
   );
-  const port = computed<MobilePort>(() => (isFamilyPort.value ? 'family' : 'elder'));
-  /** 顶栏吸顶偏移：老年端 72px，家属端 64px，按角色自动分档 */
-  const topbarOffset = computed(() => (isFamilyPort.value ? 64 : 72));
+  const port = computed<MobilePort>(() => (isWorker.value ? 'worker' : isFamilyPort.value ? 'family' : 'elder'));
   const isElderOrFamily = computed(
     () => !isPortalManager.value && (hasRole(RoleCode.ELDER) || hasRole(RoleCode.FAMILY)),
   );
-  const defaultRoutePath = computed(() => (isWorker.value ? '/staff/tasks' : '/home'));
+  const defaultRoutePath = computed(() => (isWorker.value ? '/staff/workbench' : '/home'));
 
-  /** 将端口标记同步到 html 根节点，使 teleport 到 body 的 Vant 弹窗/Toast 同步切换样式 */
+  /** 将端口标记同步到 html 根节点，使 teleport 到 body 的 Vant 弹窗/Toast 与系统栏色彩同步生效 */
   function syncDocumentPort(): void {
     if (typeof document !== 'undefined') {
       document.documentElement.dataset.port = port.value;
+      const metaTheme = document.querySelector('meta[name="theme-color"]');
+      if (metaTheme) {
+        metaTheme.setAttribute('content', '#ffffff');
+      }
     }
   }
 
@@ -97,7 +99,6 @@ export const useMobileAuthStore = defineStore('mobileAuth', () => {
     isWorker,
     isFamilyPort,
     port,
-    topbarOffset,
     isElderOrFamily,
     defaultRoutePath,
     hasRole,
