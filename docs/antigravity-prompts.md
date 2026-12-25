@@ -1,4 +1,4 @@
-# Antigravity 任务提示词包（颐邻云 · 第 2–4 阶段业务闭环）
+# Antigravity 任务提示词包（安颐云 · 第 2–4 阶段业务闭环）
 
 > 用法：一次只发一个任务。任务 0 必须**每个任务都带上**（或存为项目级规则文件）。
 > 每个 `text` 代码块都是完整可粘贴内容，复制整块。
@@ -46,7 +46,7 @@ A 段已完成，剩下的是任务 9–16。
 ```text
 【项目固定约束 —— 违反任意一条都算失败，不要自行发挥】
 
-项目：颐邻云，社区养老服务管理系统。根目录 d:\project\graduate
+项目：安颐云，社区养老服务管理系统。根目录 d:\project\graduate
 后端：backend/elderly-care-server，Spring Boot 3.3.5 + Java 17 + MyBatis-Plus 3.5.9 + Spring Security + JJWT 0.12.6 + MySQL 8
 前端：frontend/admin-web（Vue3 + TS + Element Plus + ECharts）、frontend/mobile-web（Vue3 + TS + Vant4）、frontend/shared（共享类型）
 包名：com.yilin.elderlycare，模块目录结构：module/{模块名}/{controller,dto,entity,mapper,service}
@@ -392,7 +392,7 @@ dispatched_at, responded_at, reject_reason
 - 服务质量 10 分：avg_rating / 5.0 * 10，保留两位小数
 - 负荷均衡 5 分：按该人员当日在岗订单数升序给 5/3/1 分（最少者 5）
 - 最终 recommend_score 保留两位小数，按分数降序取前 3
-- matchReasons 举例：["技能匹配：助浴服务需 BATH 资质", "同社区：颐邻·阳光社区", "排班空闲：上午时段尚余 1 单", "服务评分：4.80"]
+- matchReasons 举例：["技能匹配：助浴服务需 BATH 资质", "同社区：阳光社区", "排班空闲：上午时段尚余 1 单", "服务评分：4.80"]
 - 在 ServiceStaffMapper 或新 mapper 中用 LambdaQueryWrapper 分步查询，不要写 XML；候选人数量控制在 200 以内
 
 前端：

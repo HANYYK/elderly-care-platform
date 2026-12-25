@@ -1,11 +1,11 @@
-# 颐邻云 —— 测试与验收方案
+# 安颐云 —— 测试与验收方案
 
 ## 1. 自动化测试策略与全量集成测试覆盖
 
 ### 1.1 后端自动化集成测试（JUnit 5 + MockMvc 直连 MySQL 8）
 所有业务集成测试均通过 `@SpringBootTest` + `@AutoConfigureMockMvc` **直连本地真实 MySQL 8（`elderly_care_db`）** 执行，使用 `@Transactional` 在每个测试用例结束后自动回滚，不使用 H2 内存库或对 Mapper 做 Mock 替身。
 
-当前仓库共包含 **31 个活跃集成测试类（105 条用例）** 与 **2 个 `@Disabled` 离线实验/压测类**（共 33 个测试文件；常规 `mvn test` 执行 31 个活跃类 105 条用例，跳过 1 条离线仿真，`Tests run: 106, Failures: 0, Errors: 0, Skipped: 1`）：
+当前仓库共包含 **32 个活跃测试类（114 条活跃用例）** 与 **2 个 `@Disabled` 离线实验/压测类**（共 34 个测试文件；通过 `python tools/dev/isolated_tests.py` 或常规 `mvn test` 执行 32 个活跃类 114 条用例，跳过 1 条离线仿真，实测 **`Tests run: 115, Failures: 0, Errors: 0, Skipped: 1`**，JaCoCo 分析 88 个生产类）：
 
 | 序号 | 测试类 | 用例数 | 覆盖模块与核心验证点 |
 | --- | --- | ---: | --- |
@@ -16,19 +16,19 @@
 | 5 | `ServiceItemIntegrationTest` | 4 | 服务项目目录/分类/分页查询、新增/修改/上下架、技能列表与删除保护 |
 | 6 | `StaffIntegrationTest` | 3 | 服务人员档案 CRUD、状态切换、技能字典 CRUD 与人员技能覆盖绑定 |
 | 7 | `StaffScheduleIntegrationTest` | 3 | 排班查询、单条与批量排班生成、重复冲突 409 与已占单删除保护 |
-| 8 | `OrderIntegrationTest` | 3 | 老人/家属服务预约下单、社区审核通过/驳回、待派单取消与非法状态流转 409 |
+| 8 | `OrderIntegrationTest` | 5 | 老人/家属服务预约下单（含重复预约防呆与班次剩余时间校验）、社区审核通过/驳回、待派单取消与非法状态流转 409 |
 | 9 | `DispatchIntegrationTest` | 3 | 推荐候选人员打分排序、人工派单占排班（乐观锁）、服务人员接单/拒单释放名额与改派 |
 | 10 | `ExecutionIntegrationTest` | 1 | 外勤上门签到（`ACCEPTED`→`IN_SERVICE`）、完工提交（→`PENDING_CONFIRM`）与执行记录查询 |
 | 11 | `ServiceOrderFullLoopTest` | 2 | 预约→审核→派单→接单→签到→提交→用户确认→评价→重算服务人员 `avg_rating` 全闭环 |
 | 12 | `DashboardBusinessIntegrationTest` | 4 | 业务运营看板 KPI、30 日趋势、服务分布、人员负荷、满意度分布与 ADMIN/DISPATCHER 社区隔离 |
-| 13 | `EmergencyIntegrationTest` | 3 | 紧急上报→批量写社区 STAFF 通知→高危优先排序→受理→结案/误报、未填结果 400、跨社区 403、无 DELETE 接口返回 405 |
+| 13 | `EmergencyIntegrationTest` | 4 | 紧急上报（含幂等去重回查）→批量写社区/区域通知→高危优先排序→受理→结案/误报、未填结果 400、跨社区 403、无 DELETE 接口返回 405 |
 | 14 | `NotificationIntegrationTest` | 2 | 站内通知未读计数、联动紧急上报未读递增、单条幂等已读、一键全部已读与越权 403 |
 | 15 | `OperationLogIntegrationTest` | 3 | 操作审计日志只读分页查询、多条件组合筛选（模块/操作人/动作/日期/结果）、非 ADMIN 403 拦截与写方法 405 |
 | 16 | `PasswordChangeIntegrationTest` | 3 | 本人修改密码参数/强度/初始口令校验、修改后旧 JWT 立即吊销、仅更新 `realName`/`phone` 忽略越权字段及 `lastLoginTime` 回显 |
 | 17 | `ConcurrencyDispatchIntegrationTest` | 1 | 10 线程并发派单抢占 `max_orders = 1` 排班（无 `@Transactional`），验证 1 笔 200 / 9 笔 409 零超卖及手动清理基线 |
 | 18 | `ExportIntegrationTest` | 4 | 老人档案与订单流式 CSV 导出、UTF-8 BOM、RFC-4180 转义还原、社区隔离与空绑定家属防错、手机号后四位脱敏与无证件号 |
 | 19 | `StaffMobileIntegrationTest` | 3 | 服务人员移动端 `assignedToMe=true` 服务端过滤（排除拒单/他人订单）、跨社区 `staff02`/非本人 `worker02`/`elder01` 调 `accept` 403、未绑定 `STAFF` 安全返回空集 |
-| 20 | `FileUploadSecurityTest` | 2 | 真 `.jpg` 上传返回 UUID `fileKey`、伪造 `.jpg`/`.svg`/超 5MB 400、`../../evil.jpg` 路径穿越拦截、`sys_file_upload` 持久化归属、未登录 401、`elder02`/跨社区 `staff02` 403、无图签到 400 与经纬度越界 400 |
+| 20 | `FileUploadSecurityTest` | 3 | 真 `.jpg` 上传返回 UUID `fileKey`、伪造 `.jpg`/`.svg`/超 5MB 400、`../../evil.jpg` 路径穿越拦截、`sys_file_upload` 持久化归属、未登录 401、`elder02`/跨社区 `staff02` 403、无图签到/经纬度越界 400，以及上传限流 Map 过期空闲条目清理验证 |
 | 21 | `ScheduledTaskIntegrationTest` | 3 | 审核超时 25h 同日幂等提醒不改状态、派单超时 3h 条件回退 + 排班原子释放 + 重跑幂等 + 已接单跳过、过期空闲排班按社区关闭 |
 | 22 | `AreaAdminScopeIntegrationTest` | 4 | 区域管理员绑定社区（1、2）严格隔离未绑定社区 3 的业务/用户/看板；空绑定返回空列表与零值不报 500；调度员传入其他社区参数被忽略；新建社区自动绑定且重名 409 |
 | 23 | `OrderDepartureIntegrationTest` | 3 | 出发接口状态与归属校验（未接单 409、非指派人员 403、越界经纬度 400）、出发幂等与路程耗时计算、通知仅分发老人与已审批家属（去重）、无定位空请求体仍可留痕 |
@@ -40,12 +40,14 @@
 | 29 | `AccountProfileBindingIntegrationTest` | 2 | 任务 42：调度员建 `ELDER`/`WORKER` 账号并绑定档案→下单/紧急求助/接单签到全闭环、`clearUserId` 显式解绑与局部更新保底 |
 | 30 | `FullLifecycleNotificationIntegrationTest` | 2 | 任务 43：订单全节点（预约/审核/派单/拒单/接单/出发/签到/完工/确认/评价）与应急上报/受理/结案全中文通知校验（无 `HIGH` 枚举泄漏）及短窗口防重 |
 | 31 | `OrderCancelAndReassignIntegrationTest` | 4 | 任务 45/46/47：调度员代取消与 RBAC 403、人工改派释放满排班与原人员通知、6 线程并发改派严格 1 成功 5 冲突、直调签到自动补记 `depart_time` 与到达通知、公开社区联系接口匿名 200 |
+| 32 | `ServiceRulesTest` | 5 | 单元测试：助餐/陪同就医专项表单校验、班次剩余时长边界、六因素推荐评分权重汇总、`StaffRecommendService.resolveLevelIndex` 空值与非法技能等级安全兜底（零 NPE） |
 | — | `DispatchAlgorithmComparisonTest`（`@Disabled`） | 1（跳过） | 派单算法五策略 × 六指标离线仿真对照（含 60% 常规与 30% 极端缺员场景，不参与常规 `mvn test`） |
 | — | `ApiBenchmark`（`@Disabled`） | 1（跳过） | 关键接口 50/100/200 并发压测工具（不参与常规 `mvn test`） |
 
-### 1.2 前端工程验证
+### 1.2 前端工程与 Playwright 跨端自动化验证
 1. `frontend/admin-web` 与 `frontend/mobile-web` 分别执行 `npm run typecheck`（`vue-tsc --noEmit`）确保 TypeScript 类型零报错。
-2. 分别执行 `npm run build` 验证 Vite 生产打包成功。
+2. 分别执行 `npm run build`（移动端含 `VITE_BASE_PATH='/mobile/'`）验证 Vite 生产打包成功。
+3. 执行 `tools/e2e/mobile-navigation.mjs` 与 `tools/e2e/mobile-compat.mjs`（Chromium + WebKit 双引擎）验证入口页、登录帮助弹窗、老人/家属/护理员三端视口导航、iOS PWA `manifest.json` 与高频页下拉刷新布局零溢出；执行 `python tools/dev/browser_suite.py` 可进行完整多角色端到端浏览器验收。
 
 ### 1.3 真实 MySQL 8 环境端到端联调验收清单
 1. 启动 MySQL 8.0 服务并确认 `3306` 端口监听。

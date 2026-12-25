@@ -1,26 +1,36 @@
-# 颐邻云 —— 基于 SpringBoot + Vue 的社区养老服务管理系统
+# 安颐云 —— 基于 SpringBoot + Vue 的社区养老服务管理系统
+
+[V16 社区更名与演示数据说明](database/demo-batch.md)
+
+[V15 实施与验收记录](docs/implementation-status.md)包含迁移顺序、隔离测试、恢复演练说明和派单实验数据。
+
+> **升级必读** 当前数据库版本为 V17。新库先运行 schema.sql、init-data.sql，再依次运行 database/migration 下 V10 至 V17。旧库先备份，按实际版本仅执行尚未应用的脚本，每个脚本执行一次。脚本使用 elderly_care_db，执行前确认实例和库名。不要在有业务数据的库重跑初始化脚本。下文旧版初始化和 V9 基线说明仅供参考。
+
+
 
 ## 项目简介
 
-**颐邻云**（`elderly-care-platform`）是一套面向社区居家养老场景的综合服务管理与协同平台，采用前后端分离与模块化单体架构，服务于区域管理员、社区调度员、上门服务人员、老年用户与家属用户五类核心角色。
+**安颐云**（`elderly-care-platform`）是一套面向社区居家养老场景的综合服务管理与协同平台，采用前后端分离与模块化单体架构，服务于区域管理员、社区调度员、上门服务人员、老年用户与家属用户五类核心角色。
 
-> **当前项目进度**：已完成全部 **12 个核心业务功能点**（老人档案、家属绑定审核、养老需求辅助评估、服务项目、服务人员与技能、人员排班、服务预约、订单审核、辅助推荐派单、服务执行记录、确认与评价、紧急事件上报处置），以及 **RBAC 多社区数据隔离、区域管理员自助注册与分层建号、账号-档案关联闭环、业务运营看板（ECharts）、全链路站内通知与防重、调度代取消与人工改派、操作日志查询、修改密码与个人资料、CSV 数据导出、服务凭证（拍照签到）、订单出发留痕与超时兜底任务**；后端共包含 **8 个业务模块包、19 个 Controller（92 个 REST 接口）与 31 个活跃直连 MySQL 8 集成测试类（105 条活跃用例，另有 2 个 `@Disabled` 离线实验/压测类）**，管理端、移动老人/家属端与移动服务人员端三端构建通过，并已部署至 `truse.cn`（Nginx + Certbot HTTPS + systemd + MySQL）。尚未实现的内容包括 Docker 容器化编排、CI/CD 自动化流水线、独立 `/api/v1/analytics/**` 报表接口及实地可用性测试（SUS 实测）。
+> **当前项目进度（2026-12-25 对账 · 数据库 V17）**：已完成全部 **12 个核心业务功能点**（老人档案、家属绑定审核、养老需求辅助评估、服务项目、服务人员与技能、人员排班、服务预约、订单审核、辅助推荐派单、服务执行记录、确认与评价、紧急事件上报处置），以及 **RBAC 多社区数据隔离、区域管理员自助注册与分层建号、账号-档案关联闭环、业务运营看板（ECharts）、预约防呆与四类专项服务表单、紧急求助防重与管理端全局实时告警、六因素推荐派单、低评分回访待办与未来 7 天资源缺口测算、敏感信息按需揭示与访问审计、全链路站内通知与防重、调度代取消与人工改派、操作日志查询、CSV 脱敏导出、服务凭证（拍照签到）与上传限流清理、订单出发留痕与超时兜底任务、移动端跨系统与 iOS PWA 全屏/下拉刷新适配**；后端共包含 **8 个业务模块包、20 个 Controller（99 个 REST 接口）、26 张数据表（`schema.sql` 23 张基线表 + V14–V15 增量 3 张表，迁移脚本至 V17）与 32 个活跃直连 MySQL 8 集成/单元测试类（114 条活跃用例，另有 2 个 `@Disabled` 离线实验/压测类，`Tests run: 115, Failures: 0, Skipped: 1`）**；配套管理端、移动老人/家属端、移动服务人员端三端生产构建与 Playwright Chromium/WebKit 双引擎 E2E 回归全部通过，线上已部署至 `truse.cn`（Nginx HTTPS 安全头 + Certbot + systemd + MySQL）。尚未实现的内容包括 Docker 容器化编排、CI/CD 自动化流水线、独立 `/api/v1/analytics/**` 报表接口及实地可用性测试（SUS 实测）。
 
 ## 目录结构
 
 ```text
 elderly-care-platform/ (d:\project\graduate)
 ├── backend/
-│   └── elderly-care-server/   # Spring Boot 3 + MyBatis-Plus + Spring Security + JWT 后端服务（8个业务包，19个Controller）
+│   └── elderly-care-server/   # Spring Boot 3.3 + MyBatis-Plus + Spring Security + JWT 后端服务（8个业务包，20个Controller，99个接口）
 ├── frontend/
 │   ├── shared/                # 管理端与移动端共享 TS 类型、状态枚举与工具
-│   ├── admin-web/             # Vue 3 + TypeScript + Element Plus + ECharts 后台管理端
-│   └── mobile-web/            # Vue 3 + TypeScript + Vant 4 移动用户端（适老化设计）
+│   ├── admin-web/             # Vue 3 + TypeScript + Element Plus + ECharts 后台管理端（含工作台/资源缺口/隐私审计/全局紧急提醒）
+│   └── mobile-web/            # Vue 3 + TypeScript + Vant 4 移动用户端（适老化、三端分流、iOS PWA 全屏与下拉刷新）
 ├── database/
-│   ├── schema.sql             # MySQL 8 完整建库建表脚本（23张表，已合并 V3–V9 增量结构）
+│   ├── schema.sql             # MySQL 8 基线建库建表脚本（23张表，含 V3–V9 结构）
 │   ├── init-data.sql          # 虚拟初始化测试数据（不含真实身份信息）
 │   ├── demo-data.sql          # 看板演示数据脚本（可选，近60天约200条订单）
-│   └── migration/             # 数据库版本迁移脚本目录（V1–V9 台账，旧库升级按序执行）
+│   └── migration/             # 数据库版本迁移脚本目录（V1–V17 台账，V14–V15 新增3表，全库共26张表）
+├── tools/
+│   └── e2e/                   # Playwright 双引擎（Chromium + WebKit）跨角色与移动端兼容回归套件
 └── docs/
     ├── requirements.md        # 需求规格说明书
     ├── architecture.md        # 系统架构与权限交互设计
@@ -36,7 +46,7 @@ elderly-care-platform/ (d:\project\graduate)
 
 ## 技术栈
 
-- **后端**：Java 17、Spring Boot 3.3.5、MyBatis-Plus 3.5.9、Spring Security、JWT (`jjwt 0.12.6`)、MySQL 8、Knife4j / Springdoc OpenAPI 3、Maven
+- **后端**：Java 17、Spring Boot 3.3.13、MyBatis-Plus 3.5.9、Spring Security、JWT (`jjwt 0.12.6`)、MySQL 8、Knife4j / Springdoc OpenAPI 3、Maven
 - **前端**：Vue 3、TypeScript、Vite、Pinia、Vue Router、Axios、Element Plus + ECharts（管理端）、Vant 4（移动端）
 
 ## 本地开发启动指引
@@ -81,8 +91,8 @@ mvn spring-boot:run
 | 用户名 | 角色 | 适用端 | 说明 |
 | --- | --- | --- | --- |
 | `admin` | 区域管理员 (`AREA_ADMIN`) | 后台管理端 | 已绑定社区（阳光、翠湖社区）的区域管理员，拥有绑定社区调度员管理与区域业务监管权限 |
-| `staff01` | 社区调度员 | 后台管理端 | 颐邻·阳光社区调度员，拥有本社区建档、审核、派单、排班与看板权限 |
-| `staff02` | 社区调度员 | 后台管理端 | 颐邻·翠湖社区调度员，用于验证社区数据隔离 |
+| `staff01` | 社区调度员 | 后台管理端 | 阳光社区调度员，拥有本社区建档、审核、派单、排班与看板权限 |
+| `staff02` | 社区调度员 | 后台管理端 | 翠湖社区调度员，用于验证社区数据隔离 |
 | `worker01` | 上门服务人员 | 移动用户端 | 阳光社区护理员（赵春梅，工号 STF202601），演示接单、出发、签到与完工 |
 | `worker02` | 上门服务人员 | 移动用户端 | 阳光社区护理员（孙建华，工号 STF202602） |
 | `elder01` | 老年用户 | 移动用户端 | 演示老年用户账号（禁止登录管理后台） |

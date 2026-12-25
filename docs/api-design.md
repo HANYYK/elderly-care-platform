@@ -1,6 +1,6 @@
-# 颐邻云 —— API 接口设计文档
+# 安颐云 —— API 接口设计文档
 
-> **核实说明**：本文档接口清单依据 `backend/elderly-care-server/src/main/java/com/yilin/elderlycare/module/**/controller/*Controller.java` 中真实存在的 `@RequestMapping`、`@GetMapping` / `@PostMapping` / `@PutMapping` / `@PatchMapping` / `@DeleteMapping` 与 `@PreAuthorize` 注解逐条生成，共 **19 个 Controller、92 个已实现接口**。
+> **核实说明（2026-12-25 对账 · V17）**：本文档接口清单依据 `backend/elderly-care-server/src/main/java/com/yilin/elderlycare/module/**/controller/*Controller.java` 中真实存在的 `@RequestMapping`、`@GetMapping` / `@PostMapping` / `@PutMapping` / `@PatchMapping` / `@DeleteMapping` 与 `@PreAuthorize` 注解逐条核对，共 **20 个 Controller、99 个已实现接口**。
 
 ## 1. 通用约定
 
@@ -27,7 +27,7 @@
 
 ---
 
-## 2. 已实现全量接口清单（19 个 Controller，92 个端点）
+## 2. 已实现全量接口清单（20 个 Controller，99 个端点）
 
 ### 2.1 认证模块（`AuthController`，8 个）
 
@@ -152,11 +152,13 @@
 | `DELETE` | `/api/v1/staff/schedules/{id}` | `staff:schedule:write` | 删除无人预约的排班记录 | 已实现 |
 | `POST` | `/api/v1/staff/schedules/batch` | `staff:schedule:write` | 批量生成多日多班次排班 | 已实现 |
 
-### 2.12 服务订单、推荐派单、执行与评价闭环（`OrderController` & `ExecutionRecordController`，18 个）
+### 2.12 服务订单、推荐派单、执行与评价闭环（`OrderController` & `ExecutionRecordController`，20 个）
 
 | 方法 | 路径 | 权限码 | 说明 | 状态 |
 | --- | --- | --- | --- | --- |
-| `POST` | `/api/v1/orders` | `order:create` | 老人/已绑定家属/社工提交服务预约（初始 `PENDING_REVIEW`） | 已实现 |
+| `POST` | `/api/v1/orders/{id}/reveal` | `privacy:sensitive:view` | 按权限揭示订单敏感联系方式，并写入 `sys_sensitive_access_log` 敏感访问审计日志 | 已实现 |
+| `GET` | `/api/v1/orders/family-summary` | `order:view` | 家属端按已绑定老人聚合进行中/待确认/已完成订单统计与最近动态时间 | 已实现 |
+| `POST` | `/api/v1/orders` | `order:create` | 老人/已绑定家属/社工提交服务预约（含重复预约防呆、班次剩余时长校验及四类专项服务表单快照） | 已实现 |
 | `GET` | `/api/v1/orders` | `order:view` | 分页查询服务订单（按四角色数据范围隔离） | 已实现 |
 | `GET` | `/api/v1/orders/{id}` | `order:view` | 查询订单详情（含派单与执行信息） | 已实现 |
 | `POST` | `/api/v1/orders/{id}/cancel` | `order:cancel` | 取消待审核或待派单订单 | 已实现 |
@@ -175,11 +177,12 @@
 | `GET` | `/api/v1/orders/{id}/evaluation` | `order:view` | 查询订单服务评价详情 | 已实现 |
 | `GET` | `/api/v1/orders/export` | `order:view` | 导出订单 CSV（复用四角色数据范围过滤，文件名带日期） | 已实现 |
 
-### 2.13 紧急事件上报与处置（`EmergencyEventController`，5 个）
+### 2.13 紧急事件上报与处置（`EmergencyEventController`，6 个）
 
 | 方法 | 路径 | 权限码 | 说明 | 状态 |
 | --- | --- | --- | --- | --- |
-| `POST` | `/api/v1/emergencies` | `emergency:report` | 上报紧急事件（复用绑定归属校验，批量写入本社区全部 DISPATCHER 站内通知） | 已实现 |
+| `GET` | `/api/v1/emergencies/mine` | `emergency:report` | 老人/家属查询本人近期（最多 30 条）紧急求助记录与受理回执状态 | 已实现 |
+| `POST` | `/api/v1/emergencies` | `emergency:report` | 上报紧急事件（支持请求摘要幂等回查，社区无可通知人员时自动转区域管理员） | 已实现 |
 | `GET` | `/api/v1/emergencies` | `emergency:manage` | 管理端分页查询（未结案按 `HIGH` 优先 + 上报时间升序） | 已实现 |
 | `GET` | `/api/v1/emergencies/{id}` | `emergency:manage` | 查询紧急事件详情（限本社区/管理员） | 已实现 |
 | `PUT` | `/api/v1/emergencies/{id}/handle` | `emergency:handle` | 社区受理（`REPORTED`/`DISPATCHED` → `PROCESSING`） | 已实现 |
@@ -191,7 +194,7 @@
 
 | 方法 | 路径 | 权限码 | 说明 | 状态 |
 | --- | --- | --- | --- | --- |
-| `POST` | `/api/v1/files/upload` | 已登录 | 上传签到照片：扩展名与 `ImageIO` 真实解码格式双白名单（jpg/jpeg/png/webp，禁止 svg）、5MB 上限、服务端 UUID 重命名（不使用客户端文件名）、落盘路径归一化校验；仅返回不可枚举的 `fileKey` | 已实现 |
+| `POST` | `/api/v1/files/upload` | `order:execute` | 上传签到照片：扩展名与 `ImageIO` 真实解码格式双白名单（jpg/jpeg/png/webp，禁止 svg）、5MB 上限、单用户 30 次/分钟限流（含过期窗口自动清理）、服务端 UUID 重命名与落盘路径归一化校验；仅返回不可枚举的 `fileKey` | 已实现 |
 | `GET` | `/api/v1/files/{fileKey}` | 已登录 | 读取服务凭证照片：按 `fileKey` 反查执行记录与订单，AREA_ADMIN（绑定社区） / 同社区 DISPATCHER / 老人本人 / 已绑定家属方可访问；尚未绑定订单的照片仅原上传者可见 | 已实现 |
 
 ### 2.15 操作审计日志（`SysOperationLogController`，1 个）
@@ -199,6 +202,15 @@
 | 方法 | 路径 | 权限码 | 说明 | 状态 |
 | --- | --- | --- | --- | --- |
 | `GET` | `/api/v1/system/logs` | `system:log:list` | 分页查询操作审计日志（支持模块、操作、操作人、日期区间筛选，仅 AREA_ADMIN 绑定社区关联用户）；日志只读，不提供任何增删改接口 | 已实现 |
+
+### 2.16 社区运营工作台、低评分回访、资源缺口与隐私审计（`OperationsController`，4 个）
+
+| 方法 | 路径 | 权限码 | 说明 | 状态 |
+| --- | --- | --- | --- | --- |
+| `GET` | `/api/v1/dashboard/workbench` | `dashboard:view` | 社区工作台实时汇总（今日订单/已完结/待派单/紧急待受理/已超时求助及未关闭低评分回访清单） | 已实现 |
+| `GET` | `/api/v1/privacy/audit` | `privacy:audit:view` | 按社区查询最近 100 条敏感信息访问与导出审计记录（调度员仅见本人，区域管理员可见绑定社区） | 已实现 |
+| `POST` | `/api/v1/follow-ups/{id}/records` | `dashboard:view` 且 `order:view` | 登记低评分（≤3 分）服务评价回访处理记录，支持标记继续跟进（`OPEN`）或关闭回访（`CLOSED`） | 已实现 |
+| `GET` | `/api/v1/dashboard/resource-gap` | `dashboard:view` | 测算未来 7 天待派单订单按可选护工数与时长模拟后的班次/技能资源缺口清单 | 已实现 |
 
 ---
 

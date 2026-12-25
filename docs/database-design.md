@@ -1,4 +1,4 @@
-# 颐邻云 —— 数据库设计文档
+# 安颐云 —— 数据库设计文档
 
 > **数据库名称**：`elderly_care_db`  
 > **数据库引擎**：MySQL 8.0（InnoDB）  
@@ -352,9 +352,9 @@ erDiagram
 
 ---
 
-### 3.6 增量迁移演进表（V3 / V4 / V5，不改动基线 `schema.sql`）
+### 3.6 增量迁移演进表（V3–V17，全库共 26 张表）
 
-基线脚本 `database/schema.sql` 维持 21 张核心业务表不变；`V2` 版本号预留跳号（原计划补充的订单复合索引已在基线建齐，详见 [database/migration/README.md](file:///d:/project/graduate/database/migration/README.md)）；`V3` 扩展了 `service_execution_record` 的 3 个签到凭证字段；`V4`（[V4__add_sys_file_upload_table.sql](file:///d:/project/graduate/database/migration/V4__add_sys_file_upload_table.sql)）新增第 22 张表用于持久化文件上传元数据与上传者归属；`V5`（[V5__add_order_departure_columns.sql](file:///d:/project/graduate/database/migration/V5__add_order_departure_columns.sql)）为 `service_order` 扩展了 `depart_time`、`depart_lng`、`depart_lat` 三个出发工作节点留痕字段：
+基线脚本 `database/schema.sql` 现已合并 V3–V9 结构共 **23 张表**（21 张初始业务表 + `sys_file_upload` + `sys_user_community`）；`V2` 版本号预留跳号（详见 [database/migration/README.md](file:///d:/project/graduate/database/migration/README.md)）。后续 `V10`–`V17` 增量脚本进一步扩展了预约防呆、四类专项服务表单 JSON 字段、紧急求助超时期限与去重摘要、派单最低技能等级与评分快照，并在 `V14` / `V15` 新增 3 张治理审计表，使全库达到 **26 张表**：
 
 #### (22) `sys_file_upload` —— 服务凭证文件上传记录表（V4 增量表）
 | 字段名 | 类型 | 约束/默认 | 说明 |
@@ -378,6 +378,38 @@ erDiagram
 | `community_id` | `BIGINT UNSIGNED` | NOT NULL, FK | 社区 ID（-> `community_info.id`） |
 | `create_time` / `update_time` / `deleted` | `DATETIME` / `TINYINT` | 通用审计 | 创建、更新与逻辑删除 |
 - **约束与索引**：`uk_user_community(user_id, community_id)`、`idx_uc_community(community_id, deleted)`、`fk_uc_user`、`fk_uc_community`。
+
+#### (24) `service_follow_up` —— 低评分服务评价回访待办表（V14 增量表）
+| 字段名 | 类型 | 约束/默认 | 说明 |
+| --- | --- | --- | --- |
+| `id` | `BIGINT UNSIGNED` | PK, AI | 回访任务主键 ID |
+| `evaluation_id` | `BIGINT UNSIGNED` | NOT NULL, UK | 关联低评分评价 ID（`overall_score <= 3`） |
+| `state` | `VARCHAR(16)` | DEFAULT `'PENDING'` | 回访状态：`PENDING`/`OPEN`/`CLOSED` |
+| `created_at` / `closed_at` | `DATETIME` | DEFAULT NOW / NULL | 创建与关闭时间 |
+- **索引**：`idx_follow_state(state, created_at)`。
+
+#### (25) `service_follow_up_record` —— 低评分回访处理记录表（V14 增量表）
+| 字段名 | 类型 | 约束/默认 | 说明 |
+| --- | --- | --- | --- |
+| `id` | `BIGINT UNSIGNED` | PK, AI | 记录主键 ID |
+| `follow_id` | `BIGINT UNSIGNED` | NOT NULL | 关联 `service_follow_up.id` |
+| `actor_id` | `BIGINT UNSIGNED` | NOT NULL | 回访经办人 `sys_user.id` |
+| `note` | `VARCHAR(500)` | NOT NULL | 回访沟通结果与改进措施 |
+| `created_at` | `DATETIME` | DEFAULT NOW | 登记时间 |
+- **索引**：`idx_follow_record(follow_id, created_at)`。
+
+#### (26) `sys_sensitive_access_log` —— 敏感信息访问与导出审计表（V15 增量表）
+| 字段名 | 类型 | 约束/默认 | 说明 |
+| --- | --- | --- | --- |
+| `id` | `BIGINT UNSIGNED` | PK, AI | 审计记录主键 ID |
+| `actor_id` | `BIGINT UNSIGNED` | NOT NULL | 操作人 `sys_user.id` |
+| `community_id` | `BIGINT UNSIGNED` | NULL | 归属社区 ID（跨社区汇总导出时可为空） |
+| `action_code` | `VARCHAR(40)` | NOT NULL | 访问/导出动作码（如揭示联系方式、导出老人/订单 CSV） |
+| `object_id` | `BIGINT UNSIGNED` | NULL | 被访问业务对象主键 ID |
+| `purpose` | `VARCHAR(48)` | NULL | 登记的查询或导出用途（不记录敏感字段明文） |
+| `row_count_exported` | `INT` | NULL | 导出记录行数（导出类动作填写） |
+| `created_at` | `DATETIME` | DEFAULT NOW | 访问时间 |
+- **索引**：`idx_audit_scope(community_id, created_at)`、`idx_audit_actor(actor_id, created_at)`。
 
 ---
 
@@ -410,7 +442,7 @@ erDiagram
    - `service_order` 与 `order_dispatch` 采用 **1:N** 设计，完整留存拒单/改派轨迹；
    - `service_order` 与 `service_execution_record`、`service_evaluation` 分别通过 `uk_exec_order` 和 `uk_eval_order` 保证 **1:1** 唯一性，杜绝重复完工与刷评价。
 4. **后续扩展策略**：
-   - 严禁破坏基线 `schema.sql` 既有 21 张表结构，所有新增字段与新表均通过 [database/migration/](file:///d:/project/graduate/database/migration/README.md) 按版本台账演进（当前已应用 `V1` 基线占位、`V2` 预留跳号、`V3` 签到凭证字段、`V4` 上传元数据表 `sys_file_upload`、`V5` 订单出发留痕字段）。
+   - 严禁破坏基线 `schema.sql` 既有表结构，所有新增字段与新表均通过 [database/migration/](file:///d:/project/graduate/database/migration/README.md) 按版本台账演进（当前已演进至 **`V17`**，全库共 **26 张表**：基线 23 张 + V14/V15 新增 3 张；`V2` 预留跳号）。
 
 ---
 
@@ -421,12 +453,12 @@ erDiagram
 | 账号 (`username`) | 角色 (`role_code`) | 所属社区 | 适用端 | 说明 |
 | --- | --- | --- | --- | --- |
 | `admin` | `AREA_ADMIN` | 绑定全部现有社区 (`1, 2`) | 管理后台 | 区域管理员，管理绑定社区及其下调度员与业务数据 |
-| `staff01` | `DISPATCHER` | 颐邻·阳光社区 | 管理后台 | 社区调度工作人员，拥有阳光社区档案/审核/派单/应急处置权限 |
-| `staff02` | `DISPATCHER` | 颐邻·翠湖社区 | 管理后台 | 翠湖社区工作人员，验证社区 Data Scope 隔离 |
-| `worker01` | `WORKER` | 颐邻·阳光社区 | 移动端/外勤 | 关联 `service_staff` 工号 `STF202601`（赵春梅，6年经验，评分 5.00） |
-| `worker02` | `WORKER` | 颐邻·阳光社区 | 移动端/外勤 | 关联 `service_staff` 工号 `STF202602`（孙建华，4年经验，评分 4.85） |
-| `elder01` | `ELDER` | 颐邻·阳光社区 | 移动用户端 | 关联老人档案 `ELD20260001`（周长青） |
-| `elder02` | `ELDER` | 颐邻·翠湖社区 | 移动用户端 | 关联老人档案 `ELD20260002`（吴秀芳） |
-| `family01` | `FAMILY` | 颐邻·阳光社区 | 移动用户端 | 已审核绑定 `ELD20260001`（`APPROVED`），另有一条对 `ELD20260003` 的 `PENDING` 待审绑定 |
+| `staff01` | `DISPATCHER` | 阳光社区 | 管理后台 | 社区调度工作人员，拥有阳光社区档案/审核/派单/应急处置权限 |
+| `staff02` | `DISPATCHER` | 翠湖社区 | 管理后台 | 翠湖社区工作人员，验证社区 Data Scope 隔离 |
+| `worker01` | `WORKER` | 阳光社区 | 移动端/外勤 | 关联 `service_staff` 工号 `STF202601`（赵春梅，6年经验，评分 5.00） |
+| `worker02` | `WORKER` | 阳光社区 | 移动端/外勤 | 关联 `service_staff` 工号 `STF202602`（孙建华，4年经验，评分 4.85） |
+| `elder01` | `ELDER` | 阳光社区 | 移动用户端 | 关联老人档案 `ELD20260001`（周长青） |
+| `elder02` | `ELDER` | 翠湖社区 | 移动用户端 | 关联老人档案 `ELD20260002`（吴秀芳） |
+| `family01` | `FAMILY` | 阳光社区 | 移动用户端 | 已审核绑定 `ELD20260001`（`APPROVED`），另有一条对 `ELD20260003` 的 `PENDING` 待审绑定 |
 
 - **预置闭环订单覆盖**：5 笔演示订单分别处于 `EVALUATED`、`IN_SERVICE`、`DISPATCHED`、`PENDING_DISPATCH`、`PENDING_REVIEW`，配套 2 条应急事件（`RESOLVED` + `REPORTED`）、3 条站内通知与 3 条审计日志，可直接支持第一至第四阶段接口联调与现场答辩演示。

@@ -1,7 +1,7 @@
-# 颐邻云 —— 系统架构设计文档
+# 安颐云 —— 系统架构设计文档
 
-> **项目名称**：基于 SpringBoot + Vue 的社区养老服务管理系统设计与实现（颐邻云）  
-> **文档定位**：本文档定义「颐邻云」的总体技术架构、13 个核心业务模块划分与依赖关系、四角色 RBAC + Data Scope 权限体系、前后端分离交互架构以及非功能设计规范。详细业务流程与订单闭环请配合查阅 [business-flows.md](file:///d:/project/graduate/docs/business-flows.md)。
+> **项目名称**：基于 SpringBoot + Vue 的社区养老服务管理系统设计与实现（安颐云）
+> **文档定位**：本文档定义「安颐云」的总体技术架构、13 个核心业务模块划分与依赖关系、四角色 RBAC + Data Scope 权限体系、前后端分离交互架构以及非功能设计规范。详细业务流程与订单闭环请配合查阅 [business-flows.md](file:///d:/project/graduate/docs/business-flows.md)。
 
 ---
 
@@ -39,18 +39,19 @@ flowchart TD
     end
 
     subgraph BizModules["后端业务模块层 (com.yilin.elderlycare.module.*，共8个已实现包)"]
-        M_AUTH["auth\n登录/登出/个人资料"]
-        M_SYS["system\n用户/角色/权限/社区/系统与业务看板/站内通知"]
+        M_AUTH["auth\n登录/登出/自助注册/个人资料"]
+        M_SYS["system\n用户/角色/权限/社区/看板/工作台/回访/隐私审计/通知"]
         M_ELDER["elder\n老人档案/家属关系/需求辅助评估"]
         M_ITEM["serviceitem\n服务项目目录"]
         M_STAFF["staff\n服务人员/技能字典/排班管理"]
-        M_ORDER["order\n预约/审核/辅助派单/执行记录/评价"]
-        M_EMG["emergency\n紧急事件上报与社区人工处置"]
+        M_ORDER["order\n预约/专项表单/审核/六因素派单/执行记录/评价"]
+        M_EMG["emergency\n紧急事件上报/超时升级与社区人工处置"]
+        M_FILE["file\n服务凭证安全上传/限流清理/鉴权下载"]
     end
 
     subgraph DataLayer["持久层与存储层"]
         MP["MyBatis-Plus 3.5.9 + 注解聚合 SQL\n乐观锁(@Version) / 逻辑删除 / 分页插件"]
-        MYSQL[("MySQL 8.0\nelderly_care_db (21张核心表)")]
+        MYSQL[("MySQL 8.0\nelderly_care_db (26张表 · V17)")]
         BLACKLIST["TokenBlacklistService\n一级并发内存实现 / 预留 Redis 扩展口"]
     end
 
@@ -58,8 +59,8 @@ flowchart TD
     MOBILE_WEB --> NGINX
     NGINX -->|"/api/v1/*"| SEC_CHAIN
     SEC_CHAIN --> DATASCOPE --> AOP_EX
-    AOP_EX --> M_AUTH & M_SYS & M_ELDER & M_ITEM & M_STAFF & M_ORDER & M_EMG
-    M_AUTH & M_SYS & M_ELDER & M_ITEM & M_STAFF & M_ORDER & M_EMG --> MP
+    AOP_EX --> M_AUTH & M_SYS & M_ELDER & M_ITEM & M_STAFF & M_ORDER & M_EMG & M_FILE
+    M_AUTH & M_SYS & M_ELDER & M_ITEM & M_STAFF & M_ORDER & M_EMG & M_FILE --> MP
     MP --> MYSQL
     SEC_CHAIN --> BLACKLIST
 ```
@@ -317,7 +318,7 @@ flowchart TD
 
 ## 5. 核心业务闭环架构总览
 
-「颐邻云」最核心的价值在于构建从**需求发起 → 审核筛选 → 智能辅助派单 → 现场履约 → 双方确认 → 质量评价**的透明可追溯服务闭环，其核心订单状态机如下（10 个状态与 [OrderStatus.java](file:///d:/project/graduate/backend/elderly-care-server/src/main/java/com/yilin/elderlycare/common/constant/OrderStatus.java) 严格一致）：
+「安颐云」最核心的价值在于构建从**需求发起 → 审核筛选 → 智能辅助派单 → 现场履约 → 双方确认 → 质量评价**的透明可追溯服务闭环，其核心订单状态机如下（10 个状态与 [OrderStatus.java](file:///d:/project/graduate/backend/elderly-care-server/src/main/java/com/yilin/elderlycare/common/constant/OrderStatus.java) 严格一致）：
 
 ```mermaid
 stateDiagram-v2

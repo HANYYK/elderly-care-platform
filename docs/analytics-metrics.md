@@ -1,4 +1,4 @@
-# 颐邻云 —— 业务运营看板指标口径说明书
+# 安颐云 —— 业务运营看板指标口径说明书
 
 > 本文档严格对应后端接口 `GET /api/v1/dashboard/business` 的真实实现口径（常量定义见 `AnalyticsMetricsConstants.java`，SQL 聚合见 `DashboardAnalyticsMapper.java`，口径组装见 `BusinessDashboardService.java`），可供系统验收与毕业论文“系统设计与统计分析”章节直接引用。
 
