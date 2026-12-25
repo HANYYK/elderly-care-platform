@@ -1,5 +1,5 @@
 -- =============================================================================
--- 颐邻云 —— 业务运营看板演示与截图专用模拟数据脚本
+-- 安颐云 —— 业务运营看板演示与截图专用模拟数据脚本
 -- 重要声明：
 --   本文件为演示/截图用数据，与 database/init-data.sql 分离，测试不依赖本文件！
 --   1. 执行本脚本前，请确保已先导入 database/schema.sql 与 database/init-data.sql。
@@ -226,7 +226,7 @@ BEGIN
         VALUES
         (v_order_no, v_comm_id, v_elder_id, v_requester_id, v_item_id,
          v_appt_date, v_slot, v_address, v_phone,
-         CONCAT('演示预约单 #', v_i, '，请按时段上门提供适老化服务'),
+         '仅限线上处理，请勿致电或上门',
          v_price, v_status,
          CASE WHEN v_status = 'PENDING_REVIEW' THEN NULL ELSE v_reviewer_id END,
          CASE WHEN v_status = 'PENDING_REVIEW' THEN NULL ELSE DATE_ADD(v_create_time, INTERVAL 20 MINUTE) END,

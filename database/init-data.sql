@@ -1,5 +1,5 @@
 -- =============================================================================
--- 颐邻云 —— 社区养老服务管理系统 初始化虚拟测试数据脚本
+-- 安颐云 —— 社区养老服务管理系统 初始化虚拟测试数据脚本
 -- 说明：
 --   1. 所有账号、姓名、手机号、证件号、地址均为虚构演示数据，严禁使用真实个人身份信息；
 --   2. 所有测试账号统一初始密码：Yilin@2026（使用 Spring Security BCrypt 加密生成）；
@@ -44,8 +44,8 @@ TRUNCATE TABLE `community_info`;
 INSERT INTO `community_info`
 (`id`, `community_code`, `community_name`, `province`, `city`, `district`, `address`, `contact_name`, `contact_phone`, `status`, `remark`)
 VALUES
-(1, 'COMM_SUN',  '颐邻·阳光社区', '上海市', '上海市', '浦东新区', '阳光示范路100号社区服务中心', '陈晨', '13800000002', 1, '第一批示范智慧养老社区'),
-(2, 'COMM_LAKE', '颐邻·翠湖社区', '上海市', '上海市', '徐汇区',   '翠湖示范路200号社区居家养老驿站', '林琳', '13800000003', 1, '重点适老化改造试点社区');
+(1, 'COMM_SUN',  '阳光社区', '上海市', '上海市', '浦东新区', '阳光路100号社区服务中心', '陈晨', '13800000002', 1, '社区居家养老服务'),
+(2, 'COMM_LAKE', '翠湖社区', '上海市', '上海市', '徐汇区',   '翠湖路200号社区居家养老驿站', '林琳', '13800000003', 1, '重点适老化改造试点社区');
 
 -- -----------------------------------------------------------------------------
 -- 2. 系统角色表 (sys_role)
@@ -194,9 +194,9 @@ INSERT INTO `sys_role_permission` (`role_id`, `permission_id`) VALUES
 INSERT INTO `elder_profile`
 (`id`, `user_id`, `community_id`, `elder_code`, `name`, `gender`, `birth_date`, `id_card_masked`, `phone`, `address`, `living_status`, `care_level`, `health_tags`, `emergency_contact_name`, `emergency_contact_phone`, `status`)
 VALUES
-(1, 4,    1, 'ELD20260001', '周长青', 1, '1946-05-12', '310101********0001', '13800000004', '阳光社区示范路阳光花园1号楼101室', 'COUPLE',      'MILD',      '低盐清淡饮食,行动略缓',   '周子轩', '13800000006', 1),
-(2, 5,    2, 'ELD20260002', '吴秀芳', 2, '1949-09-20', '310101********0002', '13800000005', '翠湖社区示范路翠湖雅苑3号楼202室', 'WITH_FAMILY', 'SELF_CARE', '日常晨练,定期量血压参考', '陈晨',   '13800000002', 1),
-(3, NULL, 1, 'ELD20260003', '郑海川', 1, '1941-11-08', '310101********0003', '13800000009', '阳光社区示范路阳光花园5号楼304室', 'ALONE',       'MODERATE',  '高龄独居重点关爱,助浴防滑', '陈晨',   '13800000002', 1);
+(1, 4,    1, 'ELD20260001', '周长青', 1, '1946-05-12', '310101********0001', '13800000004', '阳光社区阳光花园1号楼101室', 'COUPLE',      'MILD',      '低盐清淡饮食,行动略缓',   '周子轩', '13800000006', 1),
+(2, 5,    2, 'ELD20260002', '吴秀芳', 2, '1949-09-20', '310101********0002', '13800000005', '翠湖社区翠湖雅苑3号楼202室', 'WITH_FAMILY', 'SELF_CARE', '日常晨练,定期量血压参考', '陈晨',   '13800000002', 1),
+(3, NULL, 1, 'ELD20260003', '郑海川', 1, '1941-11-08', '310101********0003', '13800000009', '阳光社区阳光花园5号楼304室', 'ALONE',       'MODERATE',  '高龄独居重点关爱,助浴防滑', '陈晨',   '13800000002', 1);
 
 -- -----------------------------------------------------------------------------
 -- 8. 老人与家属关系绑定表 (family_relation)
@@ -282,11 +282,11 @@ VALUES
 INSERT INTO `service_order`
 (`id`, `order_no`, `community_id`, `elder_id`, `requester_user_id`, `service_item_id`, `appointment_date`, `appointment_slot`, `service_address`, `contact_phone`, `remark`, `total_amount`, `order_status`, `reviewer_id`, `reviewed_at`, `review_remark`, `cancel_reason`, `depart_time`, `version`)
 VALUES
-(1, 'ORD202612070001', 1, 1, 6, 1, CURDATE() - INTERVAL 1 DAY, 'MORNING',   '阳光社区示范路阳光花园1号楼101室', '13800000006', '午餐请少盐、米饭稍软', 25.00,  'EVALUATED',        2,    TIMESTAMP(CURDATE() - INTERVAL 1 DAY, '08:10:00'), '审核通过，安排送餐', NULL, TIMESTAMP(CURDATE() - INTERVAL 1 DAY, '11:00:00'), 4),
-(2, 'ORD202612080001', 1, 1, 4, 2, CURDATE(),                  'MORNING',   '阳光社区示范路阳光花园1号楼101室', '13800000004', '重点清洁厨房与阳台防滑垫', 80.00, 'IN_SERVICE',      2,    TIMESTAMP(CURDATE(), '08:15:00'),                  '审核通过', NULL, TIMESTAMP(CURDATE(), '08:45:00'), 3),
-(3, 'ORD202612080002', 1, 3, 2, 3, CURDATE(),                  'AFTERNOON', '阳光社区示范路阳光花园5号楼304室', '13800000009', '独居老人电话代约助浴', 120.00, 'DISPATCHED',       2,    TIMESTAMP(CURDATE(), '08:30:00'),                  '审核通过并匹配助浴专员', NULL, NULL, 2),
-(4, 'ORD202612090001', 1, 1, 6, 4, CURDATE() + INTERVAL 1 DAY, 'MORNING',   '阳光社区示范路阳光花园1号楼101室', '13800000006', '明日上午社区医院复查取药陪诊', 150.00, 'PENDING_DISPATCH', 2, TIMESTAMP(CURDATE(), '09:00:00'),              '审核通过，待派陪诊人员', NULL, NULL, 1),
-(5, 'ORD202612090002', 2, 2, 5, 5, CURDATE() + INTERVAL 1 DAY, 'MORNING',   '翠湖社区示范路翠湖雅苑3号楼202室', '13800000005', '希望安排上午时段康复陪伴', 130.00, 'PENDING_REVIEW',   NULL, NULL,                                              NULL, NULL, NULL, 0);
+(1, 'ORD202612070001', 1, 1, 6, 1, CURDATE() - INTERVAL 1 DAY, 'MORNING',   '阳光社区阳光花园1号楼101室', '13800000006', '午餐请少盐、米饭稍软', 25.00,  'EVALUATED',        2,    TIMESTAMP(CURDATE() - INTERVAL 1 DAY, '08:10:00'), '审核通过，安排送餐', NULL, TIMESTAMP(CURDATE() - INTERVAL 1 DAY, '11:00:00'), 4),
+(2, 'ORD202612080001', 1, 1, 4, 2, CURDATE(),                  'MORNING',   '阳光社区阳光花园1号楼101室', '13800000004', '重点清洁厨房与阳台防滑垫', 80.00, 'IN_SERVICE',      2,    TIMESTAMP(CURDATE(), '08:15:00'),                  '审核通过', NULL, TIMESTAMP(CURDATE(), '08:45:00'), 3),
+(3, 'ORD202612080002', 1, 3, 2, 3, CURDATE(),                  'AFTERNOON', '阳光社区阳光花园5号楼304室', '13800000009', '独居老人电话代约助浴', 120.00, 'DISPATCHED',       2,    TIMESTAMP(CURDATE(), '08:30:00'),                  '审核通过并匹配助浴专员', NULL, NULL, 2),
+(4, 'ORD202612090001', 1, 1, 6, 4, CURDATE() + INTERVAL 1 DAY, 'MORNING',   '阳光社区阳光花园1号楼101室', '13800000006', '明日上午社区医院复查取药陪诊', 150.00, 'PENDING_DISPATCH', 2, TIMESTAMP(CURDATE(), '09:00:00'),              '审核通过，待派陪诊人员', NULL, NULL, 1),
+(5, 'ORD202612090002', 2, 2, 5, 5, CURDATE() + INTERVAL 1 DAY, 'MORNING',   '翠湖社区翠湖雅苑3号楼202室', '13800000005', '希望安排上午时段康复陪伴', 130.00, 'PENDING_REVIEW',   NULL, NULL,                                              NULL, NULL, NULL, 0);
 
 -- -----------------------------------------------------------------------------
 -- 16. 派单记录表 (order_dispatch)

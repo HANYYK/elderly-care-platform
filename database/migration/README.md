@@ -1,5 +1,9 @@
 # 数据库迁移目录说明
 
+> **升级必读** 当前数据库版本为 V17。新库先运行 schema.sql、init-data.sql，再依次运行 database/migration 下 V10 至 V17。旧库先备份，按实际版本仅执行尚未应用的脚本，每个脚本执行一次。脚本使用 elderly_care_db，执行前确认实例和库名。不要在有业务数据的库重跑初始化脚本。下文旧版初始化和 V9 基线说明仅供参考。
+
+
+
 本目录用于管理第一阶段基线建表（`database/schema.sql`，21 张核心表）之后的增量数据库结构变更（DDL）与种子数据补丁。
 
 ## 命名与演进规范
@@ -19,3 +23,6 @@
 | `V7` | `V7__security_and_performance_hardening.sql` | 已应用 | 安全加固、幂等结构补齐（`token_version`）与 6 组核心复合索引优化 |
 | `V8` | `V8__area_admin_and_user_community.sql` | 已应用 | 取消平台超管 `ADMIN`，原地升级为 `AREA_ADMIN`（区域管理员）；新增 `sys_user_community` 用户-社区绑定表；初始化 `admin` 绑定全量现有社区；裁剪 `system:role:create/update/assign/delete` 与 `system:permission:view` 权限 |
 | `V9` | `V9__dispatcher_user_manage_permissions.sql` | 已应用 | 为 `DISPATCHER`（社区调度员）授予 `system:user:list/create/update/delete` 权限，支持本社区成员账号管理 |
+| `V10–V15` | `V10__booking.sql` 至 `V15__privacy.sql` | 已应用 | 预约、专项表单、求助、派单、回访及访问审计 |
+| `V16` | `V16__community_names.sql` | 已应用 | 去除社区名称开头的旧品牌前缀，保留 ID 和编码。演示数据另行导入 |
+| `V17` | `V17__sample_labels.sql` | 已应用 | 统一预置数据的姓名、地址和业务文案，保留批次编号 |
