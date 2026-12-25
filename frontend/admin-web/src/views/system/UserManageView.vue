@@ -74,12 +74,7 @@ const form = reactive({
   roleIds: [] as number[],
 });
 
-const pageTitle = computed(() => (isAreaAdmin.value ? '调度员管理' : '成员管理'));
-const pageDescription = computed(() =>
-  isAreaAdmin.value
-    ? '管理名下所绑定社区的调度员账号（新建、资料维护及账号启停）'
-    : '管理本社区上门服务人员、老年用户及家属账号与角色分配',
-);
+const pageTitle = computed(() => (isAreaAdmin.value ? '调度员账号' : '社区成员账号'));
 const createButtonText = computed(() => (isAreaAdmin.value ? '新增调度员' : '新增成员'));
 const dialogTitle = computed(() => {
   const roleWord = isAreaAdmin.value ? '调度员' : '社区成员';
@@ -348,7 +343,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <PageContainer :title="pageTitle" :description="pageDescription">
+  <PageContainer :title="pageTitle">
     <template #actions>
       <el-button
         v-permission="'system:user:create'"
@@ -589,7 +584,7 @@ onMounted(async () => {
   border-radius: 4px;
   background-color: #f1f5f9;
   color: var(--yilin-text-secondary);
-  font-size: 11px;
+  font-size: var(--yilin-font-sm);
   cursor: help;
 }
 

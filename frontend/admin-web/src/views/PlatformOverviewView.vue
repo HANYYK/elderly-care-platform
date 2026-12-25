@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import OperationsPanel from "@/components/OperationsPanel.vue";
 import { computed, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import {
@@ -28,11 +29,6 @@ const loading = ref(false);
 const overview = ref<DashboardOverview | null>(null);
 const boundCommunities = ref<CommunityInfo[]>([]);
 
-const headerDescription = computed(
-  () =>
-    `你好，${authStore.user?.realName || authStore.user?.username || '区域管理员'} · 区域治理与多社区监管中枢`,
-);
-
 const latestLogTimeText = computed(() => {
   const latest = overview.value?.recentLogs?.[0];
   if (!latest?.createTime) {
@@ -61,15 +57,13 @@ const shortcuts = computed(() => {
     {
       key: 'communities',
       title: '我的社区',
-      desc: '查看所绑定社区列表或自主新建社区并纳入管辖',
       path: '/communities',
       icon: OfficeBuilding,
       visible: authStore.isAreaAdmin,
     },
     {
       key: 'users',
-      title: '调度员管理',
-      desc: '为所绑定社区创建及维护社区调度员账号与状态',
+      title: '调度员账号',
       path: '/system/users',
       icon: UserFilled,
       visible: authStore.hasPermission('system:user:list'),
@@ -77,7 +71,6 @@ const shortcuts = computed(() => {
     {
       key: 'logs',
       title: '操作日志',
-      desc: '追溯所绑定社区关键管理操作与业务写操作耗时',
       path: '/system/logs',
       icon: Document,
       visible: authStore.hasPermission('system:log:list'),
@@ -112,7 +105,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <PageContainer title="区域概览" :description="headerDescription">
+  <PageContainer title="区域概览">
     <template #actions>
       <el-button
         v-permission="'dashboard:view'"
@@ -123,6 +116,8 @@ onMounted(() => {
       </el-button>
       <el-button :icon="Refresh" :loading="loading" @click="loadData">刷新数据</el-button>
     </template>
+    <OperationsPanel  />
+
 
     <el-skeleton :loading="loading && !overview" animated>
       <template #template>
@@ -255,7 +250,6 @@ onMounted(() => {
                 <span class="shortcut-title">{{ item.title }}</span>
                 <el-icon class="shortcut-arrow"><ArrowRight /></el-icon>
               </div>
-              <p class="shortcut-desc">{{ item.desc }}</p>
             </div>
           </button>
         </section>
@@ -450,7 +444,7 @@ onMounted(() => {
   width: 100%;
   padding: var(--yilin-space-4);
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: var(--yilin-space-3);
   text-align: left;
   cursor: pointer;

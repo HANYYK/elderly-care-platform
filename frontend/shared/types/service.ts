@@ -6,6 +6,7 @@ export interface ServiceItemVO {
   itemCode: string;
   itemName: string;
   category: string;
+  minimumLevel?: string;
   requiredSkillCode: string | null;
   skillName?: string | null;
   durationMinutes: number;
@@ -46,6 +47,7 @@ export interface ServiceItemCreateRequest {
   communityId: number | null;
   itemName: string;
   category: string;
+  minimumLevel?: string;
   requiredSkillCode?: string | null;
   durationMinutes: number;
   price: number;

@@ -147,11 +147,7 @@ async function handleChangePassword() {
 </script>
 
 <template>
-  <PageContainer
-    title="个人中心"
-    description="查看当前账号档案、维护个人联系方式或定期更新登录密码"
-    class="profile-page"
-  >
+  <PageContainer title="个人中心" class="profile-page">
     <section class="yilin-card profile-card">
 
       <el-tabs v-model="activeTab" class="profile-tabs">

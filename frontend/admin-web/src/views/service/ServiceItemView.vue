@@ -56,6 +56,7 @@ const form = reactive({
   communityId: null as number | null,
   itemName: '',
   category: 'MEAL',
+  minimumLevel: 'JUNIOR',
   requiredSkillCode: '' as string,
   durationMinutes: 60,
   price: 50,
@@ -146,6 +147,7 @@ function openCreate() {
         : (authStore.user?.communityId ?? null),
     itemName: '',
     category: 'MEAL',
+    minimumLevel: 'JUNIOR',
     requiredSkillCode: '',
     durationMinutes: 60,
     price: 50,
@@ -163,6 +165,7 @@ function openEdit(row: ServiceItemVO) {
     communityId: row.communityId,
     itemName: row.itemName,
     category: row.category,
+    minimumLevel: row.minimumLevel ?? 'JUNIOR',
     requiredSkillCode: row.requiredSkillCode ?? '',
     durationMinutes: row.durationMinutes,
     price: Number(row.price),
@@ -185,6 +188,7 @@ async function handleSubmit() {
         communityId: isAreaAdmin.value ? form.communityId : authStore.user?.communityId ?? null,
         itemName: form.itemName.trim(),
         category: form.category,
+        minimumLevel: form.minimumLevel,
         requiredSkillCode: form.requiredSkillCode || null,
         durationMinutes: form.durationMinutes,
         price: form.price,
@@ -199,6 +203,7 @@ async function handleSubmit() {
         communityId: isAreaAdmin.value ? form.communityId : authStore.user?.communityId ?? null,
         itemName: form.itemName.trim(),
         category: form.category,
+        minimumLevel: form.minimumLevel,
         requiredSkillCode: form.requiredSkillCode || null,
         durationMinutes: form.durationMinutes,
         price: form.price,
@@ -256,7 +261,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <PageContainer title="服务项目" description="配置社区居家养老服务目录、所需技能资质、服务时长与助老补贴标准">
+  <PageContainer title="服务项目">
     <template #actions>
       <el-button
         v-permission="'service:item:write'"
@@ -416,6 +421,11 @@ onMounted(async () => {
             </el-form-item>
           </el-col>
           <el-col :span="12">
+            <el-form-item label="最低技能等级">
+              <el-select v-model="form.minimumLevel" :disabled="!form.requiredSkillCode">
+                <el-option v-for="(name,key) in {JUNIOR:'初级',STANDARD:'标准',SENIOR:'高级',EXPERT:'资深专家'}" :key="key" :label="name" :value="key"/>
+              </el-select>
+            </el-form-item>
             <el-form-item label="所需技能">
               <el-select
                 v-model="form.requiredSkillCode"

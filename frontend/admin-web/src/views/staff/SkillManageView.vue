@@ -148,7 +148,7 @@ onMounted(fetchSkills);
 </script>
 
 <template>
-  <PageContainer title="技能字典" description="维护服务项目与服务人员共用的技能标签及资质要求">
+  <PageContainer title="技能字典">
     <template #actions>
       <el-button
         v-if="isBuiltinAdmin"

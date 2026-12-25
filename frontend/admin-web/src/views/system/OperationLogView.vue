@@ -92,7 +92,7 @@ onMounted(fetchLogs);
 </script>
 
 <template>
-  <PageContainer title="操作日志" description="记录区域管理员与调度员的核心接口操作、响应耗时与执行结果">
+  <PageContainer title="操作日志">
     <FilterCard>
       <el-select
         v-model="query.module"
@@ -261,8 +261,9 @@ onMounted(fetchLogs);
   border-radius: 4px;
   background-color: #f1f5f9;
   color: var(--yilin-text-secondary);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  font-size: var(--yilin-font-sm);
   font-weight: 600;
 }
 </style>

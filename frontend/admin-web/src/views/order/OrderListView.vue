@@ -122,15 +122,9 @@ function shiftShortLabel(slot: string): string {
   return ShiftSlotLabelMap[slot] ?? slot;
 }
 
-function parseReasonBar(reason: string): { label: string; scoreText: string; percent: number } {
-  const match = reason.match(/([+＋]\s*(\d+(?:\.\d+)?))/);
-  const score = match ? Number(match[2]) : 20;
-  const percent = Math.min(100, Math.max(12, Math.round((score / 40) * 100)));
-  return {
-    label: reason.replace(/[（(][+＋]\s*\d+(?:\.\d+)?分?[)）]/g, '').trim() || reason,
-    scoreText: match ? `+${match[2]}分` : '',
-    percent,
-  };
+function scoreBars(parts: Record<string,number>) {
+  const maxima:Record<string,number>={排班容量:30,服务质量:20,负荷均衡:20,服务准时:15,服务熟悉:10,近期接单:5};
+  return Object.entries(parts).map(([label,value])=>({label,scoreText:value+' / '+maxima[label],percent:100*value/maxima[label]}));
 }
 
 function dispatchTagType(status: string): 'primary' | 'success' | 'warning' | 'danger' | 'info' {
@@ -177,6 +171,7 @@ function handleSearch() {
 }
 
 function applyRouteQuery() {
+  if (isAreaAdmin.value && Number(route.query.communityId)>0) query.communityId=Number(route.query.communityId);
   const statusParam = route.query.orderStatus;
   if (typeof statusParam === 'string' && statusParam in OrderStatusLabelMap) {
     query.orderStatus = statusParam;
@@ -203,7 +198,11 @@ async function handleExportCsv() {
   if (exporting.value) return;
   exporting.value = true;
   try {
-    const blob = await exportOrdersCsvApi({
+    const choice=await ElMessageBox.prompt('请输入用途编号，1 回访、2 排班、3 统计报表','导出脱敏数据',
+      {inputPattern:/^[123]$/,inputErrorMessage:'请选择 1、2 或 3'}).catch(()=>null);
+    if (!choice) return;
+    const purpose=['','FOLLOW_UP','SCHEDULING','REPORT'][Number(choice.value)];
+    const blob = await exportOrdersCsvApi(purpose,{
       keyword: query.keyword.trim() || undefined,
       orderStatus: query.orderStatus || undefined,
       communityId: isAreaAdmin.value ? query.communityId : undefined,
@@ -229,7 +228,19 @@ async function handleExportCsv() {
   }
 }
 
+let disclosure = 0;
+async function reveal() {
+  if(!detailData.value)return;
+  const request=++disclosure;
+  const masked=detailData.value;
+  const result=await http.post<OrderDetailVO>('/orders/'+masked.id+'/reveal');
+  if(!drawerVisible.value||request!==disclosure||detailData.value!==masked)return;
+  detailData.value=result.data;
+  setTimeout(()=>{if(disclosure===request && drawerVisible.value)detailData.value=masked},60000);
+}
+watch(drawerVisible, visible=>{if(!visible){disclosure++;detailData.value=null}});
 async function openDetailDrawer(row: OrderVO) {
+  disclosure++;
   const seq = ++checkInPhotoSeq;
   revokeCheckInPhoto();
   drawerVisible.value = true;
@@ -313,7 +324,7 @@ async function handleCancelOrder(row: OrderVO) {
 async function handleReassignOrder(row: OrderVO) {
   try {
     const { value } = await ElMessageBox.prompt(
-      `将订单「${row.orderNo}」退回待派单并释放原服务人员排班名额，退回后将自动打开推荐派单抽屉。`,
+      `订单「${row.orderNo}」将退回待派单，并释放原排班名额。`,
       '人工改派',
       {
         confirmButtonText: '确认改派',
@@ -473,10 +484,9 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <PageContainer title="服务订单" description="全流程跟踪服务预约审核、智能辅助派单、上门履约及完工确认">
+  <PageContainer title="服务订单">
     <template #actions>
-      <el-button
-        v-permission="'order:view'"
+      <el-button v-permission="'order:export'"
         :icon="Download"
         :loading="exporting"
         @click="handleExportCsv"
@@ -684,6 +694,7 @@ onUnmounted(() => {
             </el-descriptions-item>
             <el-descriptions-item label="联系电话">
               <span class="num-tabular">{{ detailData.contactPhone }}</span>
+              <el-button v-if="detailData.contactPhone?.includes('*')" v-permission="'privacy:sensitive:view'" link type="primary" @click="reveal">查看 60 秒</el-button>
             </el-descriptions-item>
             <el-descriptions-item label="服务项目">
               {{ detailData.serviceItemName }}（¥{{ Number(detailData.serviceItemPrice).toFixed(2) }}）
@@ -901,7 +912,7 @@ onUnmounted(() => {
           <div class="sub-text">社区：{{ dispatchTarget.communityName }}</div>
         </div>
 
-        <h4 class="section-subtitle">系统推荐候选 Top 3</h4>
+        <h4 class="section-subtitle">推荐人员</h4>
         <div v-if="recommendList.length === 0" class="empty-sub empty-schedule-guide">
           <div class="empty-schedule-text">
             该日期/班次尚未排班或暂无可用空闲人员，请先前往排班管理为服务人员补齐该时段排班。
@@ -939,9 +950,10 @@ onUnmounted(() => {
               <span>当日已接：{{ cand.todayOrderCount }} 单</span>
             </div>
 
+            <div>剩余 {{cand.remainingMinutes}} 分钟 · 近180天为该老人服务 {{cand.familiarServiceCount}} 次</div>
             <div class="cand-reason-bars">
               <div
-                v-for="(bar, bIdx) in cand.matchReasons.map(parseReasonBar)"
+                v-for="(bar, bIdx) in scoreBars(cand.scoreBreakdown)"
                 :key="bIdx"
                 class="reason-bar-row"
               >
@@ -967,7 +979,7 @@ onUnmounted(() => {
         </div>
 
         <div class="manual-dispatch-box">
-          <h4 class="section-subtitle">手动指定人员（兜底）</h4>
+          <h4 class="section-subtitle">手动指派</h4>
           <div class="manual-row">
             <el-select
               v-model="manualStaffId"
@@ -1060,9 +1072,9 @@ onUnmounted(() => {
   align-items: center;
   padding: 2px 8px;
   border-radius: 999px;
-  font-size: 11px;
+  font-size: var(--yilin-font-sm);
   font-weight: 700;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.02em;
 }
 
 .top-badge.is-gold {

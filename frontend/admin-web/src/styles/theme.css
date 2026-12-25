@@ -12,12 +12,20 @@
   --el-color-danger: #dc2626;
   --el-color-info: #64748b;
 
-  --yilin-bg: #f5f7fa;
+  --yilin-bg: #f5f7f6;
+  --yilin-surface-low: #eef2f1;
   --yilin-surface: #ffffff;
-  --yilin-border: #e5e7eb;
+  --yilin-surface-high: #f0fdfa;
+  --yilin-border: #d1d5db;
+  --yilin-border-subtle: #e2e8f0;
   --yilin-text-primary: #111827;
-  --yilin-text-secondary: #4b5563;
-  --yilin-text-muted: #9ca3af;
+  --yilin-text-secondary: #374151;
+  --yilin-text-muted: #4b5563;
+
+  /* 高度层级与轻磨砂（对齐 frontend/DESIGN.md） */
+  --yilin-header-glass: rgba(255, 255, 255, 0.88);
+  --yilin-shadow-float: 0 12px 32px rgba(15, 23, 42, 0.14);
+  --yilin-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 
   /* 间距刻度 */
   --yilin-space-1: 4px;
@@ -27,8 +35,8 @@
   --yilin-space-5: 24px;
   --yilin-space-6: 32px;
 
-  /* 字号刻度 */
-  --yilin-font-xs: 12px;
+  /* 字号刻度（4 级收敛，全站正文下限 >= 13px） */
+  --yilin-font-xs: 13px;
   --yilin-font-sm: 13px;
   --yilin-font-base: 14px;
   --yilin-font-lg: 16px;
@@ -68,19 +76,31 @@ body,
 
 .yilin-card {
   background: var(--yilin-surface);
-  border: 1px solid var(--yilin-border);
+  border: 1px solid var(--yilin-border-subtle);
   border-radius: var(--yilin-radius-md);
 }
 
-/* 等宽编号与数字对齐辅助类 */
+/* 编号与数字等宽列齐：沿用正文字体 + tabular-nums，不额外引入第三套等宽字体 */
 .mono-code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: var(--yilin-font-xs);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--yilin-font-sm);
+  font-weight: 500;
+  letter-spacing: 0.02em;
   color: var(--yilin-text-secondary);
 }
 
 .num-tabular {
   font-variant-numeric: tabular-nums;
+}
+
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+}
+
+p {
+  text-wrap: pretty;
 }
 
 /* 弹窗表单分组标题（G5） */

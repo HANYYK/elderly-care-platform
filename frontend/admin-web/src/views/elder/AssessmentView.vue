@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
 import { ElMessage } from 'element-plus';
-import { Checked, InfoFilled, Refresh, WarningFilled } from '@element-plus/icons-vue';
+import { Checked, InfoFilled, Refresh } from '@element-plus/icons-vue';
 import PageContainer from '@/components/PageContainer.vue';
 import StatusDot from '@/components/StatusDot.vue';
 import {
@@ -175,10 +175,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <PageContainer
-    title="需求辅助评估"
-    description="基于日常活动自理、居家环境照护与社交支持三项维度开展社区养老需求评估（非医学诊断）"
-  >
+  <PageContainer title="需求辅助评估">
     <template #actions>
       <el-button
         :icon="Refresh"
@@ -195,8 +192,7 @@ onMounted(() => {
       :closable="false"
       show-icon
       class="disclaimer-banner"
-      title="非医学诊断声明"
-      :description="NON_MEDICAL_NOTICE + '。评估结果由社区调度员用于合理安排助餐、保洁、助浴、陪诊、康复陪伴与关怀探访等社区居家服务。'"
+      :title="NON_MEDICAL_NOTICE"
     />
 
     <el-row :gutter="20" class="top-row">
@@ -207,7 +203,7 @@ onMounted(() => {
             <div class="card-header">
               <div class="card-title">
                 <el-icon><Checked /></el-icon>
-                <span id="assessment-form-heading">养老需求辅助评估录入（非医学诊断）</span>
+                <span id="assessment-form-heading">需求辅助评估录入</span>
               </div>
               <el-button
                 :icon="Refresh"
@@ -263,7 +259,7 @@ onMounted(() => {
                   :disabled="!canCreate"
                 />
                 <div class="field-hint">
-                  分值越高代表日常穿衣、进食、起居自理能力越好；若低于 40 分，系统优先建议三级重点照护。
+                  分值越高表示自理能力越好；低于 40 分将建议三级重点照护。
                 </div>
               </div>
             </el-form-item>
@@ -279,7 +275,7 @@ onMounted(() => {
                   :disabled="!canCreate"
                 />
                 <div class="field-hint">
-                  评估居家地面防滑、洗浴协助、家务保洁等日常照护支持需求，分值越高表示需求越迫切。
+                  分值越高表示居家照护需求越迫切。
                 </div>
               </div>
             </el-form-item>
@@ -295,7 +291,7 @@ onMounted(() => {
                   :disabled="!canCreate"
                 />
                 <div class="field-hint">
-                  评估日常探访关怀、外出陪同、亲属照料频率等支持需求，分值越高表示越需要社区陪伴服务。
+                  分值越高表示陪伴支持需求越迫切。
                 </div>
               </div>
             </el-form-item>
@@ -431,11 +427,6 @@ onMounted(() => {
                 <div class="note-box">
                   {{ activeResult.assessmentNote || '未填写补充说明' }}
                 </div>
-              </div>
-
-              <div class="disclaimer-box">
-                <el-icon class="disclaimer-icon"><WarningFilled /></el-icon>
-                <span>{{ activeResult.disclaimer || NON_MEDICAL_NOTICE }}</span>
               </div>
             </template>
 

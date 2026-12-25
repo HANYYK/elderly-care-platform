@@ -346,7 +346,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <PageContainer title="服务人员" description="管理社区上门服务人员的岗位信息、资质技能及在岗状态">
+  <PageContainer title="服务人员">
     <template #actions>
       <el-button
         v-permission="'staff:profile:write'"
@@ -738,7 +738,7 @@ onMounted(async () => {
 }
 
 .status-arrow {
-  font-size: 11px;
+  font-size: var(--yilin-font-sm);
   color: var(--yilin-text-muted);
 }
 

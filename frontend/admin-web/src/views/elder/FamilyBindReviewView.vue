@@ -3,6 +3,7 @@ import { computed, onMounted, reactive, ref } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { Check, Close, Delete, Refresh, Search } from '@element-plus/icons-vue';
 import PageContainer from '@/components/PageContainer.vue';
+import CommunityFilter from './CommunityFilter.vue';
 import FilterCard from '@/components/FilterCard.vue';
 import DataTableCard from '@/components/DataTableCard.vue';
 import StatusDot from '@/components/StatusDot.vue';
@@ -57,7 +58,9 @@ async function loadCommunities() {
   communityList.value = res.data;
 }
 
+let latestRequest = 0;
 async function fetchBindings() {
+  const requestId = ++latestRequest;
   loading.value = true;
   try {
     const res = await pageFamilyBindingsApi({
@@ -67,12 +70,16 @@ async function fetchBindings() {
       bindStatus: query.bindStatus || undefined,
       communityId: isAreaAdmin.value ? query.communityId : undefined,
     });
+    if (requestId !== latestRequest) return;
     tableData.value = res.data.records;
     total.value = res.data.total;
   } catch {
+    if (requestId !== latestRequest) return;
+    tableData.value = [];
+    total.value = 0;
     // 统一由拦截器提示
   } finally {
-    loading.value = false;
+    if (requestId === latestRequest) loading.value = false;
   }
 }
 
@@ -123,7 +130,7 @@ async function submitReview() {
 async function handleUnbind(row: FamilyRelationVO) {
   try {
     await ElMessageBox.confirm(
-      `确定解除家属「${row.familyName}」与老人「${row.elderName}」的绑定关系吗？解除后家属将无法继续代约该老人服务。`,
+      `确定解除「${row.communityName}」家属「${row.familyName}」与老人「${row.elderName}」的绑定关系吗？解除后家属将无法继续代约该老人服务。`,
       '解除绑定确认',
       {
         confirmButtonText: '确定解除',
@@ -145,8 +152,13 @@ onMounted(async () => {
 </script>
 
 <template>
-  <PageContainer title="家属绑定审核" description="核验并审核家属与社区老人的亲属绑定申请，管理代约与照护权限">
+  <PageContainer title="家属绑定审核">
     <FilterCard>
+      <CommunityFilter
+        :model-value="query.communityId"
+        :communities="communityList"
+        @update:model-value="query.communityId = $event; handleSearch()"
+      />
       <el-input
         v-model="query.keyword"
         placeholder="搜索老人姓名/档案号或家属姓名/电话"
@@ -174,22 +186,6 @@ onMounted(async () => {
         />
       </el-select>
 
-      <el-select
-        v-if="isAreaAdmin"
-        v-model="query.communityId"
-        placeholder="所属社区"
-        clearable
-        style="width: 160px"
-        @change="handleSearch"
-      >
-        <el-option
-          v-for="item in communityList"
-          :key="item.id"
-          :label="item.communityName"
-          :value="item.id"
-        />
-      </el-select>
-
       <template #actions>
         <el-button type="primary" :icon="Search" @click="handleSearch">查询</el-button>
         <el-button :icon="Refresh" @click="handleReset">重置</el-button>
@@ -205,6 +201,7 @@ onMounted(async () => {
       @update:page-num="fetchBindings"
       @update:page-size="handleSearch"
     >
+        <el-table-column prop="communityName" label="所属社区" min-width="130" show-overflow-tooltip />
         <el-table-column label="老人信息" min-width="150" show-overflow-tooltip>
           <template #default="{ row }">
             <div class="bold-text">{{ row.elderName }}</div>
@@ -212,7 +209,6 @@ onMounted(async () => {
           </template>
         </el-table-column>
 
-        <el-table-column prop="communityName" label="所属社区" min-width="130" show-overflow-tooltip />
 
         <el-table-column label="申请家属" min-width="145" show-overflow-tooltip>
           <template #default="{ row }">
@@ -300,6 +296,7 @@ onMounted(async () => {
       destroy-on-close
     >
       <div v-if="reviewTarget" class="dialog-summary">
+        <div>所属社区：<strong>{{ reviewTarget.communityName }}</strong></div>
         <div>
           家属 <strong>{{ reviewTarget.familyName }}</strong>（{{
             FamilyRelationTypeLabelMap[reviewTarget.relationType] ?? reviewTarget.relationType

@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, type Component } from 'vue';
+import { computed, onMounted, onUnmounted, ref, type Component } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { ElMessage, ElMessageBox } from 'element-plus';
+import { ElMessage, ElMessageBox, ElNotification } from 'element-plus';
 import { resolveDefaultAdminRoute } from '@/router';
 import {
   ArrowDown,
@@ -24,13 +24,18 @@ import {
   SwitchButton,
   User,
   UserFilled,
+  WarningFilled,
 } from '@element-plus/icons-vue';
 import {
+  EmergencySeverityLabelMap,
+  EmergencyTypeLabelMap,
   formatDateTime,
   NotifyTypeLabelMap,
   NotifyTypeToneMap,
+  type EmergencyEventVO,
   type NotificationVO,
 } from '@shared/index';
+import { pageEmergenciesApi } from '@/api/emergency';
 import {
   getUnreadCountApi,
   markAllNotificationsReadApi,
@@ -71,11 +76,124 @@ const authStore = useAuthStore();
 const isCollapsed = ref(false);
 
 const canViewNotifications = computed(() => authStore.hasPermission('notification:view'));
+const canManageEmergencies = computed(() => authStore.hasPermission('emergency:manage'));
 const notifyDrawerVisible = ref(false);
 const notifyLoading = ref(false);
 const notifyFilterUnreadOnly = ref(false);
 const unreadCount = ref(0);
 const notifications = ref<NotificationVO[]>([]);
+
+// 全局紧急求助实时监测（跨所有管理端页面每 15 秒轮询）
+const EMERGENCY_POLL_MS = 15000;
+const pendingEmergencyTotal = ref(0);
+const latestPendingEmergency = ref<EmergencyEventVO | null>(null);
+const bannerDismissedForKey = ref('');
+const liveAnnouncement = ref('');
+const knownEmergencyIds = new Set<number>();
+let emergencyInitialized = false;
+let globalPollTimer: number | null = null;
+let globalPollInFlight = false;
+
+const emergencyBannerKey = computed(
+  () => `${pendingEmergencyTotal.value}:${latestPendingEmergency.value?.id ?? 0}`,
+);
+const showEmergencyBanner = computed(
+  () =>
+    canManageEmergencies.value &&
+    pendingEmergencyTotal.value > 0 &&
+    bannerDismissedForKey.value !== emergencyBannerKey.value,
+);
+
+function announceUrgent(message: string) {
+  liveAnnouncement.value = '';
+  window.setTimeout(() => {
+    liveAnnouncement.value = message;
+  }, 50);
+  const docWithAriaNotify = document as Document & {
+    ariaNotify?: (text: string, options?: { priority?: 'normal' | 'high' }) => void;
+  };
+  if (typeof docWithAriaNotify.ariaNotify === 'function') {
+    docWithAriaNotify.ariaNotify(message, { priority: 'high' });
+  }
+}
+
+async function refreshPendingEmergencies() {
+  if (!canManageEmergencies.value) return;
+  try {
+    const res = await pageEmergenciesApi({
+      pageNum: 1,
+      pageSize: 5,
+      eventStatus: 'REPORTED',
+    });
+    const records = res.data?.records ?? [];
+    const total = Number(res.data?.total ?? records.length);
+    pendingEmergencyTotal.value = total;
+    latestPendingEmergency.value = records[0] ?? null;
+
+    if (total === 0) {
+      bannerDismissedForKey.value = '';
+      knownEmergencyIds.clear();
+      emergencyInitialized = true;
+      return;
+    }
+
+    if (!emergencyInitialized) {
+      records.forEach((item) => knownEmergencyIds.add(item.id));
+      emergencyInitialized = true;
+      return;
+    }
+
+    const newlyArrived = records.filter((item) => !knownEmergencyIds.has(item.id));
+    records.forEach((item) => knownEmergencyIds.add(item.id));
+
+    if (newlyArrived.length > 0) {
+      bannerDismissedForKey.value = '';
+      const top = newlyArrived[0];
+      const severityText = EmergencySeverityLabelMap[top.severityLevel] || top.severityLevel;
+      const typeText = EmergencyTypeLabelMap[top.eventType] || top.eventType;
+      const summary = `${top.elderName || '老人'}发起${severityText}${typeText}${
+        newlyArrived.length > 1 ? `等 ${newlyArrived.length} 条新求助` : ''
+      }，请立即前往处置。`;
+      announceUrgent(`紧急求助提醒：${summary}`);
+      ElNotification({
+        title: '收到新的紧急求助',
+        message: `${summary}（点击此处立即前往应急处置）`,
+        type: 'error',
+        duration: 0,
+        position: 'top-right',
+        onClick: () => {
+          void router.push('/emergencies');
+        },
+      });
+    }
+  } catch {
+    // 忽略后台轮询偶发失败，避免在非应急页面干扰操作
+  }
+}
+
+async function pollGlobalAlerts() {
+  if (globalPollInFlight) return;
+  globalPollInFlight = true;
+  try {
+    await Promise.all([refreshUnreadCount(), refreshPendingEmergencies()]);
+  } finally {
+    globalPollInFlight = false;
+  }
+}
+
+function handleVisibilityChange() {
+  if (!document.hidden) {
+    void pollGlobalAlerts();
+  }
+}
+
+function goHandleEmergencies() {
+  void router.push('/emergencies');
+}
+
+function dismissEmergencyBanner() {
+  bannerDismissedForKey.value = emergencyBannerKey.value;
+}
 
 async function refreshUnreadCount() {
   if (!canViewNotifications.value) return;
@@ -152,7 +270,21 @@ function notifyTagType(type: string): 'primary' | 'success' | 'warning' | 'dange
 }
 
 onMounted(() => {
-  refreshUnreadCount();
+  void pollGlobalAlerts();
+  globalPollTimer = window.setInterval(() => {
+    if (!document.hidden) {
+      void pollGlobalAlerts();
+    }
+  }, EMERGENCY_POLL_MS);
+  document.addEventListener('visibilitychange', handleVisibilityChange);
+});
+
+onUnmounted(() => {
+  if (globalPollTimer !== null) {
+    window.clearInterval(globalPollTimer);
+    globalPollTimer = null;
+  }
+  document.removeEventListener('visibilitychange', handleVisibilityChange);
 });
 
 const currentUser = computed(() => authStore.user);
@@ -277,9 +409,9 @@ async function handleCommand(cmd: string) {
   <div class="admin-shell" :data-role="roleView" :class="{ 'is-collapsed': isCollapsed }">
     <aside class="admin-sidebar">
       <div class="brand-bar">
-        <div class="brand-logo" aria-hidden="true">颐</div>
+        <div class="brand-logo" aria-hidden="true">安</div>
         <div v-if="!isCollapsed" class="brand-text">
-          <div class="brand-name">颐邻云</div>
+          <div class="brand-name">安颐云</div>
           <div class="brand-sub">{{ brandSubtitle }}</div>
         </div>
       </div>
@@ -300,6 +432,17 @@ async function handleCommand(cmd: string) {
           >
             <el-icon class="nav-icon"><component :is="ICON_MAP[item.iconName] || User" /></el-icon>
             <span v-if="!isCollapsed" class="nav-label">{{ item.title }}</span>
+            <span
+              v-if="item.path === '/emergencies' && pendingEmergencyTotal > 0 && !isCollapsed"
+              class="nav-urgent-badge"
+            >
+              {{ pendingEmergencyTotal > 99 ? '99+' : pendingEmergencyTotal }}
+            </span>
+            <span
+              v-else-if="item.path === '/emergencies' && pendingEmergencyTotal > 0 && isCollapsed"
+              class="nav-urgent-dot"
+              aria-hidden="true"
+            />
           </router-link>
         </div>
       </nav>
@@ -371,6 +514,41 @@ async function handleCommand(cmd: string) {
           </el-dropdown>
         </div>
       </header>
+
+      <div v-if="showEmergencyBanner" class="emergency-alert-banner" role="alert">
+        <div class="emergency-banner-main">
+          <el-icon class="emergency-banner-icon" :size="18" aria-hidden="true"><WarningFilled /></el-icon>
+          <span class="emergency-banner-text">
+            <strong>当前有 {{ pendingEmergencyTotal }} 条紧急求助待受理</strong>
+            <template v-if="latestPendingEmergency">
+              · 最新：{{ latestPendingEmergency.elderName || '待确认老人' }}（{{
+                EmergencySeverityLabelMap[latestPendingEmergency.severityLevel] ||
+                latestPendingEmergency.severityLevel
+              }}
+              ·
+              {{
+                EmergencyTypeLabelMap[latestPendingEmergency.eventType] ||
+                latestPendingEmergency.eventType
+              }}）
+            </template>
+          </span>
+        </div>
+        <div class="emergency-banner-actions">
+          <el-button type="danger" size="small" native-type="button" @click="goHandleEmergencies">
+            立即前往处置
+          </el-button>
+          <button
+            type="button"
+            class="emergency-banner-close"
+            aria-label="暂时收起紧急提醒"
+            @click="dismissEmergencyBanner"
+          >
+            稍后处理
+          </button>
+        </div>
+      </div>
+
+      <div class="sr-only" aria-live="assertive" aria-atomic="true">{{ liveAnnouncement }}</div>
 
       <main class="admin-main">
         <router-view />
@@ -501,7 +679,7 @@ async function handleCommand(cmd: string) {
 }
 
 .brand-sub {
-  font-size: 11px;
+  font-size: var(--yilin-font-sm);
   color: var(--yilin-text-muted);
   margin-top: 2px;
 }
@@ -532,9 +710,9 @@ async function handleCommand(cmd: string) {
   display: flex;
   align-items: center;
   padding: 10px 12px 4px;
-  font-size: 12px;
+  font-size: var(--yilin-font-sm);
   font-weight: 600;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.04em;
   color: var(--yilin-text-muted);
 }
 
@@ -600,11 +778,19 @@ async function handleCommand(cmd: string) {
   flex-shrink: 0;
   padding: 0 24px;
   background-color: var(--yilin-surface);
-  border-bottom: 1px solid var(--yilin-border);
+  border-bottom: 1px solid var(--yilin-border-subtle);
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
+}
+
+@supports (backdrop-filter: blur(12px)) {
+  .admin-header {
+    background-color: var(--yilin-header-glass);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+  }
 }
 
 .header-left {
@@ -678,7 +864,7 @@ async function handleCommand(cmd: string) {
 
 .arrow-icon {
   color: var(--yilin-text-muted);
-  font-size: 12px;
+  font-size: var(--yilin-font-sm);
 }
 
 .admin-main {
@@ -759,8 +945,9 @@ async function handleCommand(cmd: string) {
 }
 
 .notify-time {
-  font-size: 12px;
-  color: #64748b;
+  font-size: var(--yilin-font-sm);
+  font-variant-numeric: tabular-nums;
+  color: var(--yilin-text-muted);
 }
 
 .notify-title {
@@ -784,5 +971,93 @@ async function handleCommand(cmd: string) {
   font-size: 13px;
   line-height: 1.5;
   color: #475569;
+}
+
+.nav-urgent-badge {
+  margin-left: auto;
+  min-width: 20px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background-color: #dc2626;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.nav-urgent-dot {
+  position: absolute;
+  top: 8px;
+  right: 12px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background-color: #dc2626;
+}
+
+.emergency-alert-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding: 10px 24px;
+  background-color: #fef2f2;
+  border-bottom: 1px solid #fecaca;
+  color: #991b1b;
+}
+
+.emergency-banner-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.emergency-banner-icon {
+  color: #dc2626;
+  flex-shrink: 0;
+}
+
+.emergency-banner-text {
+  word-break: break-word;
+}
+
+.emergency-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.emergency-banner-close {
+  border: 1px solid #fca5a5;
+  background: #ffffff;
+  color: #991b1b;
+  border-radius: 6px;
+  padding: 4px 10px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.emergency-banner-close:hover {
+  background: #fee2e2;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 </style>

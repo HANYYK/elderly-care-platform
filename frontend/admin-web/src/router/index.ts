@@ -248,17 +248,17 @@ function updateDocumentTitle(toPath: string, rawTitle: string | undefined, authS
   const brandSuffix =
     authStore.isAuthenticated && authStore.profileLoaded
       ? authStore.isAreaAdmin
-        ? '颐邻云 · 区域管理后台'
-        : '颐邻云 · 社区调度工作台'
-      : '颐邻云管理后台';
+        ? '安颐云 · 区域管理后台'
+        : '安颐云 · 社区调度工作台'
+      : '安颐云管理后台';
 
   let pageTitle = rawTitle;
   if (toPath === '/dashboard' && authStore.profileLoaded) {
     pageTitle = authStore.isAreaAdmin ? '区域运行概况' : '社区工作台';
   } else if (toPath === '/system/users' && authStore.profileLoaded) {
-    pageTitle = authStore.isAreaAdmin ? '调度员管理' : '成员管理';
+    pageTitle = authStore.isAreaAdmin ? '调度员账号' : '社区成员账号';
   }
-  document.title = pageTitle ? `${pageTitle} · ${brandSuffix}` : '颐邻云 · 社区养老服务管理平台';
+  document.title = pageTitle ? `${pageTitle} · ${brandSuffix}` : '安颐云 · 社区养老服务管理平台';
 }
 
 router.beforeEach(async (to) => {

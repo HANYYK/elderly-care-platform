@@ -108,6 +108,7 @@ async function fetchEmergencies() {
 }
 
 function syncStatusFromRoute() {
+  if (isAreaAdmin.value && Number(route.query.communityId)>0) query.communityId=Number(route.query.communityId);
   const statusParam = route.query.eventStatus;
   query.eventStatus = typeof statusParam === 'string' ? statusParam : '';
 }
@@ -151,7 +152,7 @@ async function handleAccept(row: EmergencyEventVO) {
   if (acceptingId.value === row.id) return;
   try {
     await ElMessageBox.confirm(
-      `确认立即受理老人【${row.elderName}】的紧急求助（编号 ${row.eventNo}，${EmergencyTypeLabelMap[row.eventType] ?? row.eventType}）？受理后状态将流转为“处置中”。`,
+      `确认受理 ${row.elderName} 的求助（${EmergencyTypeLabelMap[row.eventType] ?? row.eventType}，编号 ${row.eventNo}）？受理后将进入处置中。`,
       '受理紧急事件',
       {
         confirmButtonText: '确认受理',
@@ -225,7 +226,7 @@ onMounted(() => {
 <template>
   <PageContainer
     title="应急事件处置"
-    description="未结案事件按高危优先与上报时间升序排列；所有记录受审计留痕保护，不可删除"
+    description="未结案事件按风险从高到低排列，同级按上报先后排列"
   >
     <FilterCard>
       <el-select
@@ -345,8 +346,7 @@ onMounted(() => {
             <div class="cell-sub num-tabular">{{ row.reporterPhone || '-' }}</div>
           </template>
         </el-table-column>
-        <el-table-column prop="locationText" label="发生地点" min-width="180" show-overflow-tooltip />
-        <el-table-column prop="description" label="情况说明" min-width="200" show-overflow-tooltip />
+
         <el-table-column label="受理人" min-width="100" show-overflow-tooltip>
           <template #default="{ row }">
             {{ row.handlerName || '-' }}
@@ -412,6 +412,7 @@ onMounted(() => {
           </el-descriptions-item>
           <el-descriptions-item label="老人电话">{{ detailData.elderPhone || '-' }}</el-descriptions-item>
           <el-descriptions-item label="上报人">{{ detailData.reporterName }}</el-descriptions-item>
+          <el-descriptions-item label="上报人电话">{{ detailData.reporterPhone || '-' }}</el-descriptions-item>
           <el-descriptions-item label="上报时间">
             <span class="num-tabular">{{ formatDateTime(detailData.createTime) }}</span>
           </el-descriptions-item>
@@ -437,6 +438,9 @@ onMounted(() => {
             {{ detailData.handleResult || '暂无处置结案记录' }}
           </el-descriptions-item>
         </el-descriptions>
+        <p v-if="detailData" class="detail-audit-note">
+          应急记录受审计留痕保护，不可删除。
+        </p>
       </div>
       <template #footer>
         <el-button native-type="button" @click="detailVisible = false">关闭</el-button>
@@ -510,6 +514,12 @@ onMounted(() => {
   font-size: var(--yilin-font-sm);
   line-height: 1.7;
   color: var(--yilin-text-secondary);
+}
+
+.detail-audit-note {
+  margin: var(--yilin-space-3) 0 0;
+  font-size: var(--yilin-font-sm);
+  color: var(--yilin-text-muted);
 }
 
 :deep(.high-severity-row > td) {

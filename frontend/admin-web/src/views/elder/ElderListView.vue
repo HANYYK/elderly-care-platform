@@ -3,6 +3,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus';
 import { Download, Plus, Refresh, Search } from '@element-plus/icons-vue';
 import PageContainer from '@/components/PageContainer.vue';
+import CommunityFilter from './CommunityFilter.vue';
 import FilterCard from '@/components/FilterCard.vue';
 import DataTableCard from '@/components/DataTableCard.vue';
 import StatusDot from '@/components/StatusDot.vue';
@@ -19,6 +20,7 @@ import {
   type UserVO,
 } from '@shared/index';
 import {
+  getElderApi,
   createElderApi,
   deleteElderApi,
   exportEldersCsvApi,
@@ -42,6 +44,7 @@ const query = reactive({
   pageNum: 1,
   pageSize: 10,
   keyword: '',
+  communityId: undefined as number | undefined,
   careLevel: '',
   livingStatus: '',
   status: undefined as number | undefined,
@@ -131,6 +134,7 @@ function careTone(level: string) {
 }
 
 async function loadCommunities() {
+  if (!isAreaAdmin.value) return;
   try {
     const res = await listCommunitiesApi();
     communityList.value = res.data;
@@ -182,7 +186,9 @@ watch(
   },
 );
 
+let latestRequest = 0;
 async function fetchElders() {
+  const requestId = ++latestRequest;
   loading.value = true;
   try {
     const res = await pageEldersApi({
@@ -192,13 +198,18 @@ async function fetchElders() {
       careLevel: query.careLevel || undefined,
       livingStatus: query.livingStatus || undefined,
       status: query.status,
+      communityId: isAreaAdmin.value ? query.communityId : undefined,
     });
+    if (requestId !== latestRequest) return;
     tableData.value = res.data.records;
     total.value = res.data.total;
   } catch {
+    if (requestId !== latestRequest) return;
+    tableData.value = [];
+    total.value = 0;
     // 统一由拦截器提示
   } finally {
-    loading.value = false;
+    if (requestId === latestRequest) loading.value = false;
   }
 }
 
@@ -209,6 +220,7 @@ function handleSearch() {
 
 function handleReset() {
   query.keyword = '';
+  query.communityId = undefined;
   query.careLevel = '';
   query.livingStatus = '';
   query.status = undefined;
@@ -220,11 +232,16 @@ async function handleExportCsv() {
   if (exporting.value) return;
   exporting.value = true;
   try {
-    const blob = await exportEldersCsvApi({
+    const choice=await ElMessageBox.prompt('请输入用途编号，1 回访、2 排班、3 统计报表','导出脱敏数据',
+      {inputPattern:/^[123]$/,inputErrorMessage:'请选择 1、2 或 3'}).catch(()=>null);
+    if (!choice) return;
+    const purpose=['','FOLLOW_UP','SCHEDULING','REPORT'][Number(choice.value)];
+    const blob = await exportEldersCsvApi(purpose,{
       keyword: query.keyword.trim() || undefined,
       careLevel: query.careLevel || undefined,
       livingStatus: query.livingStatus || undefined,
       status: query.status,
+      communityId: isAreaAdmin.value ? query.communityId : undefined,
     });
     const url = URL.createObjectURL(blob);
     try {
@@ -249,7 +266,7 @@ function openCreate() {
   editingId.value = null;
   editingOriginalUserId.value = null;
   const defaultCommunityId = isAreaAdmin.value
-    ? (communityList.value[0]?.id ?? null)
+    ? (query.communityId ?? communityList.value[0]?.id ?? null)
     : (authStore.user?.communityId ?? null);
   Object.assign(form, {
     elderCode: '',
@@ -272,7 +289,17 @@ function openCreate() {
   loadBindableElderUsers(defaultCommunityId, null);
 }
 
-function openEdit(row: ElderProfileVO) {
+const contact=ref<ElderProfileVO|null>(null);
+let active=0;
+async function viewContact(id:number){
+  const request=++active;
+  const response=await getElderApi(id);
+  if(request!==active)return;
+  contact.value=response.data;
+  window.setTimeout(()=>{if(request===active)contact.value=null},60000);
+}
+async function openEdit(selected: ElderProfileVO) {
+  const { data:row }=await getElderApi(selected.id);
   editingId.value = row.id;
   editingOriginalUserId.value = row.userId ?? null;
   Object.assign(form, {
@@ -355,7 +382,7 @@ async function handleSubmit() {
 
 async function handleDelete(row: ElderProfileVO) {
   try {
-    await ElMessageBox.confirm(`确认删除老人「${row.name}（${row.elderCode}）」的档案吗？`, '删除确认', {
+    await ElMessageBox.confirm(`确认删除「${row.communityName}」的老人「${row.name}（${row.elderCode}）」的档案吗？`, '删除确认', {
       type: 'warning',
       confirmButtonText: '确认删除',
       cancelButtonText: '取消',
@@ -377,10 +404,9 @@ onMounted(async () => {
 </script>
 
 <template>
-  <PageContainer title="老人档案" description="维护社区老年人基础信息、居住情况、照护等级及紧急联系人档案">
+  <PageContainer title="老人档案">
     <template #actions>
-      <el-button
-        v-permission="'elder:profile:list'"
+      <el-button v-permission="'elder:profile:export'"
         :icon="Download"
         :loading="exporting"
         @click="handleExportCsv"
@@ -413,6 +439,11 @@ onMounted(async () => {
     </template>
 
     <FilterCard>
+      <CommunityFilter
+        :model-value="query.communityId"
+        :communities="communityList"
+        @update:model-value="query.communityId = $event; handleSearch()"
+      />
       <el-input
         v-model="query.keyword"
         placeholder="搜索姓名 / 电话 / 档案编号"
@@ -456,6 +487,7 @@ onMounted(async () => {
       @update:page-num="fetchElders"
       @update:page-size="handleSearch"
     >
+        <el-table-column prop="communityName" label="所属社区" min-width="130" show-overflow-tooltip />
         <el-table-column prop="elderCode" label="档案编号" min-width="140" show-overflow-tooltip>
           <template #default="{ row }">
             <span class="mono-code">{{ row.elderCode }}</span>
@@ -486,7 +518,6 @@ onMounted(async () => {
             <span class="num-tabular">{{ row.phone || '-' }}</span>
           </template>
         </el-table-column>
-        <el-table-column prop="communityName" label="所属社区" min-width="130" show-overflow-tooltip />
         <el-table-column label="状态" min-width="100">
           <template #default="{ row }">
             <StatusDot
@@ -495,8 +526,9 @@ onMounted(async () => {
             />
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="120" fixed="right">
+        <el-table-column label="操作" width="172" fixed="right">
           <template #default="{ row }">
+            <el-button v-permission="'privacy:sensitive:view'" link type="primary" @click="viewContact(row.id)">查看</el-button>
             <el-button
               v-permission="'elder:profile:write'"
               link
@@ -665,6 +697,14 @@ onMounted(async () => {
       <template #footer>
         <el-button @click="dialogVisible = false">取消</el-button>
         <el-button type="primary" :loading="submitting" @click="handleSubmit">保存</el-button>
+      </template>
+    </el-dialog>
+    <el-dialog :model-value="!!contact" title="档案联系方式" width="420px" @close="contact=null;active++">
+      <template v-if="contact">
+        <p>{{contact.name}} · {{contact.phone}}</p>
+        <p>{{contact.address}}</p>
+        <p>紧急联系人 {{contact.emergencyContactName}} {{contact.emergencyContactPhone}}</p>
+        <small>本次访问已记录，60 秒后自动隐藏。</small>
       </template>
     </el-dialog>
   </PageContainer>

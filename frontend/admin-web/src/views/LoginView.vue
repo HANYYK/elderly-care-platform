@@ -59,75 +59,29 @@ async function handleSubmit() {
 
 <template>
   <div class="login-page">
-    <section class="brand-panel" aria-label="平台简介">
-      <!-- 内联抽象品牌纹理 SVG -->
-      <svg class="brand-texture" viewBox="0 0 640 800" fill="none" aria-hidden="true">
-        <circle cx="520" cy="140" r="220" fill="rgba(255,255,255,0.06)" />
-        <circle cx="110" cy="640" r="190" fill="rgba(255,255,255,0.05)" />
-        <path
-          d="M-40 480C120 360 280 560 440 440C540 365 620 420 680 390"
-          stroke="rgba(255,255,255,0.14)"
-          stroke-width="2"
-        />
-        <path
-          d="M-20 530C140 410 300 610 460 490C560 415 640 470 700 440"
-          stroke="rgba(255,255,255,0.08)"
-          stroke-width="1.5"
-        />
-        <g opacity="0.18" stroke="#ffffff" stroke-width="1.2">
-          <rect x="420" y="540" width="120" height="120" rx="24" />
-          <circle cx="480" cy="600" r="28" />
-        </g>
-      </svg>
-
-      <div class="brand-inner">
-        <div class="brand-logo-row">
-          <svg class="brand-svg-mark" viewBox="0 0 40 40" width="40" height="40" fill="none" aria-hidden="true">
-            <rect width="40" height="40" rx="10" fill="rgba(255,255,255,0.16)" />
-            <path
-              d="M12 21.5L20 14L28 21.5V28C28 28.5523 27.5523 29 27 29H13C12.4477 29 12 28.5523 12 28V21.5Z"
-              stroke="#ffffff"
-              stroke-width="2"
-              stroke-linejoin="round"
-            />
-            <path
-              d="M20 25C20 25 16.5 22.8 16.5 20.6C16.5 19.4 17.4 18.5 18.5 18.5C19.2 18.5 19.7 18.9 20 19.4C20.3 18.9 20.8 18.5 21.5 18.5C22.6 18.5 23.5 19.4 23.5 20.6C23.5 22.8 20 25 20 25Z"
-              fill="#ffffff"
-            />
-          </svg>
-          <span class="brand-badge">颐邻云 · 智慧养老</span>
+    <main class="login-card">
+      <header class="brand-header">
+        <svg class="brand-svg-mark" viewBox="0 0 40 40" width="38" height="38" fill="none" aria-hidden="true">
+          <rect width="40" height="40" rx="10" fill="rgba(255,255,255,0.16)" stroke="rgba(255,255,255,0.28)" />
+          <path
+            d="M12 21.5L20 14L28 21.5V28C28 28.5523 27.5523 29 27 29H13C12.4477 29 12 28.5523 12 28V21.5Z"
+            stroke="#ffffff"
+            stroke-width="2"
+            stroke-linejoin="round"
+          />
+          <path
+            d="M20 25C20 25 16.5 22.8 16.5 20.6C16.5 19.4 17.4 18.5 18.5 18.5C19.2 18.5 19.7 18.9 20 19.4C20.3 18.9 20.8 18.5 21.5 18.5C22.6 18.5 23.5 19.4 23.5 20.6C23.5 22.8 20 25 20 25Z"
+            fill="#ffffff"
+          />
+        </svg>
+        <div class="brand-text">
+          <h1 class="brand-title">安颐云 · 社区养老服务管理后台</h1>
+          <p class="brand-sub">区域管理员、社区调度员登录</p>
         </div>
+      </header>
 
-        <h1 class="brand-title">社区养老服务管理后台</h1>
-        <p class="brand-desc">面向社区调度员与区域管理员的一体化服务调度与运营管理平台。</p>
-
-        <div class="highlight-grid">
-          <div class="highlight-item">
-            <div class="highlight-num">41 项</div>
-            <div class="highlight-label">精细化 RBAC 权限隔离</div>
-          </div>
-          <div class="highlight-item">
-            <div class="highlight-num">全流程</div>
-            <div class="highlight-label">审核 · 派单 · 履约留痕</div>
-          </div>
-          <div class="highlight-item">
-            <div class="highlight-num">实时响应</div>
-            <div class="highlight-label">高危求助预警与处置闭环</div>
-          </div>
-        </div>
-
-        <ul class="feature-list">
-          <li>老人档案与居家需求辅助分级</li>
-          <li>社区服务审核与智能推荐派单</li>
-          <li>紧急求助受理闭环与多维运营看板</li>
-        </ul>
-      </div>
-    </section>
-
-    <section class="form-panel">
-      <div class="form-box">
+      <section class="form-panel">
         <h2 class="form-heading">账号登录</h2>
-        <p class="form-sub">请使用区域管理员或社区调度员账号登录</p>
 
         <el-alert
           v-if="errorHint"
@@ -181,151 +135,76 @@ async function handleSubmit() {
           </el-button>
         </form>
 
-        <p class="role-entry-tip">
-          区域管理员与社区调度员使用同一入口，登录后按账号自动进入对应工作台
-        </p>
-
         <div class="register-entry">
           <span>还没有管理账号？</span>
           <el-button link type="primary" @click="router.push('/register')">注册区域管理员</el-button>
         </div>
-      </div>
-
-      <footer class="login-footer">
-        <span>颐邻云 · 社区居家养老服务管理系统 v1.0</span>
-        <span>© 2026 Yilin Care Platform</span>
-      </footer>
-    </section>
+      </section>
+    </main>
   </div>
 </template>
 
 <style scoped>
 .login-page {
   min-height: 100vh;
-  display: grid;
-  grid-template-columns: 1.08fr 1fr;
-  background: var(--yilin-surface);
-}
-
-.brand-panel {
-  position: relative;
-  overflow: hidden;
-  padding: 48px 56px;
-  background: linear-gradient(155deg, #0f766e 0%, #115e59 100%);
-  color: #ffffff;
+  padding: 24px 16px;
   display: flex;
   align-items: center;
   justify-content: center;
+  background:
+    radial-gradient(circle at 18% 12%, rgba(15, 118, 110, 0.1), transparent 42%),
+    radial-gradient(circle at 84% 88%, rgba(17, 94, 89, 0.08), transparent 46%),
+    var(--yilin-bg);
 }
 
-.brand-texture {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
+.login-card {
+  width: min(460px, 100%);
+  background: var(--yilin-surface);
+  border: 1px solid var(--yilin-border-subtle);
+  border-radius: 18px;
+  overflow: hidden;
+  box-shadow: 0 20px 44px -22px rgba(15, 23, 42, 0.16);
 }
 
-.brand-inner {
-  position: relative;
-  z-index: 1;
-  width: min(500px, 100%);
-  display: flex;
-  flex-direction: column;
-}
-
-.brand-logo-row {
+.brand-header {
+  padding: 24px 28px;
+  background:
+    radial-gradient(circle at 86% 14%, rgba(94, 234, 212, 0.2), transparent 46%),
+    linear-gradient(155deg, #0f766e 0%, #115e59 60%, #0d4a46 100%);
+  color: #ffffff;
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 14px;
 }
 
-.brand-badge {
-  padding: 4px 12px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.16);
-  font-size: var(--yilin-font-xs);
-  font-weight: 600;
-  letter-spacing: 0.5px;
+.brand-text {
+  min-width: 0;
 }
 
 .brand-title {
-  margin: 28px 0 12px;
-  font-size: 30px;
-  font-weight: 700;
-  line-height: 1.3;
-}
-
-.brand-desc {
-  margin: 0 0 28px;
-  font-size: var(--yilin-font-base);
-  line-height: 1.7;
-  color: rgba(255, 255, 255, 0.88);
-}
-
-.highlight-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
-  margin-bottom: 28px;
-}
-
-.highlight-item {
-  padding: 14px 12px;
-  border-radius: var(--yilin-radius-md);
-  background: rgba(255, 255, 255, 0.1);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-}
-
-.highlight-num {
-  font-size: 16px;
-  font-weight: 700;
-  color: #ffffff;
-  line-height: 1.3;
-}
-
-.highlight-label {
-  margin-top: 4px;
-  font-size: var(--yilin-font-xs);
-  color: rgba(255, 255, 255, 0.82);
-  line-height: 1.4;
-}
-
-.feature-list {
   margin: 0;
-  padding-left: var(--yilin-space-4);
-  display: flex;
-  flex-direction: column;
-  gap: var(--yilin-space-2);
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: #ffffff;
+}
+
+.brand-sub {
+  margin: 4px 0 0;
   font-size: var(--yilin-font-sm);
+  font-weight: 500;
   color: rgba(255, 255, 255, 0.9);
 }
 
 .form-panel {
-  padding: 40px 48px 28px;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  align-items: center;
-  background-color: var(--yilin-surface);
-}
-
-.form-box {
-  margin: auto 0;
-  width: min(400px, 100%);
+  padding: 28px;
 }
 
 .form-heading {
-  margin: 0;
-  font-size: 24px;
+  margin: 0 0 20px;
+  font-size: var(--yilin-font-xl);
   font-weight: 700;
   color: var(--yilin-text-primary);
-}
-
-.form-sub {
-  margin: var(--yilin-space-2) 0 var(--yilin-space-5);
-  font-size: var(--yilin-font-sm);
-  color: var(--yilin-text-muted);
 }
 
 .login-alert {
@@ -356,20 +235,10 @@ async function handleSubmit() {
   font-weight: 600;
 }
 
-.role-entry-tip {
-  margin: var(--yilin-space-4) 0 0;
-  padding: 8px 12px;
-  border-radius: var(--yilin-radius-sm);
-  background-color: #f8fafc;
-  border: 1px solid var(--yilin-border);
-  font-size: var(--yilin-font-xs);
-  line-height: 1.5;
-  color: var(--yilin-text-secondary);
-  text-align: center;
-}
-
 .register-entry {
-  margin-top: 14px;
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--yilin-border-subtle);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -378,34 +247,10 @@ async function handleSubmit() {
   color: var(--yilin-text-secondary);
 }
 
-.login-footer {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding-top: 20px;
-  border-top: 1px solid var(--yilin-border);
-  font-size: var(--yilin-font-xs);
-  color: var(--yilin-text-muted);
-}
-
-@media (max-width: 900px) {
-  .login-page {
-    grid-template-columns: 1fr;
-  }
-
-  .brand-panel {
-    padding: 36px 24px;
-  }
-
-  .highlight-grid {
-    grid-template-columns: 1fr;
-  }
-
+@media (max-width: 480px) {
+  .brand-header,
   .form-panel {
-    padding: 32px 24px 20px;
+    padding: 22px 20px;
   }
 }
 </style>

@@ -123,10 +123,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <PageContainer
-    title="我的社区"
-    description="查看名下已绑定的社区列表，支持自主新建社区并自动纳入区域管辖范围"
-  >
+  <PageContainer title="我的社区">
     <template #actions>
       <el-button :icon="Refresh" :loading="loading" @click="loadCommunities">刷新列表</el-button>
       <el-button type="primary" :icon="Plus" @click="openCreateDialog">新建社区</el-button>
@@ -138,7 +135,6 @@ onMounted(() => {
           <el-icon class="panel-icon"><OfficeBuilding /></el-icon>
           <div>
             <h2 class="panel-title">已绑定社区（{{ communities.length }} 个）</h2>
-            <p class="panel-sub">新建后的社区将自动绑定到当前区域管理员账号名下，可立即前往配置调度员或查看运营看板</p>
           </div>
         </div>
       </div>
@@ -199,7 +195,7 @@ onMounted(() => {
         <el-form-item label="社区名称" prop="communityName">
           <el-input
             v-model="form.communityName"
-            placeholder="请输入2-50字社区名称，如：颐邻·滨江新苑"
+            placeholder="请输入2-50字社区名称，如：滨江新苑"
             maxlength="50"
             show-word-limit
           />

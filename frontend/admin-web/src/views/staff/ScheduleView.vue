@@ -435,7 +435,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <PageContainer title="排班管理" description="按周编排服务人员早、中、晚班次接单容量与在岗排班状态">
+  <PageContainer title="排班管理">
     <section class="schedule-toolbar yilin-card" aria-label="排班工具栏">
       <div class="toolbar-seg week-nav">
         <el-button :icon="ArrowLeft" @click="shiftWeek(-1)">上一周</el-button>
@@ -573,7 +573,7 @@ onMounted(async () => {
                     </div>
                     <div class="pill-sub">
                       <span>{{ ScheduleStatusLabelMap[item.scheduleStatus] || item.scheduleStatus }}</span>
-                      <span v-if="isAreaAdmin" class="pill-comm">{{ item.communityName.replace('颐邻·', '') }}</span>
+                      <span v-if="isAreaAdmin" class="pill-comm">{{ item.communityName }}</span>
                     </div>
                   </button>
                 </div>
@@ -719,7 +719,7 @@ onMounted(async () => {
             end-placeholder="结束日期"
             style="width: 100%"
           />
-          <div class="form-hint">单次跨度不得超过 31 天；已存在排班组合将自动跳过并统计</div>
+          <div class="form-hint">每次最多 31 天，已有排班将跳过</div>
         </el-form-item>
         <el-form-item label="班次时段" prop="shiftSlots">
           <el-checkbox-group v-model="batchForm.shiftSlots">

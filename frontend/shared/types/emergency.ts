@@ -1,5 +1,6 @@
 /** 紧急事件上报请求体 */
 export interface EmergencyReportRequest {
+  requestId?: string;
   elderId: number;
   eventType: 'FALL' | 'DISCOMFORT' | 'DEVICE_ALERT' | 'OTHER' | string;
   severityLevel?: 'LOW' | 'MEDIUM' | 'HIGH' | string;
@@ -26,6 +27,11 @@ export interface EmergencyResolveRequest {
 
 /** 紧急事件展示对象 */
 export interface EmergencyEventVO {
+  communityNotified?: number | null;
+  areaNotified?: number | null;
+  escalatedAt?: string | null;
+  responseDueAt?: string | null;
+  remindedAt?: string | null;
   id: number;
   eventNo: string;
   communityId: number;

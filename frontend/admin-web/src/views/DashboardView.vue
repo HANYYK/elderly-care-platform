@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import OperationsPanel from "@/components/OperationsPanel.vue";
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import * as echarts from 'echarts/core';
@@ -118,15 +119,13 @@ const pageTitle = computed(() => {
 });
 
 const headerDescription = computed(() => {
-  const userName = authStore.user?.realName || authStore.user?.username || '用户';
   if (isAreaAdmin.value) {
-    const boundCount = boundCommunities.value.length;
     if (selectedCommunityName.value) {
-      return `你好，${userName} · 单社区运营视图：${selectedCommunityName.value}（共绑定 ${boundCount} 个社区）`;
+      return `统计范围：${selectedCommunityName.value}`;
     }
-    return `你好，${userName} · 区域多社区汇总视图 · 已绑定 ${boundCount} 个社区`;
+    return `统计范围：全部社区（${boundCommunities.value.length} 个）`;
   }
-  return `你好，${userName} · 当前社区：${authStore.user?.communityName || '本社区'}`;
+  return `当前社区：${authStore.user?.communityName || '本社区'}`;
 });
 
 const completionRateText = computed(() => {
@@ -692,7 +691,7 @@ onUnmounted(() => {
           @change="handleScopeChange"
         >
           <el-option
-            :label="`全部我的社区（${boundCommunities.length}）`"
+            :label="`全部社区（${boundCommunities.length}）`"
             :value="ALL_COMMUNITIES_VALUE"
           />
           <el-option
@@ -712,6 +711,8 @@ onUnmounted(() => {
         刷新数据
       </el-button>
     </template>
+    <OperationsPanel :community-id="selectedCommunityId" />
+
 
     <div v-if="isAreaAdminZeroCommunities" class="panel-card yilin-card zero-community-empty">
       <el-empty description="尚未绑定任何社区，请先在「我的社区」中新建服务社区" :image-size="92">

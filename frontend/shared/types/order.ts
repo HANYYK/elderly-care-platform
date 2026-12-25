@@ -1,6 +1,7 @@
 import type { ShiftSlot } from './schedule';
 
 export interface OrderVO {
+  categorySnapshot?: string; durationSnapshot?: number;
   id: number;
   orderNo: string;
   communityId: number;
@@ -41,6 +42,7 @@ export interface OrderDispatchVO {
 }
 
 export interface OrderDetailVO extends OrderVO {
+  serviceDetails?: string;
   elderAddress: string;
   reviewerId: number | null;
   reviewerName: string | null;
@@ -69,6 +71,9 @@ export interface DispatchRejectRequest {
 }
 
 export interface RecommendStaffVO {
+  remainingMinutes: number;
+  familiarServiceCount: number;
+  scoreBreakdown: Record<string,number>;
   staffId: number;
   staffCode: string;
   staffName: string;
@@ -95,11 +100,13 @@ export interface DispatchResultVO {
 }
 
 export interface ExecutionRecordVO {
+  taskResults?: string;
   id: number;
   orderId: number;
   staffId: number;
   staffName: string;
   checkInTime: string | null;
+  arrivalConfirmed?: boolean | null;
   checkOutTime: string | null;
   serviceMinutes: number | null;
   serviceSummary: string | null;
@@ -121,6 +128,7 @@ export interface FileUploadVO {
 }
 
 export interface CheckInRequest {
+  arrivalConfirmed?: boolean;
   checkInPhotoKey: string;
   lng?: number;
   lat?: number;
@@ -140,6 +148,7 @@ export interface DepartResultVO {
 }
 
 export interface SubmitExecutionRequest {
+  completedTasks?: string[];
   serviceSummary: string;
   abnormalNote?: string;
 }
@@ -172,6 +181,7 @@ export interface EvaluationVO {
 }
 
 export interface OrderCreateRequest {
+  requestId?: string; confirmSlotConflict?: boolean; serviceDetails?: Record<string,string>;
   elderId: number;
   serviceItemId: number;
   appointmentDate: string;
@@ -182,6 +192,7 @@ export interface OrderCreateRequest {
 }
 
 export interface OrderQueryParams {
+  elderId?: number;
   pageNum?: number;
   pageSize?: number;
   orderStatus?: string;

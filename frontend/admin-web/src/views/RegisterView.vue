@@ -130,27 +130,12 @@ onMounted(() => {
 
 <template>
   <div class="register-page">
-    <section class="brand-panel" aria-label="区域管理员注册说明">
-      <div class="brand-inner">
-        <span class="brand-badge">颐邻云 · 智慧养老</span>
-        <h1 class="brand-title">开通区域管理员账号</h1>
-        <p class="brand-desc">
-          注册后将自动为您创建并绑定首个养老服务社区，随后可在管理后台新建社区调度员并统筹多社区运营。
-        </p>
+    <main class="register-card">
+      <header class="register-header">
+        <h1 class="form-heading">区域管理员注册</h1>
+      </header>
 
-        <ul class="feature-list">
-          <li>自主创建并管理名下多个社区</li>
-          <li>为每个绑定社区配置专职调度员账号</li>
-          <li>支持跨绑定社区汇总看板与单社区明细切换</li>
-        </ul>
-      </div>
-    </section>
-
-    <section class="form-panel">
-      <div class="form-box">
-        <h2 class="form-heading">区域管理员注册</h2>
-        <p class="form-sub">填写账号与首个管理社区信息，注册完成后跳转登录</p>
-
+      <section class="form-panel">
         <el-alert
           v-if="errorHint"
           :title="errorHint"
@@ -211,9 +196,10 @@ onMounted(() => {
               <el-form-item label="首个社区名称" prop="communityName">
                 <el-input
                   v-model="form.communityName"
-                  placeholder="如：颐邻·梧桐苑社区"
+                  placeholder="如：梧桐苑社区"
                   :prefix-icon="OfficeBuilding"
                 />
+                <div class="field-hint">注册时将创建并绑定此社区</div>
               </el-form-item>
             </el-col>
             <el-col :xs="24" :sm="12">
@@ -245,7 +231,7 @@ onMounted(() => {
             :loading="loading"
             class="submit-btn"
           >
-            立即注册区域管理员
+            注册
           </el-button>
         </el-form>
 
@@ -253,86 +239,54 @@ onMounted(() => {
           <span>已有管理后台账号？</span>
           <el-button link type="primary" @click="router.push('/login')">返回登录</el-button>
         </div>
-      </div>
-    </section>
+      </section>
+    </main>
   </div>
 </template>
 
 <style scoped>
 .register-page {
   min-height: 100vh;
-  display: grid;
-  grid-template-columns: 0.92fr 1.18fr;
+  padding: 28px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background:
+    radial-gradient(circle at 18% 12%, rgba(30, 64, 175, 0.08), transparent 42%),
+    radial-gradient(circle at 84% 88%, rgba(15, 118, 110, 0.08), transparent 46%),
+    var(--yilin-bg);
+}
+
+.register-card {
+  width: min(580px, 100%);
   background: var(--yilin-surface);
+  border: 1px solid var(--yilin-border-subtle);
+  border-radius: 18px;
+  overflow: hidden;
+  box-shadow: 0 20px 44px -22px rgba(15, 23, 42, 0.16);
 }
 
-.brand-panel {
-  padding: 48px 52px;
-  background: linear-gradient(155deg, #1e293b 0%, #0f172a 100%);
+.register-header {
+  padding: 22px 28px;
+  background: linear-gradient(155deg, #16294d 0%, #0f1e3a 100%);
   color: #ffffff;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.brand-inner {
-  width: min(440px, 100%);
-}
-
-.brand-badge {
-  display: inline-flex;
-  padding: 5px 12px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.14);
-  font-size: var(--yilin-font-xs);
-  font-weight: 600;
-}
-
-.brand-title {
-  margin: 20px 0 12px;
-  font-size: 30px;
-  font-weight: 700;
-  line-height: 1.25;
-}
-
-.brand-desc {
-  margin: 0 0 28px;
-  font-size: var(--yilin-font-sm);
-  line-height: 1.7;
-  color: rgba(255, 255, 255, 0.84);
-}
-
-.feature-list {
-  margin: 0;
-  padding-left: 18px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  font-size: var(--yilin-font-sm);
-  color: rgba(255, 255, 255, 0.92);
-}
-
-.form-panel {
-  padding: 40px 48px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.form-box {
-  width: min(540px, 100%);
 }
 
 .form-heading {
-  margin: 0 0 6px;
-  font-size: 24px;
+  margin: 0;
+  font-size: var(--yilin-font-xl);
   font-weight: 700;
-  color: var(--yilin-text-primary);
+  color: #ffffff;
 }
 
-.form-sub {
-  margin: 0 0 24px;
+.form-panel {
+  padding: 24px 28px 28px;
+}
+
+.field-hint {
+  margin-top: 4px;
   font-size: var(--yilin-font-sm);
+  line-height: 1.4;
   color: var(--yilin-text-muted);
 }
 
@@ -355,6 +309,7 @@ onMounted(() => {
   justify-content: center;
   font-weight: 700;
   font-size: 15px;
+  font-variant-numeric: tabular-nums;
   color: #0f172a;
   letter-spacing: 0.5px;
 }
@@ -375,17 +330,10 @@ onMounted(() => {
   color: var(--yilin-text-secondary);
 }
 
-@media (max-width: 900px) {
-  .register-page {
-    grid-template-columns: 1fr;
-  }
-
-  .brand-panel {
-    padding: 32px 24px;
-  }
-
+@media (max-width: 600px) {
+  .register-header,
   .form-panel {
-    padding: 28px 20px;
+    padding: 20px;
   }
 }
 </style>
