@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { usePagedList } from '@/composables/usePagedList';
 import { computed, onMounted, reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { showFailToast, showSuccessToast, type UploaderFileListItem } from 'vant';
@@ -28,10 +29,8 @@ const activeTab = ref<StaffTaskTab>('DISPATCHED');
 const emptyDescription = computed(() =>
   activeTab.value === 'COMPLETED' ? '还没有完成的服务' : '暂无待服务订单',
 );
-const loading = ref(false);
 const refreshing = ref(false);
 const acceptingOrderId = ref<number | null>(null);
-const taskList = ref<OrderVO[]>([]);
 
 // 拒单弹窗状态
 const rejectPopupVisible = ref(false);
@@ -64,75 +63,27 @@ const submitTarget = ref<OrderVO | null>(null);
 const submitForm = reactive({
   serviceSummary: '',
   abnormalNote: '',
+  careAdvice: '',
 });
 
-async function fetchTasks(silent = false) {
-  if (!silent) {
-    loading.value = true;
-  }
+const { rows: taskList, loading, busy, failed, more, loadMore, reload } =
+  usePagedList<OrderVO>(async (pageNum, pageSize) => {
+    const tab = activeTab.value;
+    const statuses = tab === 'IN_SERVICE' ? 'ACCEPTED,IN_SERVICE'
+      : tab === 'COMPLETED' ? 'COMPLETED,EVALUATED' : tab;
+    return (await pageOrdersApi({ pageNum, pageSize, statuses, assignedToMe: true })).data;
+  });
+
+async function fetchTasks() {
   try {
-    if (activeTab.value === 'IN_SERVICE') {
-      // 合并已接单待签到(ACCEPTED)与服务执行中(IN_SERVICE)，确保接单后可直接发起上门签到
-      const [acceptedRes, inServiceRes] = await Promise.all([
-        pageOrdersApi({
-          pageNum: 1,
-          pageSize: 50,
-          orderStatus: OrderStatus.ACCEPTED,
-          assignedToMe: true,
-        }),
-        pageOrdersApi({
-          pageNum: 1,
-          pageSize: 50,
-          orderStatus: OrderStatus.IN_SERVICE,
-          assignedToMe: true,
-        }),
-      ]);
-      taskList.value = [...acceptedRes.data.records, ...inServiceRes.data.records];
-    } else if (activeTab.value === 'COMPLETED') {
-      // 合并 COMPLETED（已完成待评价）与 EVALUATED（已评价），满足历史记录完整展示
-      const [completedRes, evaluatedRes] = await Promise.all([
-        pageOrdersApi({
-          pageNum: 1,
-          pageSize: 50,
-          orderStatus: OrderStatus.COMPLETED,
-          assignedToMe: true,
-        }),
-        pageOrdersApi({
-          pageNum: 1,
-          pageSize: 50,
-          orderStatus: OrderStatus.EVALUATED,
-          assignedToMe: true,
-        }),
-      ]);
-      const dedupMap = new Map<number, OrderVO>();
-      for (const item of [...completedRes.data.records, ...evaluatedRes.data.records]) {
-        dedupMap.set(item.id, item);
-      }
-      taskList.value = Array.from(dedupMap.values()).sort((a, b) => {
-        const timeA = a.updateTime || a.createTime || '';
-        const timeB = b.updateTime || b.createTime || '';
-        if (timeA !== timeB) return timeB.localeCompare(timeA);
-        return b.id - a.id;
-      });
-    } else {
-      const res = await pageOrdersApi({
-        pageNum: 1,
-        pageSize: 50,
-        orderStatus: activeTab.value,
-        assignedToMe: true,
-      });
-      taskList.value = res.data.records;
-    }
-  } catch {
-    // 统一由拦截器提示
+    await reload();
   } finally {
-    loading.value = false;
     refreshing.value = false;
   }
 }
 
 async function handlePullRefresh() {
-  await fetchTasks(true);
+  await fetchTasks();
 }
 
 function tagType(status: string): 'primary' | 'success' | 'warning' | 'danger' | 'default' {
@@ -309,6 +260,7 @@ function openSubmitPopup(order: OrderVO) {
   submitTarget.value = order;
   submitForm.serviceSummary = '';
   submitForm.abnormalNote = '';
+  submitForm.careAdvice = '';
   submitPopupVisible.value = true;
 }
 
@@ -323,6 +275,7 @@ async function confirmSubmitExecution() {
   try {
     const res = await submitOrderExecutionApi(submitTarget.value.id, {
       serviceSummary: summary,
+      careAdvice: submitForm.careAdvice.trim() || undefined,
       abnormalNote: submitForm.abnormalNote.trim() || undefined,
     });
     const mins = res.data.serviceMinutes ?? 0;
@@ -361,7 +314,8 @@ onMounted(() => {
 
     <van-pull-refresh v-model="refreshing" class="tasks-pull-refresh" @refresh="handlePullRefresh">
       <van-skeleton title :row="5" :loading="loading">
-        <div v-if="taskList.length === 0" class="elder-card empty-card">
+        <van-button v-if="failed && !taskList.length" block plain @click="loadMore">加载失败，点击重试</van-button>
+        <div v-else-if="taskList.length === 0" class="elder-card empty-card">
           <van-empty :description="emptyDescription">
             <template #image>
               <svg viewBox="0 0 120 100" width="96" height="80" fill="none" aria-hidden="true">
@@ -469,6 +423,12 @@ onMounted(() => {
           </div>
         </article>
       </div>
+      <template v-if="taskList.length">
+        <van-button v-if="more" block plain round :loading="busy" @click="loadMore">
+          {{ failed ? '加载失败，点击重试' : '加载更多' }}
+        </van-button>
+        <p v-else role="status" style="text-align: center">已显示全部记录</p>
+      </template>
     </van-skeleton>
     </van-pull-refresh>
 
@@ -570,6 +530,14 @@ onMounted(() => {
           rows="2"
           maxlength="500"
           placeholder="如发现居家安全隐患或身体异常请备注"
+          class="sheet-textarea"
+        />
+        <p class="sheet-tip">填写异常后会通知社区跟进。异常与注意事项将展示给老人及已绑定家属。</p>
+        <textarea
+          v-model="submitForm.careAdvice"
+          rows="2"
+          maxlength="500"
+          placeholder="选填：后续照护注意事项"
           class="sheet-textarea"
         />
         <div class="sheet-actions">
@@ -709,10 +677,18 @@ onMounted(() => {
 }
 
 .sheet-wrap {
+  max-height: 85vh;
+  overflow-y: auto;
   padding: 1.25rem 1rem 1.5rem;
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
+}
+
+.sheet-tip {
+  margin: 0;
+  font-size: var(--elder-scale-small);
+  color: var(--elder-text-secondary);
 }
 
 .sheet-title {

@@ -35,6 +35,13 @@ public class OrderVO {
     private String remark;
     private BigDecimal totalAmount;
     private String orderStatus;
+    private String planId;
+    private String followStatus;
+    private LocalDateTime followStartedAt;
+    private LocalDateTime followClosedAt;
+    private String followResult;
+    private Long followStartedBy;
+    private Long followClosedBy;
     private LocalDateTime createTime;
     private LocalDateTime updateTime;
 }

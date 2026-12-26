@@ -4,6 +4,7 @@ import lombok.Data;
 import org.springframework.format.annotation.DateTimeFormat;
 
 import java.time.LocalDate;
+import java.util.List;
 
 /**
  * 订单分页查询参数
@@ -11,6 +12,9 @@ import java.time.LocalDate;
 @Data
 public class OrderQueryRequest {
     private Long elderId;
+    private String planId;
+    private String followStatus;
+    private List<String> statuses;
 
 
     private long pageNum = 1L;

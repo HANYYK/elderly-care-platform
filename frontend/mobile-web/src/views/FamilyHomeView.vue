@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CarePanel from '@/components/CarePanel.vue';
 import { computed, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import {
@@ -6,8 +7,6 @@ import {
   RoleLabelMap,
   formatDateTime,
   type FamilyRelationVO,
-  type NotificationVO,
-
 } from '@shared/index';
 import { listMyFamilyBindingsApi } from '@/api/familyBinding';
 import { getUnreadCountApi, pageNotificationsApi } from '@/api/notification';
@@ -27,14 +26,16 @@ interface ElderOverviewCard {
   latestNotifyTime: string | null;
 }
 
+const expandedId = ref<number>();
+const careRefreshKey = ref(0);
 const router = useRouter();
 const authStore = useMobileAuthStore();
 
 const loading = ref(false);
+const overviewFailed = ref(false);
 const refreshing = ref(false);
 const bindings = ref<FamilyRelationVO[]>([]);
 const summary = ref<{elderId:number;activeCount:number;confirmCount:number;completedCount:number;lastActivity:string}[]>([]);
-const notifications = ref<NotificationVO[]>([]);
 const notificationStore = useMobileNotificationStore();
 const unreadCount = computed(() => notificationStore.unreadCount);
 
@@ -48,9 +49,9 @@ const pendingBindingCount = computed(
   () => bindings.value.filter((item) => item.bindStatus === 'PENDING').length,
 );
 
-const hasUrgentUnread = computed(() =>
-  notifications.value.some((n) => n.isRead === 0 && n.notifyType === 'EMERGENCY'),
-);
+const urgentCount = ref(0);
+const urgentFailed = ref(false);
+const hasUrgentUnread = computed(() => urgentCount.value > 0);
 
 const elderCards = computed<ElderOverviewCard[]>(() => {
   return approvedBindings.value.map((bind) => {
@@ -72,25 +73,30 @@ const elderCards = computed<ElderOverviewCard[]>(() => {
   }).sort((a,b)=>b.pendingConfirmCount-a.pendingConfirmCount || b.inProgressCount-a.inProgressCount);
 });
 
+async function loadAlerts() {
+  const [unread, urgent] = await Promise.all([
+    getUnreadCountApi().catch(() => null),
+    pageNotificationsApi({ pageNum: 1, pageSize: 1, notifyType: 'EMERGENCY', isRead: 0 }).catch(() => null),
+  ]);
+  urgentFailed.value = !urgent;
+  urgentCount.value = urgent?.data.total ?? 0;
+  if (unread) notificationStore.setUnreadCount(Number(unread.data));
+}
+
 async function loadFamilyOverview(silent = false) {
   if (!silent) {
     loading.value = true;
   }
+  overviewFailed.value = false;
   try {
-    const [bindRes, orderRes, unreadRes, notifyRes] = await Promise.all([
+    const [bindRes, orderRes] = await Promise.all([
       listMyFamilyBindingsApi(),
       http.get<typeof summary.value>('/orders/family-summary'),
-      getUnreadCountApi().catch(() => ({ data: 0 })),
-      pageNotificationsApi({ pageNum: 1, pageSize: 20 }).catch(() => ({
-        data: { records: [] as NotificationVO[] },
-      })),
     ]);
     bindings.value = bindRes.data ?? [];
     summary.value = orderRes.data ?? [];
-    notificationStore.setUnreadCount(Number(unreadRes.data ?? 0));
-    notifications.value = notifyRes.data?.records ?? [];
   } catch {
-    // 统一由拦截器提示
+    overviewFailed.value = true;
   } finally {
     loading.value = false;
     refreshing.value = false;
@@ -98,7 +104,8 @@ async function loadFamilyOverview(silent = false) {
 }
 
 async function handlePullRefresh() {
-  await loadFamilyOverview(true);
+  careRefreshKey.value++;
+  await Promise.all([loadAlerts(), loadFamilyOverview(true)]);
 }
 
 function goBookingForElder(elderId: number) {
@@ -110,6 +117,7 @@ function goOrdersForElder(elderId: number) {
 }
 
 onMounted(() => {
+  void loadAlerts();
   void loadFamilyOverview();
 });
 </script>
@@ -132,7 +140,7 @@ onMounted(() => {
     </section>
 
     <button
-      v-if="unreadCount > 0"
+      v-if="unreadCount > 0 || hasUrgentUnread || urgentFailed"
       type="button"
       class="unread-strip touch-target"
       :class="{ 'is-urgent': hasUrgentUnread }"
@@ -142,9 +150,11 @@ onMounted(() => {
         <van-icon :name="hasUrgentUnread ? 'warning-o' : 'bell-o'" size="20" aria-hidden="true" />
         <span class="strip-text">
           {{
-            hasUrgentUnread
-              ? `重要提醒 · ${unreadCount} 条未读消息`
-              : `${unreadCount} 条未读消息`
+            urgentFailed
+              ? '未能核实紧急消息，点击查看消息中心'
+              : hasUrgentUnread
+                ? `紧急未读 ${urgentCount} 条，共 ${Math.max(unreadCount, urgentCount)} 条未读，请及时查看`
+                : `${unreadCount} 条未读消息`
           }}
         </span>
       </span>
@@ -165,7 +175,8 @@ onMounted(() => {
       </div>
 
       <van-skeleton title :row="4" :loading="loading">
-        <div v-if="elderCards.length === 0" class="elder-card empty-bind-card">
+        <van-button v-if="overviewFailed" block plain @click="loadFamilyOverview()">照护总览加载失败，点击重试</van-button>
+        <div v-else-if="elderCards.length === 0" class="elder-card empty-bind-card">
           <van-empty description="还没有绑定家人">
             <template #image>
               <svg viewBox="0 0 120 100" width="88" height="74" fill="none" aria-hidden="true">
@@ -261,6 +272,21 @@ onMounted(() => {
                 看记录
               </van-button>
             </div>
+            <van-button
+              block
+              plain
+              round
+              type="primary"
+              style="margin-top: 8px"
+              @click="expandedId = expandedId === card.elderId ? undefined : card.elderId"
+            >
+              {{ expandedId === card.elderId ? '收起动态' : '查看照护动态与推荐服务' }}
+            </van-button>
+            <CarePanel
+              v-if="expandedId === card.elderId"
+              :key="`${card.elderId}-${careRefreshKey}`"
+              :elder-id="card.elderId"
+            />
           </article>
         </div>
       </van-skeleton>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CarePanel from '@/components/CarePanel.vue';
 import { computed, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import {
@@ -16,17 +17,13 @@ import { useMobileNotificationStore } from '@/stores/notification';
 import FamilyHomeView from '@/views/FamilyHomeView.vue';
 
 import {pageOrdersApi} from '@/api/order';
-import {OrderStatusLabelMap, ShiftSlotLabelMap, type OrderVO} from '@shared/index';
-const visits = ref<OrderVO[]>([]);
+import {type OrderVO} from '@shared/index';
+const careRefreshKey = ref(0);
 const last = ref<OrderVO>();
 async function loadVisits(){
-  const date=new Date();
-  const today=[date.getFullYear(),String(date.getMonth()+1).padStart(2,'0'),String(date.getDate()).padStart(2,'0')].join('-');
-  const [current,done,rated]=await Promise.all([
-    pageOrdersApi({pageNum:1,pageSize:50,dateFrom:today,dateTo:today}),
+  const [done,rated]=await Promise.all([
     pageOrdersApi({pageNum:1,pageSize:1,orderStatus:'COMPLETED'}),
     pageOrdersApi({pageNum:1,pageSize:1,orderStatus:'EVALUATED'})]);
-  visits.value=current.data.records.filter(o=>!['CANCELLED','REVIEW_REJECTED','COMPLETED','EVALUATED'].includes(o.orderStatus));
   last.value=[...done.data.records,...rated.data.records].sort((a,b)=>b.appointmentDate.localeCompare(a.appointmentDate))[0];
 }
 const router = useRouter();
@@ -73,6 +70,7 @@ async function loadHomeData(silent = false) {
 }
 
 async function handlePullRefresh() {
+  careRefreshKey.value++;
   try {
     const [, , unreadRes] = await Promise.all([
       loadHomeData(true),
@@ -169,9 +167,8 @@ onMounted(() => {
       </button>
     </section>
 
-    <van-cell v-for="visit in visits" :key="visit.id" is-link :to="'/orders/'+visit.id"
-      :title="'今日 · '+visit.serviceItemName" :label="ShiftSlotLabelMap[visit.appointmentSlot]+' · '+OrderStatusLabelMap[visit.orderStatus]" />
-    <van-cell v-if="last" is-link :to="{path:'/booking',query:{serviceItemId:last.serviceItemId}}" :title="'再次预约 · '+last.serviceItemName"/>
+    <section class="elder-card"><CarePanel :key="careRefreshKey" /></section>
+    <van-cell v-if="last" is-link :to="{path:'/booking',query:{repeatId:last.id,elderId:last.elderId,serviceItemId:last.serviceItemId}}" :title="'再次预约 · '+last.serviceItemName"/>
     <section class="quick-actions" aria-label="常用服务">
       <button v-for="[type,label,icon] in [['CLEANING','上门助洁','brush-o'],['BATH','上门助浴','hot-o'],['ESCORT','陪同就医','guide-o'],['MEAL','助餐服务','shop-o']]"
         :key="type" :aria-label="label" type="button" class="elder-card action-card touch-target" @click="router.push({path:'/services',query:{category:type}})">

@@ -1,6 +1,7 @@
 package com.yilin.elderlycare.module.order.mapper;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
+import com.yilin.elderlycare.module.order.dto.CareEvent;
 import com.yilin.elderlycare.module.order.entity.ServiceOrder;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
@@ -14,6 +15,37 @@ import java.util.List;
  */
 @Mapper
 public interface ServiceOrderMapper extends BaseMapper<ServiceOrder> {
+
+    @Select("""
+            SELECT id, item_name, kind, occurred_at FROM (
+                SELECT o.id, i.item_name, k.kind,
+                       CASE k.kind
+                         WHEN '预约提交' THEN o.create_time
+                         WHEN '服务人员已出发' THEN o.depart_time
+                         WHEN '上门签到' THEN r.check_in_time
+                         WHEN '服务完成' THEN r.check_out_time
+                         WHEN '异常待跟进' THEN IF(o.follow_status IS NULL, NULL, r.check_out_time)
+                         WHEN '社区开始跟进' THEN o.follow_started_at
+                         WHEN '跟进已完成' THEN o.follow_closed_at
+                         WHEN '已确认服务' THEN r.confirmed_at
+                       END AS occurred_at, k.seq
+                FROM service_order o
+                JOIN service_item i ON i.id=o.service_item_id
+                LEFT JOIN service_execution_record r ON r.order_id=o.id AND r.deleted=0
+                CROSS JOIN (
+                    SELECT 1 seq, '预约提交' kind UNION ALL SELECT 2,'服务人员已出发'
+                    UNION ALL SELECT 3,'上门签到' UNION ALL SELECT 4,'服务完成'
+                    UNION ALL SELECT 5,'异常待跟进' UNION ALL SELECT 6,'已确认服务'
+                    UNION ALL SELECT 7,'社区开始跟进' UNION ALL SELECT 8,'跟进已完成'
+                ) k
+                WHERE o.deleted=0 AND o.elder_id=#{elderId}
+            ) events WHERE occurred_at IS NOT NULL
+            ORDER BY occurred_at DESC, id DESC, seq DESC LIMIT 11 OFFSET #{offset}
+            """)
+    List<CareEvent> careEvents(@Param("elderId") Long elderId, @Param("offset") int offset);
+
+
+
 
     /**
      * 按订单号全表查重（含已逻辑删除记录，避免唯一键冲突）

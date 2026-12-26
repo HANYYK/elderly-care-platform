@@ -2,6 +2,13 @@ import type { ShiftSlot } from './schedule';
 
 export interface OrderVO {
   categorySnapshot?: string; durationSnapshot?: number;
+  planId?: string | null;
+  followStatus?: string | null;
+  followStartedAt?: string | null;
+  followClosedAt?: string | null;
+  followResult?: string | null;
+  followStartedBy?: number | null;
+  followClosedBy?: number | null;
   id: number;
   orderNo: string;
   communityId: number;
@@ -111,6 +118,7 @@ export interface ExecutionRecordVO {
   serviceMinutes: number | null;
   serviceSummary: string | null;
   abnormalNote: string | null;
+  careAdvice?: string | null;
   execStatus: string;
   confirmedByUserId: number | null;
   confirmedByName: string | null;
@@ -151,6 +159,7 @@ export interface SubmitExecutionRequest {
   completedTasks?: string[];
   serviceSummary: string;
   abnormalNote?: string;
+  careAdvice?: string;
 }
 
 export interface ConfirmOrderRequest {
@@ -192,7 +201,10 @@ export interface OrderCreateRequest {
 }
 
 export interface OrderQueryParams {
+  followStatus?: string;
+  planId?: string;
   elderId?: number;
+  statuses?: string;
   pageNum?: number;
   pageSize?: number;
   orderStatus?: string;

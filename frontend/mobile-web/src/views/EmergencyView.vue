@@ -42,6 +42,7 @@ const QUICK_DESCRIPTIONS = [
 
 const loading = ref(true);
 const loadFailed = ref(false);
+const contactFailed = ref(false);
 const submitting = ref(false);
 const confirming = ref(false);
 const elders = ref<ElderProfileVO[]>([]);
@@ -79,8 +80,32 @@ function selectElder(elder: ElderProfileVO) {
   form.severityLevel = 'HIGH';
 }
 
-function applyQuickDescription(text: string) {
-  form.description = text;
+async function applyQuickDescription(text: string) {
+  const original = form.description;
+  if (!original.trim()) {
+    form.description = text;
+    return;
+  }
+  if (original.length + 1 + text.length > 500) {
+    showFailToast('追加后超过500字，已保留原文');
+    return;
+  }
+  try {
+    await openConfirmDialog({ title: '将这句话追加到描述末尾？', message: text, confirmButtonText: '追加' });
+    form.description = original + '\n' + text;
+  } catch {
+    // 取消时保留原文
+  }
+}
+
+async function loadContacts() {
+  contactFailed.value = false;
+  try {
+    communities.value = (await listCommunitiesApi()).data;
+  } catch {
+    communities.value = [];
+    contactFailed.value = true;
+  }
 }
 
 async function initData() {
@@ -204,10 +229,7 @@ onUnmounted(()=>{
 });
 onMounted(() => {
   document.addEventListener('visibilitychange', handleVisibilityChange);
-  void listCommunitiesApi().then(res => { communities.value = res.data; }).catch(() => {
-    // 联系电话不可用时仍允许上报
-    communities.value = [];
-  });
+  void loadContacts();
   void initData();
 });
 </script>
@@ -230,6 +252,10 @@ onMounted(() => {
         </div>
       </div>
     </div>
+
+    <van-button v-if="contactFailed" block plain @click="loadContacts">
+      社区电话加载失败，点击重试（不影响求助）
+    </van-button>
 
     <!-- 提交成功后：展示“社区已收到”回执 -->
     <section

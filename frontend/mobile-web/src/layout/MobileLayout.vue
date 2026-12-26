@@ -5,6 +5,12 @@ import { useMobileAuthStore } from '@/stores/auth';
 import { useMobileNotificationStore } from '@/stores/notification';
 import { safeBack } from '@/utils/navigation';
 
+const elderTabs = [
+  { path: '/home', icon: 'wap-home-o', label: '首页' },
+  { path: '/services', icon: 'apps-o', label: '服务分类' },
+  { path: '/orders', icon: 'orders-o', label: '我的订单' },
+  { path: '/profile', icon: 'user-o', label: '我的' },
+];
 const route = useRoute();
 const content = ref<HTMLElement>();
 watch(() => route.path, () => content.value?.scrollTo(0, 0), { flush: 'post' });
@@ -80,7 +86,7 @@ function handleBack() {
       <router-view />
     </main>
 
-    <div class="mobile-bottom-dock">
+    <div class="mobile-bottom-dock" :class="{ 'elder-dock': !authStore.isWorker && !isFamilyPort && !hideTabbar }">
       <div id="mobile-actions"></div>
 
       <van-tabbar
@@ -114,19 +120,20 @@ function handleBack() {
         <van-tabbar-item replace to="/profile" icon="user-o" :badge="unreadBadge">我的</van-tabbar-item>
       </van-tabbar>
 
-      <van-tabbar
-        v-else-if="!hideTabbar"
-        route
-        :fixed="false"
-        :safe-area-inset-bottom="false"
-        active-color="#0f5f59"
-        inactive-color="#4b5563"
-      >
-        <van-tabbar-item replace to="/home" icon="wap-home-o">首页</van-tabbar-item>
-        <van-tabbar-item replace to="/services" icon="apps-o">服务分类</van-tabbar-item>
-        <van-tabbar-item replace to="/orders" icon="orders-o">我的订单</van-tabbar-item>
-        <van-tabbar-item replace to="/profile" icon="user-o" :badge="unreadBadge">我的</van-tabbar-item>
-      </van-tabbar>
+      <nav v-else-if="!hideTabbar" class="van-tabbar elder-tabs" aria-label="老人端主导航">
+        <RouterLink
+          v-for="tab in elderTabs"
+          :key="tab.path"
+          :to="tab.path"
+          replace
+          class="van-tabbar-item"
+          exact-active-class="van-tabbar-item--active"
+        >
+          <van-icon :name="tab.icon" :badge="tab.path === '/profile' ? unreadBadge : undefined"
+            class="van-tabbar-item__icon" aria-hidden="true" />
+          <span>{{ tab.label }}</span>
+        </RouterLink>
+      </nav>
     </div>
   </div>
 </template>
@@ -148,6 +155,29 @@ function handleBack() {
   flex: none;
   background: var(--elder-surface);
   padding-bottom: max(10px, env(safe-area-inset-bottom, 0px));
+}
+
+/* 安全区作为链接内部留白，整列都能接收点击。 */
+.mobile-bottom-dock.elder-dock {
+  position: relative;
+  z-index: 1;
+  padding-bottom: 0;
+}
+
+.elder-tabs {
+  --dock-inset: max(10px, env(safe-area-inset-bottom, 0px));
+  height: calc(var(--van-tabbar-height) + var(--dock-inset));
+  border-top: 1px solid var(--elder-border);
+}
+
+.mobile-layout .elder-tabs .van-tabbar-item {
+  padding-bottom: var(--dock-inset);
+  text-decoration: none;
+  color: #4b5563;
+}
+
+.mobile-layout .elder-tabs .van-tabbar-item--active {
+  color: #0f5f59;
 }
 
 #mobile-actions,

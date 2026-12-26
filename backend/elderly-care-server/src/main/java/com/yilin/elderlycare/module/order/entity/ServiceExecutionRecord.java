@@ -37,6 +37,8 @@ public class ServiceExecutionRecord extends BaseEntity {
     /** 异常情况补充说明 */
     private String abnormalNote;
 
+    private String careAdvice;
+
     /** 执行状态：IN_PROGRESS/SUBMITTED/CONFIRMED */
     private String execStatus;
 

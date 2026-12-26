@@ -89,6 +89,7 @@ const query = reactive({
   pageSize: 10,
   keyword: '',
   orderStatus: '',
+  followStatus: '',
   communityId: undefined as number | undefined,
   dateRange: null as [string, string] | null,
 });
@@ -152,6 +153,7 @@ async function fetchOrders() {
       pageSize: query.pageSize,
       keyword: query.keyword.trim() || undefined,
       orderStatus: query.orderStatus || undefined,
+      followStatus: query.followStatus || undefined,
       communityId: isAreaAdmin.value ? query.communityId : undefined,
       dateFrom: query.dateRange?.[0] || undefined,
       dateTo: query.dateRange?.[1] || undefined,
@@ -181,6 +183,7 @@ function applyRouteQuery() {
 }
 
 function handleReset() {
+  query.followStatus = '';
   query.keyword = '';
   query.orderStatus = '';
   query.communityId = undefined;
@@ -203,6 +206,7 @@ async function handleExportCsv() {
     if (!choice) return;
     const purpose=['','FOLLOW_UP','SCHEDULING','REPORT'][Number(choice.value)];
     const blob = await exportOrdersCsvApi(purpose,{
+      followStatus: query.followStatus || undefined,
       keyword: query.keyword.trim() || undefined,
       orderStatus: query.orderStatus || undefined,
       communityId: isAreaAdmin.value ? query.communityId : undefined,
@@ -238,8 +242,30 @@ async function reveal() {
   detailData.value=result.data;
   setTimeout(()=>{if(disclosure===request && drawerVisible.value)detailData.value=masked},60000);
 }
+const followText = ref('');
+const followBusy = ref(false);
+const followLabels: Record<string, string> = { OPEN: '待跟进', PROCESSING: '跟进中', CLOSED: '已处理' };
+async function updateFollow(row: OrderDetailVO) {
+  const action = row.followStatus === 'OPEN' ? 'start' : 'close';
+  const result = followText.value.trim();
+  if (action === 'close' && !result) return ElMessage.warning('请填写处理结果');
+  if (followBusy.value) return;
+  followBusy.value = true;
+  try {
+    await http.post('/orders/' + row.id + '/follow', { action, result });
+    ElMessage.success(action === 'start' ? '已受理' : '处理结果已保存');
+    if (detailData.value?.id === row.id && drawerVisible.value) await openDetailDrawer(row);
+    await fetchOrders();
+  } catch {
+    // 请求失败保留输入
+  } finally {
+    followBusy.value = false;
+  }
+}
+
 watch(drawerVisible, visible=>{if(!visible){disclosure++;detailData.value=null}});
 async function openDetailDrawer(row: OrderVO) {
+  followText.value = '';
   disclosure++;
   const seq = ++checkInPhotoSeq;
   revokeCheckInPhoto();
@@ -356,7 +382,7 @@ function goScheduleForDispatch() {
   if (!dispatchTarget.value) return;
   const target = dispatchTarget.value;
   dispatchDrawerVisible.value = false;
-  const staffIds = manualStaffOptions.value.map((s) => s.id).join(',');
+  const staffIds = scheduleStaffIds.value.join(',');
   router.push({
     path: '/staff/schedules',
     query: {
@@ -400,28 +426,63 @@ async function handleReviewSubmit() {
   }
 }
 
+const staffLoading = ref(false);
+const staffFailed = ref(false);
+const staffTotal = ref(0);
+let staffPage = 0;
+let staffKeyword = '';
+let staffRequest = 0;
+let drawerRequest = 0;
+const scheduleStaffIds = ref<number[]>([]);
+
+async function searchStaff(keyword: string, pageNum = 1) {
+  const target = dispatchTarget.value;
+  if (!target) return;
+  const current = ++staffRequest;
+  staffKeyword = keyword;
+  if (pageNum === 1) {
+    manualStaffId.value = undefined;
+    manualStaffOptions.value = [];
+    staffPage = 0;
+    staffTotal.value = 0;
+  }
+  staffLoading.value = true;
+  staffFailed.value = false;
+  try {
+    const { data } = await pageStaffApi({
+      pageNum,
+      pageSize: 50,
+      keyword: keyword.trim() || undefined,
+      serviceStatus: 'ACTIVE',
+      communityId: isAreaAdmin.value ? target.communityId : undefined,
+    });
+    if (current !== staffRequest) return;
+    staffPage = pageNum;
+    staffTotal.value = data.total;
+    manualStaffOptions.value = [...manualStaffOptions.value, ...data.records];
+    if (!keyword) scheduleStaffIds.value = manualStaffOptions.value.map((s) => s.id);
+  } catch {
+    if (current === staffRequest) staffFailed.value = true;
+  } finally {
+    if (current === staffRequest) staffLoading.value = false;
+  }
+}
+
 async function openDispatchDrawer(row: OrderVO) {
+  const current = ++drawerRequest;
   dispatchTarget.value = row;
-  manualStaffId.value = undefined;
+  scheduleStaffIds.value = [];
   recommendList.value = [];
   dispatchDrawerVisible.value = true;
   recommendLoading.value = true;
+  void searchStaff('');
   try {
-    const [recRes, staffRes] = await Promise.all([
-      recommendStaffApi(row.id),
-      pageStaffApi({
-        pageNum: 1,
-        pageSize: 50,
-        serviceStatus: 'ACTIVE',
-        communityId: isAreaAdmin.value ? row.communityId : undefined,
-      }),
-    ]);
-    recommendList.value = recRes.data;
-    manualStaffOptions.value = staffRes.data.records;
+    const res = await recommendStaffApi(row.id);
+    if (current === drawerRequest) recommendList.value = res.data;
   } catch {
-    // 统一由拦截器提示
+    // 手动搜索不依赖推荐接口
   } finally {
-    recommendLoading.value = false;
+    if (current === drawerRequest) recommendLoading.value = false;
   }
 }
 
@@ -507,6 +568,11 @@ onUnmounted(() => {
           <el-icon><Search /></el-icon>
         </template>
       </el-input>
+
+      <el-select v-model="query.followStatus" clearable placeholder="异常跟进" style="width: 155px" @change="handleSearch">
+        <el-option label="所有未处理完的异常" value="ACTIVE" />
+        <el-option v-for="(label, key) in followLabels" :key="key" :label="label" :value="key" />
+      </el-select>
 
       <el-select
         v-model="query.orderStatus"
@@ -611,6 +677,9 @@ onUnmounted(() => {
       <el-table-column label="操作" width="220" fixed="right">
           <template #default="{ row }">
             <div class="action-links">
+              <el-button v-if="row.followStatus" link type="warning" @click="openDetailDrawer(row)">
+                {{ followLabels[row.followStatus] }}
+              </el-button>
               <el-button link type="primary" :icon="View" @click="openDetailDrawer(row)">
                 详情
               </el-button>
@@ -677,6 +746,31 @@ onUnmounted(() => {
     >
       <div v-loading="detailLoading" class="drawer-body">
         <template v-if="detailData">
+          <el-card v-if="detailData.followStatus" shadow="never" style="margin-bottom: 16px">
+            <strong>服务异常 · {{ followLabels[detailData.followStatus] }}</strong>
+            <p v-if="executionData?.abnormalNote" style="margin: 8px 0">{{ executionData.abnormalNote }}</p>
+            <p v-if="detailData.followStartedAt" class="sub-text">受理时间 {{ formatDateTime(detailData.followStartedAt) }}</p>
+            <p v-if="detailData.followStatus === 'CLOSED'" style="margin: 8px 0">
+              <template v-if="detailData.followResult">处理结果：{{ detailData.followResult }}</template>
+              <template v-else>处理结果已脱敏（点击下方「查看 60 秒」查看详情）</template>
+              <span v-if="detailData.followClosedAt"> · {{ formatDateTime(detailData.followClosedAt) }}</span>
+            </p>
+            <template v-else-if="canReview && authStore.roles.includes(RoleCode.DISPATCHER)">
+              <el-input
+                v-if="detailData.followStatus === 'PROCESSING'"
+                v-model="followText"
+                type="textarea"
+                :rows="3"
+                maxlength="500"
+                show-word-limit
+                placeholder="填写处理经过和结果，将同步给老人和已绑定家属"
+                style="margin-top: 8px"
+              />
+              <el-button type="primary" style="margin-top: 12px" :loading="followBusy" @click="updateFollow(detailData)">
+                {{ detailData.followStatus === 'OPEN' ? '受理并跟进' : '提交处理结果' }}
+              </el-button>
+            </template>
+          </el-card>
           <el-descriptions :column="2" class="clean-descriptions">
             <el-descriptions-item label="订单编号">
               <span class="mono-code">{{ detailData.orderNo }}</span>
@@ -799,6 +893,9 @@ onUnmounted(() => {
                   </div>
                   <div v-if="executionData.serviceSummary" class="sub-text" style="color: #334155">
                     服务总结：{{ executionData.serviceSummary }}
+                  </div>
+                  <div v-if="executionData.careAdvice" class="sub-text" style="color: #334155">
+                    后续注意事项：{{ executionData.careAdvice }}
                   </div>
                   <div v-if="executionData.abnormalNote" class="danger-text sub-text">
                     异常说明：{{ executionData.abnormalNote }}
@@ -984,7 +1081,11 @@ onUnmounted(() => {
             <el-select
               v-model="manualStaffId"
               filterable
-              placeholder="选择同社区在岗人员（若缺技能将提示警告）"
+              remote
+              clearable
+              :remote-method="searchStaff"
+              :loading="staffLoading"
+              placeholder="输入姓名或工号搜索同社区在岗人员"
               style="flex: 1"
             >
               <el-option
@@ -994,6 +1095,13 @@ onUnmounted(() => {
                 :value="st.id"
               />
             </el-select>
+            <el-button
+              v-if="staffFailed || manualStaffOptions.length < staffTotal"
+              :loading="staffLoading"
+              @click="searchStaff(staffKeyword, staffPage + 1)"
+            >
+              {{ staffFailed ? '重试' : '更多人员' }}
+            </el-button>
             <el-button
               type="warning"
               plain

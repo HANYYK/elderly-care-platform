@@ -25,6 +25,7 @@ export const DataScopeLabelMap: Record<string, string> = {
 
 /** 养老服务订单全生命周期状态 */
 export enum OrderStatus {
+  PAUSED = 'PAUSED',
   PENDING_REVIEW = 'PENDING_REVIEW',
   REVIEW_REJECTED = 'REVIEW_REJECTED',
   PENDING_DISPATCH = 'PENDING_DISPATCH',
@@ -38,6 +39,7 @@ export enum OrderStatus {
 }
 
 export const OrderStatusLabelMap: Record<string, string> = {
+  PAUSED: '周期已暂停',
   PENDING_REVIEW: '待审核',
   REVIEW_REJECTED: '审核驳回',
   PENDING_DISPATCH: '待派单',
@@ -176,6 +178,7 @@ export type ToneType = 'primary' | 'success' | 'warning' | 'danger' | 'info';
 
 /** 订单状态语义色映射 */
 export const OrderStatusToneMap: Record<string, ToneType> = {
+  PAUSED: 'info',
   PENDING_REVIEW: 'warning',
   REVIEW_REJECTED: 'danger',
   PENDING_DISPATCH: 'warning',

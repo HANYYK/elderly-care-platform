@@ -35,18 +35,38 @@ async function check(browser, role, paths) {
     let data = {records, total:records.length};
     if (path.endsWith('/auth/me')) data = {id:1, roles:[role.toUpperCase()], realName:'测试', permissions:[]};
     if (/service-items|communities|\/mine/.test(path)) data = [];
+    if (path.endsWith('/service-items')) data = [
+      {id:1, communityId:1, itemName:'测试保洁', category:'CLEANING', durationMinutes:60, price:30, status:1},
+    ];
     if (path.includes('unread')) data = 0;
     return route.fulfill({json:{code:200, data}});
   });
   const base = origin + '/mobile/';
   await page.goto(base + paths[0]);
   const nav = page.locator('.van-tabbar-item');
-  for (const [width,height] of [[320,530],[812,375],[390,780]]) {
+  const sizes = [[320,530],[812,375],[390,780]];
+  if (role === 'elder') sizes.push([1280,800]);
+  for (const [width,height] of sizes) {
     await page.setViewportSize({width,height});
+    await page.waitForFunction(h => getComputedStyle(document.documentElement)
+      .getPropertyValue('--app-height') === h + 'px', height);
     for (let i=1; i<=paths.length; i++) {
       const index = i % paths.length;
       await page.locator('.mobile-content').evaluate(el => el.scrollTop = el.scrollHeight);
-      await nav.nth(index).tap({position:{x:18,y:42}});
+      if (role === 'elder') {
+        const rect = await nav.nth(index).boundingBox();
+        assert.ok(rect);
+        const x = rect.x + rect.width / 2;
+        // 实际触屏坐标，覆盖图标、文字和底部留白，避免自动滚动掩盖遮挡。
+        const y = width === 320 ? height - 4 : rect.y + (width === 812 ? 16 : 53);
+        const hit = await page.evaluate(({ x, y }) =>
+          document.elementFromPoint(x, y)?.closest('.van-tabbar-item')?.textContent, {x, y});
+        assert.equal(hit, await nav.nth(index).textContent(), `底部导航触点被遮挡 ${width} ${height} ${JSON.stringify(rect)}`);
+        if (width === 1280) await page.mouse.click(x, y);
+        else await page.touchscreen.tap(x, y);
+      } else {
+        await nav.nth(index).tap({position:{x:18,y:42}});
+      }
       await page.waitForURL(base + paths[index]).catch(async e => {
         console.error(role,width,paths[index],page.url(),errors,await nav.nth(index).boundingBox(),await page.evaluate(()=>window.trace.slice(-4)));
         throw e;
@@ -56,7 +76,8 @@ async function check(browser, role, paths) {
       assert.ok(await page.evaluate(() => {
         const tab = document.querySelector('.van-tabbar').getBoundingClientRect();
         const body = document.querySelector('.mobile-content').getBoundingClientRect();
-        return tab.bottom <= innerHeight - 9 && body.bottom <= tab.top + 1 && body.height > 60;
+        const bottomLimit = document.querySelector('.elder-tabs') ? innerHeight : innerHeight - 9;
+        return tab.bottom <= bottomLimit && body.bottom <= tab.top + 1 && body.height > 60;
       }));
       if (paths[index] === 'booking') {
         await page.locator('.bar-submit-btn').tap({trial:true});
@@ -68,6 +89,21 @@ async function check(browser, role, paths) {
         await page.locator('.van-overlay:visible').waitFor({state:'hidden'});
       }
     }
+  }
+  if (role === 'elder') {
+    // 模拟 34px 安全区，图标应保持在安全区上方，链接延伸到视口底边。
+    await page.setViewportSize({width:390,height:844});
+    await page.waitForFunction(() => getComputedStyle(document.documentElement)
+      .getPropertyValue('--app-height') === '844px');
+    await page.addStyleTag({content: '.elder-tabs { --dock-inset: 34px !important; }'});
+    assert.ok(await nav.evaluateAll(links => links.every(link => {
+      const rect = link.getBoundingClientRect();
+      return Math.abs(rect.bottom - innerHeight) < 1 &&
+        link.querySelector('.van-tabbar-item__icon').getBoundingClientRect().bottom <= innerHeight - 34 &&
+        link.contains(document.elementFromPoint(rect.x + rect.width / 2, innerHeight - 2));
+    })));
+    await page.touchscreen.tap(145, 842);
+    await page.waitForURL(base + 'services');
   }
   if (role !== 'worker') {
     await page.goto(base+'emergency');

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { usePagedList } from '@/composables/usePagedList';
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { showFailToast, showSuccessToast } from 'vant';
@@ -18,6 +19,7 @@ const isFamilyPort = computed(() => authStore.isFamilyPort);
 
 const STATUS_TABS = [
   { code: '', label: '全部' },
+  { code: 'PAUSED', label: '已暂停' },
   { code: 'PENDING_REVIEW', label: '待审核' },
   { code: 'PENDING_DISPATCH', label: '待派单' },
   { code: 'DISPATCHED', label: '待接单' },
@@ -30,19 +32,25 @@ const STATUS_TABS = [
   { code: 'CANCELLED', label: '已取消' },
 ];
 
-const loading = ref(false);
 const refreshing = ref(false);
 const activeStatus = ref('');
 const selectedElderId = ref(Number(route.query.elderId) || 0);
 const elders = ref<ElderProfileVO[]>([]);
-const orders = ref<OrderVO[]>([]);
+const { rows: orders, loading, busy, failed, more, loadMore, reload } =
+  usePagedList<OrderVO>(async (pageNum, pageSize) => (await pageOrdersApi({
+    pageNum,
+    pageSize,
+    elderId: isFamilyPort.value ? selectedElderId.value || undefined : undefined,
+    orderStatus: activeStatus.value || undefined,
+  })).data);
 
-const filteredOrders = computed(() => {
-  if (!isFamilyPort.value || !selectedElderId.value) {
-    return orders.value;
+async function fetchOrders() {
+  try {
+    await reload();
+  } finally {
+    refreshing.value = false;
   }
-  return orders.value.filter((item) => item.elderId === selectedElderId.value);
-});
+}
 
 const cancelDialogOpen = ref(false);
 const cancelSubmitting = ref(false);
@@ -87,28 +95,8 @@ async function fetchEldersIfFamily() {
   }
 }
 
-async function fetchOrders(silent = false) {
-  if (!silent) {
-    loading.value = true;
-  }
-  try {
-    const res = await pageOrdersApi({
-      pageNum: 1,
-      elderId: selectedElderId.value || undefined,
-      pageSize: isFamilyPort.value ? 100 : 30,
-      orderStatus: activeStatus.value || undefined,
-    });
-    orders.value = res.data.records;
-  } catch {
-    // 统一由拦截器提示
-  } finally {
-    loading.value = false;
-    refreshing.value = false;
-  }
-}
-
 async function handlePullRefresh() {
-  await Promise.all([fetchEldersIfFamily(), fetchOrders(true)]);
+  await Promise.all([fetchEldersIfFamily(), fetchOrders()]);
 }
 
 function openCancelModal(order: OrderVO) {
@@ -138,7 +126,7 @@ async function submitCancel() {
   }
 }
 
-watch(selectedElderId, () => {
+watch([activeStatus, selectedElderId], () => {
   void fetchOrders();
 });
 watch(
@@ -193,7 +181,6 @@ onMounted(async () => {
       :color="isFamilyPort ? '#1d4ed8' : '#0f766e'"
       :title-active-color="isFamilyPort ? '#1d4ed8' : '#0f5f59'"
       class="order-tabs"
-      @change="() => fetchOrders()"
     >
       <van-tab
         v-for="tab in STATUS_TABS"
@@ -205,7 +192,8 @@ onMounted(async () => {
 
     <van-pull-refresh v-model="refreshing" class="orders-pull-refresh" @refresh="handlePullRefresh">
       <van-skeleton title :row="5" :loading="loading">
-      <div v-if="filteredOrders.length === 0" class="elder-card empty-box">
+      <van-button v-if="failed && !orders.length" block plain @click="loadMore">加载失败，点击重试</van-button>
+      <div v-else-if="orders.length === 0" class="elder-card empty-box">
         <van-empty
           :description="activeStatus || selectedElderId !== 0 ? '没有符合条件的订单' : '暂无预约'"
         >
@@ -229,7 +217,7 @@ onMounted(async () => {
 
       <div v-else class="order-cards">
         <article
-          v-for="order in filteredOrders"
+          v-for="order in orders"
           :key="order.id"
           class="elder-card order-card"
           :class="isFamilyPort ? statusAccentClass(order.orderStatus) : ''"
@@ -277,6 +265,12 @@ onMounted(async () => {
           </div>
         </article>
       </div>
+      <template v-if="orders.length">
+        <van-button v-if="more" block plain round :loading="busy" @click="loadMore">
+          {{ failed ? '加载失败，点击重试' : '加载更多' }}
+        </van-button>
+        <p v-else role="status" style="text-align: center">已显示全部记录</p>
+      </template>
     </van-skeleton>
     </van-pull-refresh>
 

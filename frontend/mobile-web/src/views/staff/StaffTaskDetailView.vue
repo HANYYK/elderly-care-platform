@@ -81,6 +81,7 @@ const submitSubmitting = ref(false);
 const submitForm = reactive({
   serviceSummary: '',
   abnormalNote: '',
+  careAdvice: '',
 });
 
 const orderId = computed(() => {
@@ -248,6 +249,7 @@ function openRejectPopup() {
 function openSubmitPopup() {
   submitForm.serviceSummary = '';
   submitForm.abnormalNote = '';
+  submitForm.careAdvice = '';
   completedTasks.value = [];
   submitPopupVisible.value = true;
 }
@@ -387,6 +389,7 @@ async function confirmSubmitExecution() {
   try {
     const res = await submitOrderExecutionApi(detail.value.id, {
       serviceSummary: summary, completedTasks:completedTasks.value,
+      careAdvice: submitForm.careAdvice.trim() || undefined,
       abnormalNote: submitForm.abnormalNote.trim() || undefined,
     });
     const mins = res.data.serviceMinutes ?? 0;
@@ -550,6 +553,9 @@ onBeforeUnmount(() => {
                 </div>
                 <div v-if="execution.serviceSummary" class="step-note">
                   服务总结：{{ execution.serviceSummary }}
+                </div>
+                <div v-if="execution.careAdvice" class="step-note">
+                  后续注意事项：{{ execution.careAdvice }}
                 </div>
                 <div v-if="execution.abnormalNote" class="step-note warn">
                   异常说明：{{ execution.abnormalNote }}
@@ -747,6 +753,14 @@ onBeforeUnmount(() => {
           placeholder="选填：异常情况备注"
           class="sheet-textarea"
         />
+        <p class="sheet-tip">填写异常后会通知社区跟进。异常与注意事项将展示给老人及已绑定家属。</p>
+        <textarea
+          v-model="submitForm.careAdvice"
+          rows="2"
+          maxlength="500"
+          placeholder="选填：后续照护注意事项"
+          class="sheet-textarea"
+        />
         <div class="sheet-actions">
           <van-button block round @click="submitPopupVisible = false">取消</van-button>
           <van-button
@@ -888,10 +902,18 @@ onBeforeUnmount(() => {
 }
 
 .sheet-wrap {
+  max-height: 85vh;
+  overflow-y: auto;
   padding: 1.25rem 1rem 1.5rem;
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
+}
+
+.sheet-tip {
+  margin: 0;
+  font-size: var(--elder-scale-small);
+  color: var(--elder-text-secondary);
 }
 
 .sheet-title {

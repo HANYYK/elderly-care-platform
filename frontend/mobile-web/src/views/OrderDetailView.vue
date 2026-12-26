@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import CommunityHelp from '@/components/CommunityHelp.vue';
+import PlanCard from '@/components/PlanCard.vue';
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { showFailToast, showImagePreview, showSuccessToast } from 'vant';
@@ -97,6 +98,7 @@ let photoFetchSeq = 0;
 let isUnmounted = false;
 
 const guidance: Record<string, string> = {
+  PAUSED: '该周期预约已暂停，恢复前不会安排上门服务。',
   PENDING_REVIEW: '请等待社区审核，暂未确认上门安排。',
   PENDING_DISPATCH: '社区正在安排服务人员，请留意通知。',
   DISPATCHED: '正在等待服务人员接单，请留意通知。',
@@ -223,7 +225,7 @@ async function fetchDetail() {
   } catch {
     // 统一由拦截器提示
   } finally {
-    loading.value = false;
+    if (seq === photoFetchSeq) loading.value = false;
   }
 }
 
@@ -291,6 +293,12 @@ async function submitCancel() {
 }
 
 watch(orderId, () => {
+  detail.value = null;
+  execution.value = null;
+  evaluation.value = null;
+  cancelDialogOpen.value = false;
+  Object.assign(evalForm, { overallScore: 5, punctualityScore: 5, attitudeScore: 5, commentText: '' });
+  revokeCheckInPhoto();
   fetchDetail();
 });
 
@@ -316,8 +324,10 @@ onBeforeUnmount(() => {
           <div class="status-no">订单编号：{{ detail.orderNo }}</div>
         </section>
 
+        <PlanCard v-if="detail.planId" :key="detail.id" :order="detail" @changed="fetchDetail" />
+
         <section
-          v-if="detail.orderStatus !== 'CANCELLED' && detail.orderStatus !== 'REVIEW_REJECTED'"
+          v-if="!['CANCELLED', 'REVIEW_REJECTED', 'PAUSED'].includes(detail.orderStatus)"
           class="elder-card info-card"
         >
           <h2 class="elder-section-heading card-heading">服务进度</h2>
@@ -409,7 +419,25 @@ onBeforeUnmount(() => {
         </section>
 
         <section v-if="execution" class="elder-card info-card">
-          <h2 class="elder-section-heading card-heading">签到照片</h2>
+          <h2 class="elder-section-heading card-heading">{{ execution.checkOutTime ? '服务完成报告' : '上门服务签到凭证' }}</h2>
+          <template v-if="execution.checkOutTime">
+            <p class="report-text">{{ execution.serviceSummary || '暂无服务总结' }}</p>
+            <div class="kv-row">
+              <span class="kv-key">服务时长</span>
+              <span class="kv-val strong">{{ execution.serviceMinutes == null ? '未记录' : execution.serviceMinutes + ' 分钟' }}</span>
+            </div>
+            <p v-if="parsedTaskResults" class="detail-sub-line">已完成 · {{ parsedTaskResults || '无' }}</p>
+            <p v-if="execution.careAdvice" class="report-text">后续注意事项　{{ execution.careAdvice }}</p>
+            <section v-if="execution.abnormalNote" class="follow">
+              <strong>异常情况 · {{ detail.followStatus === 'CLOSED' ? '已处理' : detail.followStatus === 'PROCESSING' ? '社区跟进中' : '待社区跟进' }}</strong>
+              <p class="report-text">{{ execution.abnormalNote }}</p>
+              <p v-if="detail.followStartedAt">受理于 {{ formatDateTime(detail.followStartedAt) }}</p>
+              <p v-if="detail.followResult" class="report-text">处理结果　{{ detail.followResult }}</p>
+              <p v-if="detail.followClosedAt">完成于 {{ formatDateTime(detail.followClosedAt) }}</p>
+              <van-button v-else plain round size="small" @click="fetchDetail">刷新进度</van-button>
+            </section>
+            <p v-else class="detail-sub-line">本次未记录异常</p>
+          </template>
           <div class="kv-row">
             <span class="kv-key">服务人员</span>
             <span class="kv-val strong">{{ execution.staffName }}</span>
@@ -418,8 +446,6 @@ onBeforeUnmount(() => {
             <span class="kv-key">签到时间</span>
             <span class="kv-val">{{ formatDateTime(execution.checkInTime) }}</span>
           </div>
-          <p v-if="parsedTaskResults" class="detail-sub-line">已完成 · {{ parsedTaskResults || '无' }}</p>
-          <p v-if="execution.serviceSummary" class="detail-sub-line">服务总结 · {{ execution.serviceSummary }}</p>
           <div v-if="execution.checkOutTime" class="kv-row">
             <span class="kv-key">完工时间</span>
             <span class="kv-val">{{ formatDateTime(execution.checkOutTime) }}</span>
@@ -561,10 +587,10 @@ onBeforeUnmount(() => {
         <CommunityHelp v-if="['DISPATCHED', 'ACCEPTED'].includes(detail.orderStatus)" :community-id="detail.communityId" />
         <div class="bottom-actions">
           <van-button
-            v-if="['COMPLETED', 'EVALUATED', 'CANCELLED'].includes(detail.orderStatus)"
+            v-if="['COMPLETED', 'EVALUATED', 'CANCELLED', 'REVIEW_REJECTED'].includes(detail.orderStatus)"
             type="primary" size="large" block round
-            :to="{ path: '/booking', query: { elderId: detail.elderId, serviceItemId: detail.serviceItemId } }"
-          >再约一次</van-button>
+            :to="{ path: '/booking', query: { repeatId: detail.id, elderId: detail.elderId, serviceItemId: detail.serviceItemId } }"
+          >再约一次 · 核对日期与价格</van-button>
           <van-button
             v-if="canCancel"
             type="danger"
@@ -617,6 +643,24 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.report-text {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.7;
+}
+
+.follow {
+  margin: 8px 0;
+  padding: 14px;
+  background: #fff4df;
+  color: #813910;
+  border-radius: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
 .detail-page {
   display: flex;
   flex-direction: column;

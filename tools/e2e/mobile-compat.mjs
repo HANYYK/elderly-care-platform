@@ -19,7 +19,7 @@ const COMMUNITIES = [
 
 async function verifyPortal(browser, engineName) {
   const html = fs.readFileSync(portalHtmlPath, 'utf8');
-  assert.ok(!html.includes('target="_blank"'), 'portal/index.html must not use target="_blank"');
+  assert.ok(html.includes('target="_blank"'), 'portal/index.html must open role links in a new tab');
   assert.ok(html.includes('viewport-fit=cover'), 'portal/index.html must include viewport-fit=cover');
 
   const page = await browser.newPage({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
@@ -30,16 +30,18 @@ async function verifyPortal(browser, engineName) {
       const metrics = await page.evaluate(() => {
         const links = Array.from(document.querySelectorAll('.port-link'));
         const minHeight = Math.min(...links.map((el) => el.getBoundingClientRect().height));
-        const hasBlank = links.some((el) => el.getAttribute('target') === '_blank');
+        const allBlankSafe = links.every(
+          (el) => el.getAttribute('target') === '_blank' && (el.getAttribute('rel') || '').includes('noopener'),
+        );
         return {
           overflow: document.documentElement.scrollWidth > innerWidth,
           minHeight,
-          hasBlank,
+          allBlankSafe,
           count: links.length,
         };
       });
       assert.equal(metrics.count, 5);
-      assert.equal(metrics.hasBlank, false);
+      assert.equal(metrics.allBlankSafe, true);
       assert.equal(metrics.overflow, false, `${engineName} portal overflow at ${width}x${height}`);
       assert.ok(metrics.minHeight >= 48, `${engineName} portal tap target too small: ${metrics.minHeight}`);
     }

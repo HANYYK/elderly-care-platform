@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import { planDates } from '@/composables/planDates';
+import { createPlanApi } from '@/api/care';
 import { forms, submissionId } from '@/serviceForms';
 import { showFailToast, showSuccessToast } from 'vant';
 import {
@@ -12,7 +14,7 @@ import {
   type ShiftSlot,
 } from '@shared/index';
 import { listMyFamilyBindingsApi } from '@/api/familyBinding';
-import { createOrderApi, listBookableEldersApi } from '@/api/order';
+import { createOrderApi, getOrderDetailApi, listBookableEldersApi } from '@/api/order';
 import { listServiceItemsApi } from '@/api/service';
 import { dismissKeyboard } from '@/composables/useMobileViewport';
 import { useMobileAuthStore } from '@/stores/auth';
@@ -30,10 +32,11 @@ function toDateString(d: Date): string {
   return `${y}-${m}-${day}`;
 }
 
+// 使用北京时间的民用日期，避免浏览器时区改变预约截止点。
+const clock = ref(Date.now());
+const beijing = computed(() => new Date(clock.value + 8 * 3600000));
 function formatDate(offsetDays = 0): string {
-  const d = new Date();
-  d.setDate(d.getDate() + offsetDays);
-  return toDateString(d);
+  return new Date(beijing.value.getTime() + offsetDays * 86400000).toISOString().slice(0, 10);
 }
 
 function formatChipDate(dateStr: string): string {
@@ -42,10 +45,11 @@ function formatChipDate(dateStr: string): string {
   return `${parts[1]}月${parts[2]}日`;
 }
 
-const todayStr = formatDate(0);
-const tomorrowStr = formatDate(1);
-const dayAfterStr = formatDate(2);
-const minCalendarDate = new Date();
+const todayStr = computed(() => formatDate(0));
+const tomorrowStr = computed(() => formatDate(1));
+const dayAfterStr = computed(() => formatDate(2));
+const minCalendarDate = computed(() => new Date(todayStr.value + 'T00:00:00'));
+const endMinutes: Record<ShiftSlot, number> = { MORNING: 720, AFTERNOON: 1050, EVENING: 1260 };
 
 const SLOT_OPTIONS: { code: ShiftSlot; label: string; timeText: string }[] = [
   { code: 'MORNING', label: '上午', timeText: '08:00 - 12:00' },
@@ -87,12 +91,32 @@ const elderRelationMap = computed(() => {
 const form = reactive({
   elderId: 0,
   serviceItemId: 0,
-  appointmentDate: tomorrowStr,
-  appointmentSlot: 'MORNING' as ShiftSlot,
+  appointmentDate: tomorrowStr.value,
+  appointmentSlot: 'MORNING' as ShiftSlot | '',
   serviceAddress: '',
   contactPhone: '',
   remark: '',
 });
+
+const frequency = ref<'once' | 'daily' | 'weekly'>('once');
+const count = ref(4);
+const weekdays = ref<number[]>([]);
+const week = ['日', '一', '二', '三', '四', '五', '六'];
+const startDay = computed(() => new Date(form.appointmentDate + 'T00:00:00Z').getUTCDay());
+watch([frequency, startDay], () => { weekdays.value = [startDay.value]; }, { immediate: true });
+const schedule = computed(() => planDates(form.appointmentDate, frequency.value, count.value, weekdays.value));
+const planValid = computed(() => frequency.value === 'once' ||
+  (schedule.value.length === count.value && schedule.value[count.value - 1] <= formatDate(90)));
+const repeatHint = ref('');
+
+function expired(slot: ShiftSlot) {
+  return form.appointmentDate < todayStr.value || (form.appointmentDate === todayStr.value &&
+    beijing.value.getUTCHours() * 60 + beijing.value.getUTCMinutes() >= endMinutes[slot]);
+}
+
+let clockTimer = 0;
+onMounted(() => { clockTimer = window.setInterval(() => { clock.value = Date.now(); }, 1000); });
+onBeforeUnmount(() => window.clearInterval(clockTimer));
 
 const selectedElder = computed(
   () => elders.value.find((e) => e.id === form.elderId) ?? null,
@@ -113,9 +137,9 @@ const selectedService = computed(
 
 const isCustomDate = computed(
   () =>
-    form.appointmentDate !== todayStr &&
-    form.appointmentDate !== tomorrowStr &&
-    form.appointmentDate !== dayAfterStr,
+    form.appointmentDate !== todayStr.value &&
+    form.appointmentDate !== tomorrowStr.value &&
+    form.appointmentDate !== dayAfterStr.value,
 );
 
 const defaultCalendarDate = computed(() => {
@@ -181,6 +205,8 @@ async function loadServicesForElder(elderId?: number, preferredId = form.service
 
 async function selectElder(elder: ElderProfileVO, preferredId = form.serviceItemId) {
   if (elder.id === form.elderId) return;
+  frequency.value = 'once';
+  repeatHint.value = '';
   form.elderId = elder.id;
   form.serviceAddress = elder.address || '';
   form.contactPhone = authStore.user?.phone || elder.phone || '';
@@ -242,6 +268,26 @@ async function initBookingData() {
     elderUnavailable.value = !!requestedId && requestedId !== initialElder?.id;
     if (initialElder && !elderUnavailable.value) {
       await selectElder(initialElder, Number(route.query.serviceItemId) || 0);
+      if (route.query.repeatId) {
+        try {
+          const old = (await getOrderDetailApi(Number(route.query.repeatId))).data;
+          if (old.elderId === initialElder.id && availableServices.value.some((s) => s.id === old.serviceItemId)) {
+            form.serviceItemId = old.serviceItemId;
+            if (old.serviceAddress) form.serviceAddress = old.serviceAddress;
+            if (old.contactPhone) form.contactPhone = old.contactPhone;
+            if (old.appointmentSlot) form.appointmentSlot = old.appointmentSlot;
+            if (old.remark) form.remark = old.remark;
+            ensureAvailableSlot();
+            repeatHint.value = '已带入上次预约信息。请核对新日期、现价、地址和电话后再提交。';
+          } else {
+            form.serviceItemId = 0;
+            repeatHint.value = '原预约不可用，请重新选择项目。';
+          }
+        } catch {
+          form.serviceItemId = 0;
+          repeatHint.value = '原预约不可用，请重新选择项目。';
+        }
+      }
     }
   } catch {
     loadFailed.value = true;
@@ -275,48 +321,44 @@ watch([() => form.elderId, () => form.serviceItemId], () => {
     form.appointmentSlot = 'MORNING';
   }
 });
-function parseLocalDateTime(dateStr: string, hm: string): number {
-  const [y, m, d] = dateStr.split('-').map(Number);
-  const [h, min] = hm.split(':').map(Number);
-  if (!y || !m || !d || Number.isNaN(h) || Number.isNaN(min)) return Number.NaN;
-  return new Date(y, m - 1, d, h, min, 0, 0).getTime();
-}
-
 function unavailable(slot: ShiftSlot) {
   if (selectedService.value?.category === 'MEAL' && slot !== 'MORNING') return true;
-  const end = { MORNING: '12:00', AFTERNOON: '17:30', EVENING: '21:00' }[slot];
+  if (expired(slot)) return true;
   const duration = selectedService.value?.durationMinutes ?? 1;
-  const endTime = parseLocalDateTime(form.appointmentDate, end);
-  return (
-    duration > (slot === 'EVENING' ? 180 : 240) ||
-    !Number.isFinite(endTime) ||
-    endTime - Date.now() < duration * 60000
-  );
+  if (duration > (slot === 'EVENING' ? 180 : 240)) return true;
+  if (form.appointmentDate === todayStr.value) {
+    const nowMinutes = beijing.value.getUTCHours() * 60 + beijing.value.getUTCMinutes();
+    return endMinutes[slot] - nowMinutes < duration;
+  }
+  return false;
 }
 
 function ensureAvailableSlot() {
-  if (!unavailable(form.appointmentSlot)) return;
+  if (form.appointmentSlot && !unavailable(form.appointmentSlot)) return;
   const firstAvailable = SLOT_OPTIONS.find((s) => !unavailable(s.code));
-  if (firstAvailable) {
-    form.appointmentSlot = firstAvailable.code;
-  }
+  form.appointmentSlot = firstAvailable ? firstAvailable.code : '';
 }
 
-watch([() => form.appointmentDate, () => form.serviceItemId], ensureAvailableSlot);
+watch([clock, () => form.appointmentDate, () => form.serviceItemId], ensureAvailableSlot);
 
 async function handleSubmit() {
+  clock.value = Date.now();
   if (submitting.value) return;
   await dismissKeyboard();
   if (!form.elderId) {
     showFailToast('请先选择服务对象');
     return;
   }
-  if (!form.serviceItemId) {
+  if (!selectedService.value) {
     showFailToast('请先选择服务项目');
     return;
   }
-  if (!form.appointmentDate || form.appointmentDate < todayStr) {
+  if (!form.appointmentDate || form.appointmentDate < todayStr.value) {
     showFailToast('预约日期不能早于今天');
+    return;
+  }
+  if (!form.appointmentSlot || unavailable(form.appointmentSlot)) {
+    showFailToast('该时段不可用，请改选日期或时段');
     return;
   }
   if (!form.serviceAddress.trim()) {
@@ -327,10 +369,13 @@ async function handleSubmit() {
     showFailToast('请填写正确的11位联系电话');
     return;
   }
+  if (!planValid.value) {
+    showFailToast('全部预约须在未来90天内，请减少次数或提前开始日期');
+    return;
+  }
 
   submitting.value = true;
   try {
-    if (unavailable(form.appointmentSlot)) return showFailToast('该时段不可用，请改选日期或时段');
     if (spec.value) {
       const missing = spec.value.fields.find(([key, label]) => !label.includes('选填') && !extra.value[key]?.trim());
       if (missing) return showFailToast('请填写' + missing[1]);
@@ -346,11 +391,27 @@ async function handleSubmit() {
       contactPhone: form.contactPhone.trim(),
       remark: form.remark.trim() || undefined,
     };
-    const requestId = nextId(payload);
-    const res = await createOrderApi({ ...payload, requestId }, { silentError: true }).catch(async (err) => {
+    const dates = schedule.value;
+    if (dates.length > 1) {
+      await openConfirmDialog({
+        title: `确认提交 ${dates.length} 次预约？`,
+        message: `${selectedElder.value?.name} · ${selectedService.value.itemName}\n参考合计 ¥${(Number(selectedService.value.price) * dates.length).toFixed(2)}\n每次均需社区审核，可在订单详情管理后续预约。`,
+        confirmButtonText: '提交预约',
+      });
+    }
+    const requestId = nextId({ payload, dates });
+    const submitOnce = (confirmSlotConflict?: boolean) => {
+      const booking = confirmSlotConflict ? { ...payload, requestId, confirmSlotConflict: true } : { ...payload, requestId };
+      return dates.length > 1
+        ? createPlanApi(booking, dates)
+        : createOrderApi(booking, confirmSlotConflict ? undefined : { silentError: true });
+    };
+    const res = await submitOnce().catch(async (err) => {
       const msg = err instanceof Error ? err.message : String(err);
       if (!msg.includes('该时段已有其他服务')) {
-        showFailToast(msg || '预约提交失败，请稍后重试');
+        if (dates.length === 1) {
+          showFailToast(msg || '预约提交失败，请稍后重试');
+        }
         throw err;
       }
       await openConfirmDialog({
@@ -359,7 +420,7 @@ async function handleSubmit() {
         confirmButtonText: '继续预约',
         cancelButtonText: '返回修改',
       });
-      return createOrderApi({ ...payload, requestId, confirmSlotConflict: true });
+      return submitOnce(true);
     });
     showSuccessToast('预约提交成功');
     router.replace(`/orders/${res.data}`);
@@ -415,6 +476,8 @@ onMounted(initBookingData);
             切换
           </button>
         </section>
+
+        <van-notice-bar v-if="repeatHint" wrapable :scrollable="false" :text="repeatHint" />
 
         <!-- 1. 服务项目 -->
         <section class="elder-card step-card">
@@ -567,13 +630,37 @@ onMounted(initBookingData);
               :class="{ 'is-active': form.appointmentSlot === slot.code }"
               @click="form.appointmentSlot = slot.code"
             >
-              <span class="slot-name">{{ slot.label }}</span>
+              <span class="slot-name">{{ slot.label }}{{ expired(slot.code) ? '（已结束）' : '' }}</span>
               <span class="slot-time">{{ slot.timeText }}</span>
             </button>
           </div>
-          <p class="slot-schedule-tip">
+          <p v-if="expired('EVENING')" role="status" class="slot-schedule-tip">该日时段均已结束，请选择其他日期。</p>
+          <p v-else class="slot-schedule-tip">
             所选时段若暂未开放排班，可先提交预约，由社区安排人员。
           </p>
+        </section>
+
+        <section class="elder-card step-card">
+          <h2 class="step-title">预约频率</h2>
+          <van-radio-group v-model="frequency" direction="horizontal" class="repeat-options">
+            <van-radio name="once">仅一次</van-radio>
+            <van-radio name="daily">每天</van-radio>
+            <van-radio name="weekly">每周</van-radio>
+          </van-radio-group>
+          <template v-if="frequency !== 'once'">
+            <van-checkbox-group v-if="frequency === 'weekly'" v-model="weekdays" direction="horizontal" class="repeat-options">
+              <van-checkbox v-for="d in [1,2,3,4,5,6,0]" :key="d" :name="d" :disabled="d === startDay">周{{ week[d] }}</van-checkbox>
+            </van-checkbox-group>
+            <div class="step-head between">
+              <strong>共 {{ count }} 次（含首次）</strong>
+              <van-stepper v-model="count" :min="2" :max="24" integer button-size="40" />
+            </div>
+            <p v-if="!planValid" role="alert" class="slot-schedule-tip">请减少次数或提前开始日期，全部预约须在未来 90 天内。</p>
+            <template v-else>
+              <p class="slot-schedule-tip">每次采用上方时段，日期如下</p>
+              <div class="repeat-options"><span v-for="date in schedule" :key="date">{{ date }}</span></div>
+            </template>
+          </template>
         </section>
 
         <!-- 3. 地址电话与备注 -->
@@ -617,9 +704,9 @@ onMounted(initBookingData);
         <Teleport defer to="#mobile-actions">
           <div class="sticky-booking-bar">
             <div class="bar-price-col">
-              <span class="bar-price-label">参考金额</span>
+              <span class="bar-price-label">{{ frequency === 'once' ? '参考金额' : '参考合计' }}</span>
               <span class="bar-price-value">
-                {{ selectedService ? `¥${Number(selectedService.price).toFixed(2)}` : '¥0.00' }}
+                {{ selectedService ? `¥${(Number(selectedService.price) * (frequency === 'once' ? 1 : count)).toFixed(2)}` : '¥0.00' }}
               </span>
             </div>
             <van-button
@@ -839,6 +926,13 @@ onMounted(initBookingData);
 .slot-btn:disabled {
   opacity: 0.48;
   text-decoration: line-through;
+}
+.repeat-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px 10px;
+  margin: 14px 0;
+  line-height: 1.6;
 }
 .booking-page {
   display: flex;

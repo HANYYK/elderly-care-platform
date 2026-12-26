@@ -213,14 +213,24 @@ public class ExecutionRecordService {
             record.setTaskResults(RequestDigest.json(completed));
         }
         record.setServiceSummary(request.getServiceSummary().trim());
+        record.setCareAdvice(StringUtils.hasText(request.getCareAdvice()) ? request.getCareAdvice().trim() : null);
         record.setAbnormalNote(StringUtils.hasText(request.getAbnormalNote()) ? request.getAbnormalNote().trim() : null);
         record.setExecStatus("SUBMITTED");
         executionRecordMapper.updateById(record);
 
+        if (record.getAbnormalNote() != null) order.setFollowStatus("OPEN");
         order.setOrderStatus(OrderStatus.PENDING_CONFIRM.name());
         int updated = serviceOrderMapper.updateById(order);
         if (updated == 0) {
             throw new BusinessException(ResultCode.CONFLICT, "订单状态已变更，请刷新后重试");
+        }
+
+        if (record.getAbnormalNote() != null) {
+            String message = "订单 " + order.getOrderNo() + " 有异常记录，请查看服务报告并跟进。";
+            pushOrderProgressNotifications(order, "服务异常待跟进", message);
+            sysNotificationService.sendNotifications(
+                    serviceOrderMapper.selectCommunityStaffUserIds(order.getCommunityId()),
+                    "ORDER", "服务异常待跟进", message, orderId);
         }
 
         // 完工后通知老人及已审批家属确认验收
@@ -392,6 +402,7 @@ public class ExecutionRecordService {
         vo.setServiceMinutes(serviceMinutes);
         vo.setServiceSummary(record.getServiceSummary());
         vo.setTaskResults(record.getTaskResults());
+        vo.setCareAdvice(record.getCareAdvice());
         vo.setAbnormalNote(record.getAbnormalNote());
         vo.setExecStatus(record.getExecStatus());
         vo.setConfirmedByUserId(record.getConfirmedByUserId());

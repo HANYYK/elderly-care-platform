@@ -7,6 +7,7 @@ import lombok.Getter;
  */
 @Getter
 public enum OrderStatus {
+    PAUSED("周期已暂停"),
     PENDING_REVIEW("待审核"),
     REVIEW_REJECTED("审核驳回"),
     PENDING_DISPATCH("待派单"),

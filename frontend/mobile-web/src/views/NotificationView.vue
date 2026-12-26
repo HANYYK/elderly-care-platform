@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useMobileAuthStore } from '@/stores/auth';
+import { usePagedList } from '@/composables/usePagedList';
 import { onMounted, ref } from 'vue';
 import { showSuccessToast } from 'vant';
 import { NotifyTypeLabelMap, formatDateTime, type NotificationVO } from '@shared/index';
@@ -10,39 +12,35 @@ import {
   pageNotificationsApi,
 } from '@/api/notification';
 
+const auth = useMobileAuthStore();
 const notificationStore = useMobileNotificationStore();
-const loading = ref(false);
 const refreshing = ref(false);
 const unreadOnly = ref(false);
 const unreadCount = ref(0);
-const list = ref<NotificationVO[]>([]);
+const { rows: list, loading, busy, failed, more, loadMore, reload } =
+  usePagedList<NotificationVO>(async (pageNum, pageSize) => (await pageNotificationsApi({
+    pageNum, pageSize, isRead: unreadOnly.value ? 0 : undefined,
+  })).data);
 
-async function loadData(silent = false) {
-  if (!silent) {
-    loading.value = true;
-  }
+let countRequest = 0;
+async function loadData() {
+  const current = ++countRequest;
+  const page = reload();
   try {
-    const [countRes, listRes] = await Promise.all([
-      getUnreadCountApi(),
-      pageNotificationsApi({
-        pageNum: 1,
-        pageSize: 30,
-        isRead: unreadOnly.value ? 0 : undefined,
-      }),
-    ]);
-    unreadCount.value = Number(countRes.data ?? 0);
-    notificationStore.setUnreadCount(unreadCount.value);
-    list.value = listRes.data.records;
+    const count = await getUnreadCountApi();
+    if (current === countRequest) {
+      unreadCount.value = Number(count.data ?? 0);
+      notificationStore.setUnreadCount(unreadCount.value);
+    }
   } catch {
-    // 统一由拦截器提示
-  } finally {
-    loading.value = false;
-    refreshing.value = false;
+    // 未读数请求失败不影响列表
   }
+  await page;
+  refreshing.value = false;
 }
 
 async function handlePullRefresh() {
-  await loadData(true);
+  await loadData();
 }
 
 async function handleSwitchFilter(onlyUnread: boolean) {
@@ -54,9 +52,8 @@ async function handleReadItem(item: NotificationVO) {
   if (item.isRead === 1) return;
   try {
     await markNotificationReadApi(item.id);
-    item.isRead = 1;
-    unreadCount.value = Math.max(0, unreadCount.value - 1);
-    notificationStore.setUnreadCount(unreadCount.value);
+    // 已读状态影响排序，从第一页重新定位，避免下一页跳过未读项。
+    await loadData();
     showSuccessToast('已标记为已读');
   } catch {
     // 统一由拦截器提示
@@ -121,7 +118,8 @@ onMounted(loadData);
     </section>
 
     <van-skeleton title :row="5" :loading="loading">
-      <div v-if="list.length === 0" class="elder-card empty-box">
+      <van-button v-if="failed && !list.length" block plain @click="loadMore">加载失败，点击重试</van-button>
+      <div v-else-if="list.length === 0" class="elder-card empty-box">
         <van-empty description="暂无消息">
           <template #image>
             <svg viewBox="0 0 120 100" width="96" height="80" fill="none" aria-hidden="true">
@@ -158,6 +156,17 @@ onMounted(loadData);
           <h2 class="msg-title">{{ item.title }}</h2>
           <p class="msg-content">{{ item.content }}</p>
 
+          <van-button
+            v-if="!auth.isWorker && item.notifyType === 'ORDER' && item.bizId"
+            block
+            round
+            plain
+            type="primary"
+            :to="'/orders/' + item.bizId"
+            @click="handleReadItem(item)"
+          >
+            查看订单与服务报告
+          </van-button>
           <div class="msg-foot">
             <span class="msg-time">{{ formatDateTime(item.createTime) }}</span>
             <van-button
@@ -172,6 +181,12 @@ onMounted(loadData);
           </div>
         </article>
       </div>
+      <template v-if="list.length">
+        <van-button v-if="more" block plain round :loading="busy" @click="loadMore">
+          {{ failed ? '加载失败，点击重试' : '加载更多' }}
+        </van-button>
+        <p v-else role="status" style="text-align: center">已显示全部记录</p>
+      </template>
     </van-skeleton>
     </div>
   </van-pull-refresh>

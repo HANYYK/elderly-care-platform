@@ -59,6 +59,13 @@ public class ServiceOrder extends BaseEntity {
 
     /** 订单生命周期状态 */
     private String orderStatus;
+    private String planId;
+    private String followStatus;
+    private LocalDateTime followStartedAt;
+    private LocalDateTime followClosedAt;
+    private String followResult;
+    private Long followStartedBy;
+    private Long followClosedBy;
 
     /** 审核工作人员ID */
     private Long reviewerId;

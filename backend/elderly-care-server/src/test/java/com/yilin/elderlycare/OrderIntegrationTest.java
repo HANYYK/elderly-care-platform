@@ -56,11 +56,45 @@ class OrderIntegrationTest {
 
     @Test
     @Transactional
+    void recurringCareIsScopedAndIdempotent() throws Exception {
+        String family = "Bearer " + loginAndGetToken("family01", "Yilin@2026");
+        String elder = "Bearer " + loginAndGetToken("elder01", "Yilin@2026");
+        var start = LocalDate.now().plusDays(16);
+        var booking = Map.of("elderId", 1, "serviceItemId", 1, "appointmentDate", start,
+                "appointmentSlot", "MORNING", "serviceAddress", "测试地址", "contactPhone", "13800000004",
+                "requestId", "aabbccdd11223344aabbccdd11223344");
+        String data = objectMapper.writeValueAsString(Map.of("booking", booking, "dates", java.util.List.of(start, start.plusWeeks(1))));
+        long id = objectMapper.readTree(mockMvc.perform(post("/api/v1/orders/plans").header("Authorization", family)
+                        .contentType(MediaType.APPLICATION_JSON).content(data))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).path("data").asLong();
+        mockMvc.perform(post("/api/v1/orders/plans").header("Authorization", family)
+                        .contentType(MediaType.APPLICATION_JSON).content(data))
+                .andExpect(jsonPath("$.data").value(id));
+        String path = "/api/v1/orders/" + id + "/plan/";
+        mockMvc.perform(post(path + "pause").header("Authorization", elder)).andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/orders/timeline/2").header("Authorization", family)).andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/elders/1/assessments/latest").header("Authorization", elder)).andExpect(status().isOk());
+        mockMvc.perform(get("/api/v1/elders/1/assessments/latest").header("Authorization", family)).andExpect(status().isOk());
+        for (String action : java.util.List.of("pause", "resume")) {
+            mockMvc.perform(post(path + action).header("Authorization", family))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.data").value(2));
+        }
+        jdbcTemplate.update("UPDATE service_order SET order_status='ACCEPTED' WHERE id=?", id);
+        mockMvc.perform(post(path + "cancel").header("Authorization", family))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data").value(1));
+        mockMvc.perform(get("/api/v1/orders/" + id).header("Authorization", family))
+                .andExpect(jsonPath("$.data.orderStatus").value("ACCEPTED"));
+        mockMvc.perform(post(path + "resume").header("Authorization", family)).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @Transactional
     @DisplayName("1. elder01为本人下单(忽略前端金额)成功→状态PENDING_REVIEW→取消成功变CANCELLED")
     void elderCreateAndCancelPendingReviewOrderShouldSucceed() throws Exception {
         String elderToken = loginAndGetToken("elder01", "Yilin@2026");
 
         Map<String, Object> createPayload = new LinkedHashMap<>();
+        createPayload.put("requestId", "1234567890abcdef1234567890abcdef");
         createPayload.put("elderId", 1L);
         createPayload.put("serviceItemId", 1L);
         createPayload.put("appointmentDate", LocalDate.now().plusDays(14).toString());
@@ -81,6 +115,23 @@ class OrderIntegrationTest {
                 .andReturn();
 
         long orderId = objectMapper.readTree(createRes.getResponse().getContentAsString()).path("data").asLong();
+
+        // 同 requestId 幂等重试返回原订单号，且支持多状态 statuses 与 elderId 筛选
+        mockMvc.perform(post("/api/v1/orders")
+                        .header("Authorization", "Bearer " + elderToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(createPayload)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data").value(orderId));
+        String family = "Bearer " + loginAndGetToken("family01", "Yilin@2026");
+        mockMvc.perform(get("/api/v1/orders").header("Authorization", family)
+                        .param("statuses", "PENDING_REVIEW,ACCEPTED").param("elderId", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.records[0].id").value(orderId));
+        mockMvc.perform(get("/api/v1/orders").header("Authorization", family)
+                        .param("elderId", "2"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.total").value(0));
 
         // 详情验证：状态 PENDING_REVIEW、金额 25.00、订单号 ORD 开头、组装字段完整
         mockMvc.perform(get("/api/v1/orders/" + orderId)

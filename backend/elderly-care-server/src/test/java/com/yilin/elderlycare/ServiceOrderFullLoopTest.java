@@ -283,7 +283,9 @@ class ServiceOrderFullLoopTest {
                         .header("Authorization", "Bearer " + workerE2eToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
-                                "serviceSummary", "已准时送达少盐营养午餐，并协助整理好餐桌与防滑垫"
+                                "serviceSummary", "已准时送达少盐营养午餐，并协助整理好餐桌与防滑垫",
+                                "abnormalNote", "门口照明不足，需协调维修",
+                                "careAdvice", "下次上门复查照明"
                         ))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.execStatus").value("SUBMITTED"))
@@ -293,6 +295,33 @@ class ServiceOrderFullLoopTest {
                         .header("Authorization", "Bearer " + family01Token))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.orderStatus").value("PENDING_CONFIRM"));
+
+        // 校验异常跟进通知、照护建议、时间线与调度员跟进闭环
+        assertEquals(3, jdbcTemplate.queryForObject(
+                "SELECT COUNT(DISTINCT receiver_user_id) FROM sys_notification WHERE biz_id=? " +
+                        "AND title='服务异常待跟进' AND receiver_user_id IN (2,4,6)", Integer.class, orderId));
+        mockMvc.perform(get("/api/v1/orders/" + orderId + "/execution").header("Authorization", "Bearer " + family01Token))
+                .andExpect(jsonPath("$.data.careAdvice").value("下次上门复查照明"));
+        String follow = "/api/v1/orders/" + orderId + "/follow";
+        mockMvc.perform(get("/api/v1/orders/timeline/1").header("Authorization", "Bearer " + family01Token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[?(@.kind == '异常待跟进')]").isNotEmpty());
+        mockMvc.perform(post(follow).header("Authorization", "Bearer " + staff02Token)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"action\":\"start\"}"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post(follow).header("Authorization", "Bearer " + staff01Token)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"action\":\"start\"}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(post(follow).header("Authorization", "Bearer " + staff01Token)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"action\":\"close\"}"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(post(follow).header("Authorization", "Bearer " + staff01Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("action", "close", "result", "已更换照明"))))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/v1/orders/" + orderId).header("Authorization", "Bearer " + family01Token))
+                .andExpect(jsonPath("$.data.followStatus").value("CLOSED"))
+                .andExpect(jsonPath("$.data.followResult").value("已更换照明"));
 
         // 9. 越权确认校验 + family01 确认完成 → 断言 COMPLETED
         mockMvc.perform(post("/api/v1/orders/" + orderId + "/confirm")

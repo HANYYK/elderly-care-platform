@@ -50,6 +50,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.Arrays;
 import java.util.Collections;
@@ -76,6 +77,7 @@ public class ServiceOrderService {
             .map(OrderStatus::name)
             .collect(Collectors.toSet());
     private static final DateTimeFormatter ORDER_NO_FMT = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
+    private static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
     private static final int MAX_ORDER_NO_RETRIES = 3;
     private static final int EXPORT_BATCH_SIZE = 200;
     private static final long MAX_EXPORT_ROWS = 5_000L;
@@ -105,6 +107,10 @@ public class ServiceOrderService {
 
     @Transactional(rollbackFor = Exception.class)
     public Long createOrder(OrderCreateRequest request, LoginUser loginUser) {
+        return createOrder(request, loginUser, null);
+    }
+
+    Long createOrder(OrderCreateRequest request, LoginUser loginUser, String planId) {
         String slot = normalizeAndValidateSlot(request.getAppointmentSlot());
         ElderProfile elder = elderProfileMapper.selectOne(new LambdaQueryWrapper<ElderProfile>()
                 .eq(ElderProfile::getId, request.getElderId()).last("FOR UPDATE"));
@@ -123,7 +129,7 @@ public class ServiceOrderService {
                 .eq(ServiceOrder::getRequesterUserId,loginUser.getUserId())
                 .eq(ServiceOrder::getRequestId,request.getRequestId()).last("FOR UPDATE"));
             if(previous!=null) {
-                if(!hash.equals(previous.getRequestHash())) throw new BusinessException(ResultCode.CONFLICT,"请求内容已变化，请重新预约");
+                if(!Objects.equals(planId, previous.getPlanId()) || !hash.equals(previous.getRequestHash())) throw new BusinessException(ResultCode.CONFLICT,"请求内容已变化，请重新预约");
                 return previous.getId();
             }
         }
@@ -134,10 +140,11 @@ public class ServiceOrderService {
             throw new BusinessException(ResultCode.BAD_REQUEST, "该服务项目在当前社区不可预约");
         }
 
-        if (request.getAppointmentDate().isBefore(LocalDate.now())) {
+        LocalDateTime now = LocalDateTime.now(ZONE);
+        if (request.getAppointmentDate().isBefore(now.toLocalDate())) {
             throw new BusinessException(ResultCode.BAD_REQUEST, "预约日期不能早于今天");
         }
-        if(BookingRules.available(request.getAppointmentDate(),slot,LocalDateTime.now()) < item.getDurationMinutes())
+        if(BookingRules.available(request.getAppointmentDate(),slot,now) < item.getDurationMinutes())
             throw new BusinessException(ResultCode.BAD_REQUEST,"预约时段已结束或剩余时间不足");
         BookingRules.validate(item.getCategory(),request.getServiceDetails(),slot);
         var sameSlot = serviceOrderMapper.selectList(new LambdaQueryWrapper<ServiceOrder>()
@@ -149,6 +156,7 @@ public class ServiceOrderService {
         if(!sameSlot.isEmpty() && !request.isConfirmSlotConflict())
             throw new BusinessException(ResultCode.CONFLICT,"该时段已有其他服务，请确认是否继续预约");
         ServiceOrder entity = new ServiceOrder();
+        entity.setPlanId(planId);
         entity.setRequestId(request.getRequestId());
         entity.setRequestHash(hash);
         entity.setDurationSnapshot(item.getDurationMinutes());
@@ -184,6 +192,18 @@ public class ServiceOrderService {
                         entity.getId());
                 return entity.getId();
             } catch (DuplicateKeyException ex) {
+                if (request.getRequestId() != null) {
+                    ServiceOrder previous = serviceOrderMapper.selectOne(new LambdaQueryWrapper<ServiceOrder>()
+                            .eq(ServiceOrder::getRequesterUserId, loginUser.getUserId())
+                            .eq(ServiceOrder::getRequestId, request.getRequestId())
+                            .last("FOR SHARE"));
+                    if (previous != null) {
+                        if (!Objects.equals(planId, previous.getPlanId()) || !Objects.equals(hash, previous.getRequestHash())) {
+                            throw new BusinessException(ResultCode.CONFLICT, "请求内容已变化，请重新预约");
+                        }
+                        return previous.getId();
+                    }
+                }
                 if (attempt == MAX_ORDER_NO_RETRIES) {
                     throw new BusinessException(ResultCode.CONFLICT, "系统繁忙，订单编号生成冲突，请重试");
                 }
@@ -297,7 +317,26 @@ public class ServiceOrderService {
     private LambdaQueryWrapper<ServiceOrder> buildOrderQueryWrapper(OrderQueryRequest query, LoginUser loginUser) {
         LambdaQueryWrapper<ServiceOrder> wrapper = new LambdaQueryWrapper<>();
         applyRoleScopeFilter(wrapper, query.getCommunityId(), loginUser);
+        wrapper.eq(StringUtils.hasText(query.getPlanId()), ServiceOrder::getPlanId, query.getPlanId());
+        if ("ACTIVE".equals(query.getFollowStatus())) {
+            wrapper.in(ServiceOrder::getFollowStatus, "OPEN", "PROCESSING");
+        } else if (StringUtils.hasText(query.getFollowStatus())) {
+            wrapper.eq(ServiceOrder::getFollowStatus, query.getFollowStatus());
+        }
         wrapper.eq(query.getElderId()!=null,ServiceOrder::getElderId,query.getElderId());
+
+        if (query.getStatuses() != null && !query.getStatuses().isEmpty()) {
+            List<String> normalized = query.getStatuses().stream()
+                    .filter(StringUtils::hasText)
+                    .map(s -> s.trim().toUpperCase(Locale.ROOT))
+                    .toList();
+            if (!normalized.isEmpty()) {
+                if (!VALID_ORDER_STATUSES.containsAll(normalized)) {
+                    throw new BusinessException(ResultCode.BAD_REQUEST, "订单状态筛选值非法");
+                }
+                wrapper.in(ServiceOrder::getOrderStatus, normalized);
+            }
+        }
 
         if (StringUtils.hasText(query.getOrderStatus())) {
             String status = query.getOrderStatus().trim().toUpperCase(Locale.ROOT);
@@ -363,6 +402,7 @@ public class ServiceOrderService {
         vo.setRequesterName(PrivacyService.name(vo.getRequesterName()));
         vo.setServiceAddress(vo.getCommunityName());
         vo.setRemark(null);
+        vo.setFollowResult(null);
         if(vo instanceof OrderDetailVO detail) {
             detail.setElderAddress(vo.getCommunityName());
             detail.setServiceDetails(null);
@@ -401,6 +441,9 @@ public class ServiceOrderService {
         OrderDetailVO vo = new OrderDetailVO();
         if (!SecurityScopeUtils.hasRole(loginUser,"WORKER") || Set.of("ACCEPTED","IN_SERVICE").contains(order.getOrderStatus()))
             vo.setServiceDetails(order.getServiceDetails());
+        vo.setFollowStartedAt(order.getFollowStartedAt());
+        vo.setFollowClosedAt(order.getFollowClosedAt());
+        vo.setFollowResult(order.getFollowResult());
         fillBaseVO(vo, order, elder, item,
                 community != null ? community.getCommunityName() : "-",
                 userNameMap.getOrDefault(order.getRequesterUserId(), "-"));
@@ -573,7 +616,7 @@ public class ServiceOrderService {
         throw new BusinessException(ResultCode.FORBIDDEN, "无权访问订单列表");
     }
 
-    private ServiceOrder findAndCheckAccess(Long orderId, LoginUser loginUser) {
+    ServiceOrder findAndCheckAccess(Long orderId, LoginUser loginUser) {
         ServiceOrder order = serviceOrderMapper.selectById(orderId);
         if (order == null) {
             throw new BusinessException(ResultCode.NOT_FOUND, "服务订单不存在");
@@ -690,6 +733,13 @@ public class ServiceOrderService {
         vo.setRemark(order.getRemark());
         vo.setTotalAmount(order.getTotalAmount());
         vo.setOrderStatus(order.getOrderStatus());
+        vo.setPlanId(order.getPlanId());
+        vo.setFollowStatus(order.getFollowStatus());
+        vo.setFollowStartedAt(order.getFollowStartedAt());
+        vo.setFollowClosedAt(order.getFollowClosedAt());
+        vo.setFollowResult(order.getFollowResult());
+        vo.setFollowStartedBy(order.getFollowStartedBy());
+        vo.setFollowClosedBy(order.getFollowClosedBy());
         vo.setCreateTime(order.getCreateTime());
         vo.setUpdateTime(order.getUpdateTime());
     }

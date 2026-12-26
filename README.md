@@ -1,10 +1,12 @@
 # 安颐云 —— 基于 SpringBoot + Vue 的社区养老服务管理系统
 
+[家庭协同照护六项功能与验收说明](docs/care-v2.md)涵盖今日安排、照护动态、服务完成报告、异常跟进、评估推荐、周期预约与复约（对应迁移 `V18__care.sql`）。
+
 [V16 社区更名与演示数据说明](database/demo-batch.md)
 
 [V15 实施与验收记录](docs/implementation-status.md)包含迁移顺序、隔离测试、恢复演练说明和派单实验数据。
 
-> **升级必读** 当前数据库版本为 V17。新库先运行 schema.sql、init-data.sql，再依次运行 database/migration 下 V10 至 V17。旧库先备份，按实际版本仅执行尚未应用的脚本，每个脚本执行一次。脚本使用 elderly_care_db，执行前确认实例和库名。不要在有业务数据的库重跑初始化脚本。下文旧版初始化和 V9 基线说明仅供参考。
+> **升级必读** 当前数据库版本为 V18。新库先运行 schema.sql、init-data.sql，再依次运行 database/migration 下 V10 至 V18。旧库先备份，按实际版本仅执行尚未应用的脚本，每个脚本执行一次。脚本使用 elderly_care_db，执行前确认实例和库名。不要在有业务数据的库重跑初始化脚本。下文旧版初始化和 V9 基线说明仅供参考。
 
 
 

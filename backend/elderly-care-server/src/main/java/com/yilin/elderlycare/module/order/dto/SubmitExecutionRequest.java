@@ -18,4 +18,7 @@ public class SubmitExecutionRequest {
 
     @Size(max = 500, message = "异常说明长度不能超过500个字符")
     private String abnormalNote;
+
+    @Size(max = 500, message = "注意事项不能超过500字")
+    private String careAdvice;
 }

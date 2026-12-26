@@ -22,6 +22,8 @@ public class ExecutionRecordVO {
     private Long serviceMinutes;
     private String serviceSummary;
     private String abnormalNote;
+
+    private String careAdvice;
     private String execStatus;
     private Long confirmedByUserId;
     private String confirmedByName;
