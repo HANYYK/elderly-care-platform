@@ -53,7 +53,11 @@ const SLOT_OPTIONS: { code: ShiftSlot; label: string; timeText: string }[] = [
   { code: 'EVENING', label: '晚间', timeText: '18:00 - 21:00' },
 ];
 
-const loading = ref(false);
+const loading = ref(true);
+const loadFailed = ref(false);
+const elderUnavailable = ref(false);
+const servicesFailed = ref(false);
+const servicesLoading = ref(false);
 const submitting = ref(false);
 const elders = ref<ElderProfileVO[]>([]);
 const bindings = ref<FamilyRelationVO[]>([]);
@@ -153,28 +157,38 @@ function onCalendarConfirm(value: Date | Date[]) {
 
 let serviceReqSeq = 0;
 
-async function loadServicesForElder(elderId?: number) {
+async function loadServicesForElder(elderId?: number, preferredId = form.serviceItemId) {
   const seq = ++serviceReqSeq;
+  servicesLoading.value = true;
+  servicesFailed.value = false;
+  services.value = [];
+  form.serviceItemId = 0;
   try {
     const res = await listServiceItemsApi(elderId ? { elderId } : undefined);
     if (seq !== serviceReqSeq) return;
     services.value = res.data;
-    if (!availableServices.value.some((s) => s.id === form.serviceItemId)) {
+    if (availableServices.value.some(s => s.id === preferredId)) {
+      form.serviceItemId = preferredId;
+    } else if (!preferredId) {
       form.serviceItemId = availableServices.value[0]?.id ?? 0;
     }
   } catch {
-    // 统一由拦截器提示
+    if (seq === serviceReqSeq) servicesFailed.value = true;
+  } finally {
+    if (seq === serviceReqSeq) servicesLoading.value = false;
   }
 }
 
-async function selectElder(elder: ElderProfileVO) {
+async function selectElder(elder: ElderProfileVO, preferredId = form.serviceItemId) {
+  if (elder.id === form.elderId) return;
   form.elderId = elder.id;
-  form.serviceAddress = elder.address || form.serviceAddress;
-  form.contactPhone = authStore.user?.phone || elder.phone || form.contactPhone;
+  form.serviceAddress = elder.address || '';
+  form.contactPhone = authStore.user?.phone || elder.phone || '';
+  form.remark = '';
   if (isFamilyPort.value) {
     safeSetItem(lastElderStorageKey.value, String(elder.id));
   }
-  await loadServicesForElder(elder.id);
+  await loadServicesForElder(elder.id, preferredId);
 }
 
 function chooseElder(elder: ElderProfileVO) {
@@ -211,6 +225,7 @@ function pickInitialElder(): ElderProfileVO | null {
 }
 
 async function initBookingData() {
+  loadFailed.value = false;
   loading.value = true;
   try {
     const [elderRes, bindRes] = await Promise.all([
@@ -223,19 +238,13 @@ async function initBookingData() {
     bindings.value = bindRes.data ?? [];
 
     const initialElder = pickInitialElder();
-    if (initialElder) {
-      await selectElder(initialElder);
-    } else {
-      await loadServicesForElder(undefined);
-    }
-    const queryItemId = Number(route.query.serviceItemId);
-    if (queryItemId && availableServices.value.some((s) => s.id === queryItemId)) {
-      form.serviceItemId = queryItemId;
-    } else if (availableServices.value.length > 0 && !availableServices.value.some((s) => s.id === form.serviceItemId)) {
-      form.serviceItemId = availableServices.value[0].id;
+    const requestedId = Number(route.query.elderId);
+    elderUnavailable.value = !!requestedId && requestedId !== initialElder?.id;
+    if (initialElder && !elderUnavailable.value) {
+      await selectElder(initialElder, Number(route.query.serviceItemId) || 0);
     }
   } catch {
-    // 统一由拦截器提示
+    loadFailed.value = true;
   } finally {
     loading.value = false;
   }
@@ -367,7 +376,13 @@ onMounted(initBookingData);
 <template>
   <div class="booking-page">
     <van-skeleton title :row="6" :loading="loading">
-      <div v-if="elders.length === 0" class="elder-card empty-box">
+      <van-empty v-if="loadFailed" description="老人档案加载失败，请检查网络">
+        <van-button round type="primary" @click="initBookingData">重新加载</van-button>
+      </van-empty>
+      <van-empty v-else-if="elderUnavailable" description="无法为原订单中的老人预约，请检查档案或绑定状态">
+        <van-button round type="primary" to="/orders">返回订单列表</van-button>
+      </van-empty>
+      <div v-else-if="elders.length === 0" class="elder-card empty-box">
         <template v-if="isFamilyPort">
           <p class="empty-title">还没有绑定家人</p>
           <p class="empty-desc">
@@ -424,7 +439,11 @@ onMounted(initBookingData);
               <span v-if="selectedService.subsidyEligible === 1">· 支持助老补贴</span>
             </div>
           </div>
-          <div v-else class="empty-desc">暂无可用服务项目</div>
+          <p v-else-if="servicesLoading">正在加载服务…</p>
+          <van-button v-else-if="servicesFailed" @click="loadServicesForElder(form.elderId, Number(route.query.serviceItemId) || 0)">
+            服务加载失败，点击重试
+          </van-button>
+          <div v-else class="empty-desc">{{ availableServices.length ? '原项目暂不可用，请点击「更换项目」重新选择' : '暂无可用服务项目' }}</div>
         </section>
 
         <section v-if="spec" class="elder-card specialist">
@@ -608,6 +627,7 @@ onMounted(initBookingData);
               size="large"
               round
               class="bar-submit-btn"
+              :disabled="!selectedService"
               :loading="submitting"
               @click="handleSubmit"
             >

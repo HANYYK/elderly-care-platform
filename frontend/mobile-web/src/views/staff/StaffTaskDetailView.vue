@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CommunityHelp from '@/components/CommunityHelp.vue';
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
@@ -567,6 +568,7 @@ onBeforeUnmount(() => {
         </section>
 
         <!-- 底部操作区 -->
+        <CommunityHelp v-if="['ACCEPTED', 'IN_SERVICE'].includes(detail.orderStatus)" :community-id="detail.communityId" worker />
         <div class="bottom-actions">
           <template v-if="detail.orderStatus === OrderStatus.DISPATCHED">
             <van-button

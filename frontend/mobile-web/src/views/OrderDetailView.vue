@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CommunityHelp from '@/components/CommunityHelp.vue';
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { showFailToast, showImagePreview, showSuccessToast } from 'vant';
@@ -94,6 +95,17 @@ const orderId = computed(() => {
 
 let photoFetchSeq = 0;
 let isUnmounted = false;
+
+const guidance: Record<string, string> = {
+  PENDING_REVIEW: '请等待社区审核，暂未确认上门安排。',
+  PENDING_DISPATCH: '社区正在安排服务人员，请留意通知。',
+  DISPATCHED: '正在等待服务人员接单，请留意通知。',
+  ACCEPTED: '服务人员已接单，请保持电话畅通。',
+  IN_SERVICE: '服务进行中，请在服务结束后核对记录。',
+  PENDING_CONFIRM: '请核对服务记录，确认服务是否完成。',
+  COMPLETED: '服务已完成，您可以评价本次服务。',
+  REVIEW_REJECTED: '请查看下方审核意见。',
+};
 
 const canCancel = computed(() => {
   const st = detail.value?.orderStatus;
@@ -299,6 +311,8 @@ onBeforeUnmount(() => {
           <div class="status-value">
             {{ OrderStatusLabelMap[detail.orderStatus] ?? detail.orderStatus }}
           </div>
+          <p v-if="detail.orderStatus === 'ACCEPTED' && detail.departTime">服务人员已出发，请保持电话畅通。</p>
+          <p v-else-if="guidance[detail.orderStatus]">{{ guidance[detail.orderStatus] }}</p>
           <div class="status-no">订单编号：{{ detail.orderNo }}</div>
         </section>
 
@@ -321,7 +335,7 @@ onBeforeUnmount(() => {
                   <span v-if="node.extra" class="progress-extra">{{ node.extra }}</span>
                 </div>
                 <div class="progress-time">
-                  {{ node.time ? formatDateTime(node.time) : '暂未到达此节点' }}
+                  {{ node.time ? formatDateTime(node.time) : node.done ? '已完成' : '尚未进行' }}
                 </div>
               </div>
             </li>
@@ -544,7 +558,13 @@ onBeforeUnmount(() => {
           </div>
         </section>
 
+        <CommunityHelp v-if="['DISPATCHED', 'ACCEPTED'].includes(detail.orderStatus)" :community-id="detail.communityId" />
         <div class="bottom-actions">
+          <van-button
+            v-if="['COMPLETED', 'EVALUATED', 'CANCELLED'].includes(detail.orderStatus)"
+            type="primary" size="large" block round
+            :to="{ path: '/booking', query: { elderId: detail.elderId, serviceItemId: detail.serviceItemId } }"
+          >再约一次</van-button>
           <van-button
             v-if="canCancel"
             type="danger"

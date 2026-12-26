@@ -130,7 +130,7 @@ async function loadCommunityDetail() {
       getUnreadCountApi().catch(() => ({ data: 0 })),
     ]);
     const commId = user.value?.communityId;
-    community.value = res.data.find((c) => c.id === commId) ?? res.data[0] ?? null;
+    community.value = res.data.find((c) => c.id === commId) ?? null;
     notificationStore.setUnreadCount(Number(unreadRes.data ?? 0));
   } catch {
     community.value = null;

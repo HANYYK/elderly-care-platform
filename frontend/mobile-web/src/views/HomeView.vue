@@ -64,7 +64,7 @@ async function loadHomeData(silent = false) {
     featuredServices.value = itemsRes.data.slice(0, 3);
     const commId = user.value?.communityId;
     currentCommunity.value =
-      commRes.data.find((c) => c.id === commId) ?? commRes.data[0] ?? null;
+      commRes.data.find((c) => c.id === commId) ?? null;
   } catch {
     // 全局拦截器已统一提示
   } finally {

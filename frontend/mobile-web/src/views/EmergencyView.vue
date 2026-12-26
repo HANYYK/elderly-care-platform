@@ -15,7 +15,6 @@ import {
 import { reportEmergencyApi } from '@/api/emergency';
 import { listBookableEldersApi } from '@/api/order';
 import { listCommunitiesApi } from '@/api/service';
-import { dismissKeyboard } from '@/composables/useMobileViewport';
 import { useMobileAuthStore } from '@/stores/auth';
 import { openConfirmDialog } from '@/utils/dialog';
 
@@ -41,8 +40,10 @@ const QUICK_DESCRIPTIONS = [
   '家中安全提醒触发，请社区工作人员核查确认',
 ];
 
-const loading = ref(false);
+const loading = ref(true);
+const loadFailed = ref(false);
 const submitting = ref(false);
+const confirming = ref(false);
 const elders = ref<ElderProfileVO[]>([]);
 const communities = ref<CommunityInfo[]>([]);
 const submittedEvent = ref<EmergencyEventVO | null>(null);
@@ -60,8 +61,8 @@ const selectedElder = computed(
 );
 
 const communityContact = computed(() => {
-  const commId = selectedElder.value?.communityId ?? authStore.user?.communityId;
-  return communities.value.find((c) => c.id === commId) ?? communities.value[0] ?? null;
+  const commId = selectedElder.value?.communityId;
+  return communities.value.find((c) => c.id === commId) ?? null;
 });
 
 const communityTelHref = computed(() => {
@@ -70,8 +71,12 @@ const communityTelHref = computed(() => {
 });
 
 function selectElder(elder: ElderProfileVO) {
+  if (confirming.value || submitting.value || form.elderId === elder.id) return;
   form.elderId = elder.id;
-  form.locationText = elder.address || form.locationText;
+  form.locationText = elder.address || '';
+  form.description = '';
+  form.eventType = 'FALL';
+  form.severityLevel = 'HIGH';
 }
 
 function applyQuickDescription(text: string) {
@@ -80,26 +85,20 @@ function applyQuickDescription(text: string) {
 
 async function initData() {
   loading.value = true;
+  loadFailed.value = false;
   try {
-    const [elderRes, commRes] = await Promise.all([
-      listBookableEldersApi(),
-      listCommunitiesApi(),
-    ]);
+    const elderRes = await listBookableEldersApi();
     elders.value = elderRes.data.records;
-    communities.value = commRes.data;
-    if (elders.value.length > 0) {
-      selectElder(elders.value[0]);
-    }
+    if (elders.value.length) selectElder(elders.value[0]);
   } catch {
-    // 统一由拦截器提示
+    loadFailed.value = true;
   } finally {
     loading.value = false;
   }
 }
 
-async function handleSubmitReport() {
-  if (submitting.value) return;
-  await dismissKeyboard();
+async function handleSubmitReport(quick = false) {
+  if (confirming.value || submitting.value) return;
   if (!form.elderId || !selectedElder.value) {
     showFailToast('请先选择需要求助的老人');
     return;
@@ -109,18 +108,21 @@ async function handleSubmitReport() {
     showFailToast('请填写发生地点');
     return;
   }
-  const desc = form.description.trim();
+  const eventType = quick ? 'OTHER' : form.eventType;
+  const severityLevel = quick ? 'HIGH' : form.severityLevel;
+  const desc = form.description.trim() || (quick ? '紧急求助，请尽快联系并核实现场情况。' : '');
   if (!desc) {
     showFailToast('请简述紧急情况，或点击下方快捷语句填入');
     return;
   }
 
-  const typeLabel = EmergencyTypeLabelMap[form.eventType] ?? form.eventType;
-  const severityLabel = EmergencySeverityLabelMap[form.severityLevel] ?? form.severityLevel;
+  const typeLabel = quick ? '快速求助' : EmergencyTypeLabelMap[eventType] ?? eventType;
+  const severityLabel = EmergencySeverityLabelMap[severityLevel] ?? severityLevel;
 
   const notifyTarget = communityContact.value?.communityName || '所属社区';
   const submitActionText = authStore.isFamilyPort ? '为家人发送求助' : '发送求助';
 
+  confirming.value = true;
   try {
     await openConfirmDialog({
       title: '确认发送求助？',
@@ -136,14 +138,16 @@ async function handleSubmitReport() {
     });
   } catch {
     return;
+  } finally {
+    confirming.value = false;
   }
 
   submitting.value = true;
   try {
     const body = {
       elderId: form.elderId,
-      eventType: form.eventType,
-      severityLevel: form.severityLevel,
+      eventType,
+      severityLevel,
       locationText: location,
       description: desc,
     };
@@ -200,6 +204,10 @@ onUnmounted(()=>{
 });
 onMounted(() => {
   document.addEventListener('visibilitychange', handleVisibilityChange);
+  void listCommunitiesApi().then(res => { communities.value = res.data; }).catch(() => {
+    // 联系电话不可用时仍允许上报
+    communities.value = [];
+  });
   void initData();
 });
 </script>
@@ -288,14 +296,17 @@ onMounted(() => {
           返回首页
         </van-button>
         <van-button plain type="danger" size="large" block round @click="resetForAnotherReport">
-          继续补充上报
+          发起新的求助
         </van-button>
       </div>
     </section>
 
     <!-- 上报表单 -->
     <van-skeleton v-else title :row="6" :loading="loading">
-      <div v-if="elders.length === 0" class="elder-card empty-elder-box">
+      <van-empty v-if="loadFailed" description="老人档案加载失败，请检查网络">
+        <van-button round type="primary" @click="initData">重新加载</van-button>
+      </van-empty>
+      <div v-else-if="elders.length === 0" class="elder-card empty-elder-box">
         <template v-if="authStore.isFamilyPort">
           <p class="empty-title">暂未找到可上报的家人档案</p>
           <p class="empty-desc">
@@ -313,11 +324,11 @@ onMounted(() => {
         </template>
       </div>
 
-      <form v-else id="emergency-report" class="report-form" novalidate @submit.prevent="handleSubmitReport">
+      <form v-else id="emergency-report" class="report-form" novalidate @submit.prevent="handleSubmitReport()">
         <!-- 1. 涉事老人选择 -->
         <section class="elder-card form-section">
           <h2 class="elder-section-heading section-heading">
-            {{ authStore.isFamilyPort ? '1. 选择需要求助的家人' : '1. 选择求助老人' }}
+            {{ authStore.isFamilyPort ? '选择需要求助的家人' : '选择求助老人' }}
           </h2>
           <div class="elder-chip-list">
             <button
@@ -335,9 +346,29 @@ onMounted(() => {
           </div>
         </section>
 
-        <!-- 2. 事件类型 -->
         <section class="elder-card form-section">
-          <h2 class="elder-section-heading section-heading">2. 选择紧急事件类型</h2>
+          <label class="field-label" for="emg-location">发生地点（必填）</label>
+          <input
+            id="emg-location"
+            v-model="form.locationText"
+            type="text"
+            maxlength="255"
+            class="large-input"
+            placeholder="例如：阳光花园1号楼101室客厅"
+          />
+
+          <van-button block round type="danger" size="large" :disabled="submitting" @click="handleSubmitReport(true)">
+            快速向社区求助
+          </van-button>
+          <p>确认地点后按高危紧急发送，无需填写下方详情。</p>
+          <a v-if="communityTelHref" :href="communityTelHref" class="contact-tel-btn touch-target">
+            拨打社区电话 {{ communityContact?.contactPhone }}
+          </a>
+        </section>
+
+        <h2 class="elder-section-heading">或填写详情后发送求助</h2>
+        <section class="elder-card form-section">
+          <h2 class="elder-section-heading section-heading">选择紧急事件类型</h2>
           <div class="type-grid">
             <button
               v-for="item in EVENT_TYPE_OPTIONS"
@@ -357,7 +388,7 @@ onMounted(() => {
 
         <!-- 3. 严重程度 -->
         <section class="elder-card form-section">
-          <h2 class="elder-section-heading section-heading">3. 选择紧急程度</h2>
+          <h2 class="elder-section-heading section-heading">选择紧急程度</h2>
           <div class="severity-row">
             <button
               v-for="item in SEVERITY_OPTIONS"
@@ -376,17 +407,7 @@ onMounted(() => {
 
         <!-- 4. 地点与说明 -->
         <section class="elder-card form-section">
-          <h2 class="elder-section-heading section-heading">4. 发生地点与情况说明</h2>
-          <label class="field-label" for="emg-location">发生地点（必填）</label>
-          <input
-            id="emg-location"
-            v-model="form.locationText"
-            type="text"
-            maxlength="255"
-            class="large-input"
-            placeholder="例如：阳光花园1号楼101室客厅"
-          />
-
+          <h2 class="elder-section-heading section-heading">情况说明</h2>
           <label class="field-label" for="emg-desc">情况简述（必填）</label>
           <textarea
             id="emg-desc"
@@ -435,7 +456,7 @@ onMounted(() => {
     </van-skeleton>
     <section v-if="!submittedEvent && history.length" class="elder-card" style="padding:16px">
       <h2>近30次求助</h2>
-      <van-cell v-for="item in history" :key="item.id" is-link :title="item.eventTypeLabel" :label="item.createTime" :value="labels[item.eventStatus]" @click="submittedEvent=item" />
+      <van-cell v-for="item in history" :key="item.id" is-link :title="item.eventTypeLabel" :label="item.createTime" :value="labels[item.eventStatus]" @click="!submitting && !confirming && (submittedEvent=item)" />
     </section>
   </div>
 </template>
